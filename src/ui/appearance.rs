@@ -1,6 +1,6 @@
 //! User appearance is independent of engine settings and saved job snapshots.
 use gpui_kit::{
-    App, Window,
+    App, Window, WindowAppearance,
     component::{Theme, ThemeMode},
     rgb,
 };
@@ -13,7 +13,12 @@ pub(super) enum Appearance {
     #[default]
     Dark,
     Light,
+    System,
 }
+
+pub(super) const DARK_SURFACE: u32 = 0x101a27;
+pub(super) const DARK_PANEL: u32 = 0x1c293a;
+pub(super) const DARK_SIDEBAR: u32 = 0x152130;
 
 impl Appearance {
     pub fn load(state: &Path) -> Result<Self, String> {
@@ -25,15 +30,27 @@ impl Appearance {
     /// The title bar and client area read the same background token. Changing mode first
     /// resets the component palette, so dark overrides cannot leak into the light theme.
     pub fn apply(self, window: &mut Window, cx: &mut App) {
-        Theme::change(self.mode(), Some(window), cx);
-        if self == Self::Dark {
+        cx.set_window_appearance(match self {
+            Self::Dark => Some(WindowAppearance::Dark),
+            Self::Light => Some(WindowAppearance::Light),
+            Self::System => None,
+        });
+        self.apply_theme(cx.window_appearance(), window, cx);
+    }
+
+    // Observers only update the palette; applying a native override again would
+    // cause another appearance change notification.
+    pub fn apply_theme(self, system: WindowAppearance, window: &mut Window, cx: &mut App) {
+        let mode = self.mode(system);
+        Theme::change(mode, Some(window), cx);
+        if mode.is_dark() {
             Theme::update(cx, |theme| {
                 let c = &mut theme.colors;
-                c.background = rgb(0x101a27).into();
+                c.background = rgb(DARK_SURFACE).into();
                 c.foreground = rgb(0xf1f5f8).into();
                 c.title_bar = c.background;
-                c.sidebar = rgb(0x152130).into();
-                c.group_box = rgb(0x1c293a).into();
+                c.sidebar = rgb(DARK_SIDEBAR).into();
+                c.group_box = rgb(DARK_PANEL).into();
                 c.group_box_foreground = c.foreground;
                 c.muted = rgb(0x2e4149).into();
                 c.muted_foreground = rgb(0xb2c4d3).into();
@@ -49,10 +66,14 @@ impl Appearance {
             });
         }
     }
-    pub fn mode(self) -> ThemeMode {
+    fn mode(self, system: WindowAppearance) -> ThemeMode {
         match self {
             Self::Dark => ThemeMode::Dark,
             Self::Light => ThemeMode::Light,
+            Self::System => match system {
+                WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+                WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
+            },
         }
     }
 }
@@ -60,13 +81,28 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use super::Appearance;
+    use gpui_kit::WindowAppearance;
+    #[test]
+    fn system_tracks_both_appearances_without_overriding_explicit_modes() {
+        for (native, dark) in [
+            (WindowAppearance::Dark, true),
+            (WindowAppearance::VibrantDark, true),
+            (WindowAppearance::Light, false),
+            (WindowAppearance::VibrantLight, false),
+        ] {
+            assert_eq!(Appearance::System.mode(native).is_dark(), dark);
+            assert!(Appearance::Dark.mode(native).is_dark());
+            assert!(!Appearance::Light.mode(native).is_dark());
+        }
+    }
+
     #[test]
     fn appearance_roundtrip_is_independent_of_engine_settings() {
         let dir = std::env::temp_dir().join(format!("metis-appearance-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("settings.json"), "keep").unwrap();
         assert_eq!(Appearance::load(&dir).unwrap(), Appearance::Dark);
-        for value in [Appearance::Light, Appearance::Dark] {
+        for value in [Appearance::Light, Appearance::Dark, Appearance::System] {
             value.save(&dir).unwrap();
             assert_eq!(Appearance::load(&dir).unwrap(), value);
         }

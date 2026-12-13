@@ -8,16 +8,14 @@ pub fn plan(r: &Request) -> Result<Vec<(u32, u32)>, String> {
     let (total, w, k) = (r.frames, r.advanced.window, r.advanced.overlap);
     let grid = |x: u32| x >= 5 && (x - 5).is_multiple_of(17);
     if !grid(total) || !grid(w) || !grid(k) || total <= w || w <= k || w > 1025 {
-        return Err(
-            "总帧数、窗口和重叠均需为 17n+5，且总帧数 > 窗口 > 重叠 ≥ 5，窗口最多 1025 帧".into(),
-        );
+        return Err(tr!("longclip.01").into());
     }
     let mut v = vec![(0, w)];
     let mut end = w;
     while end < total {
         let limit = if r.advanced.joint_window { 16 } else { 64 };
         if v.len() == limit {
-            return Err(format!("所选分窗模式最多支持 {limit} 个窗口"));
+            return Err(tr!("longclip.02", @limit = limit));
         }
         let start = end - k;
         let n = w.min(total - start);
@@ -29,7 +27,7 @@ pub fn plan(r: &Request) -> Result<Vec<(u32, u32)>, String> {
 fn beats(prompt: &str, windows: usize) -> Result<Vec<&str>, String> {
     let v: Vec<_> = prompt.split("||").map(str::trim).collect();
     if v.len() > windows || v.iter().any(|s| s.is_empty()) {
-        return Err("分窗提示词含空段，或段数超过窗口数".into());
+        return Err(tr!("longclip.03").into());
     }
     Ok(v)
 }
@@ -37,7 +35,7 @@ pub fn check(r: &Request) -> Result<(), String> {
     let windows = plan(r)?;
     let b = beats(&r.prompt, windows.len())?;
     if r.advanced.joint_window && b.len() != 1 {
-        return Err("联合去噪使用一个整片提示词；分镜提示词请选择接力模式".into());
+        return Err(tr!("longclip.04").into());
     }
     if r.advanced.joint_window {
         let time = (u64::from(r.frames) - 5) / 17 * 5 + 2;
@@ -45,7 +43,7 @@ pub fn check(r: &Request) -> Result<(), String> {
             .checked_mul(u64::from(r.width / 16) * u64::from(r.height / 16))
             .and_then(|v| v.checked_mul(24 * 4));
         if bytes.is_none_or(|n| n > 512 * 1024 * 1024) {
-            return Err("整片视频 latent 超过 512 MiB，请缩小尺寸或使用接力模式".into());
+            return Err(tr!("longclip.05").into());
         }
     }
     Ok(())
@@ -67,14 +65,14 @@ pub fn run_to(
             .arg(r.advanced.window.to_string())
             .arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
-        execute(&mut c, "Metal 分窗联合去噪")?;
+        execute(&mut c, tr!("longclip.06"))?;
         return inspect(out, r, true);
     }
     let spans = plan(r)?;
     let beats = beats(&r.prompt, spans.len())?;
     let mut files: Vec<PathBuf> = vec![];
     for (i, &(_, n)) in spans.iter().enumerate() {
-        eprintln!("窗口 {}/{} · {n} 帧", i + 1, spans.len());
+        leprintln!("longclip.07", @n = n, i + 1, spans.len());
         let mut part = r.clone();
         part.advanced = Default::default();
         part.frames = n;
@@ -103,7 +101,7 @@ pub fn run_to(
             cmd.arg("--metis-tail-out")
                 .arg(work.join(format!("carry-{i}.safetensors")));
         }
-        execute(&mut cmd, "mmh3 音视频 latent 分窗推理")?;
+        execute(&mut cmd, tr!("longclip.08"))?;
         if i > 0 {
             std::fs::remove_file(work.join(format!("carry-{}.safetensors", i - 1)))
                 .map_err(|e| e.to_string())?;
@@ -112,7 +110,7 @@ pub fn run_to(
         inspect(&p, &part, true)?;
         files.push(p);
     }
-    eprintln!("正在合并音视频重叠段");
+    leprintln!("longclip.09");
     // Keep the final filter graph bounded: never decode 61 windows at once.
     // Group boundaries retain the original overlap; offsets in each graph start at zero.
     if files.len() <= 8 {
@@ -213,7 +211,7 @@ fn merge(
         ]);
     }
     c.arg(out);
-    execute(&mut c, "音视频融合")?;
+    execute(&mut c, tr!("longclip.10"))?;
     let mut expected = r.clone();
     let (start, n) = spans[spans.len() - 1];
     expected.frames = start + n - spans[0].0;

@@ -25,7 +25,7 @@ pub fn catalog() -> Vec<Entry> {
 }
 pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
     if !root.is_absolute() {
-        return Err("请选择绝对模型目录".into());
+        return Err(tr!("download.01").into());
     }
     let s = Settings {
         models: root.into(),
@@ -41,7 +41,7 @@ pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
         let entry = all
             .iter()
             .find(|e| e.path == name)
-            .ok_or_else(|| format!("无下载清单：{name}"))?;
+            .ok_or_else(|| tr!("download.02", @name = name))?;
         needs.push(entry.clone());
     }
     Ok(needs)
@@ -67,10 +67,10 @@ impl Downloads {
     }
     pub fn start(&mut self, root: PathBuf, items: Vec<Entry>) -> Result<(), String> {
         if self.snapshot().0 {
-            return Err("已有下载任务".into());
+            return Err(tr!("download.03").into());
         }
         if items.is_empty() {
-            return Err("所需文件已存在（未重新校验外部文件）".into());
+            return Err(tr!("download.04").into());
         }
         if let Some(h) = self.worker.take() {
             let _ = h.join();
@@ -78,7 +78,7 @@ impl Downloads {
         self.cancel.store(false, Ordering::Release);
         *self.view.lock().unwrap() = View {
             active: true,
-            text: "检查磁盘空间…".into(),
+            text: tr!("download.05").into(),
         };
         let cancel = self.cancel.clone();
         let view = self.view.clone();
@@ -138,13 +138,13 @@ fn run(
         if cancel.load(Ordering::Acquire) {
             let _ = p.kill();
             let _ = p.wait();
-            return Err("下载已取消；已接收数据可继续下载".into());
+            return Err(tr!("download.06").into());
         }
         match p.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(Some(rc)) => {
-                return Err(format!(
-                    "下载或校验工具退出 {rc}。请检查网络、磁盘或选择已有权重。"
+                return Err(tr!(
+                    "download.07", @rc = rc
                 ));
             }
             Err(e) => {
@@ -183,7 +183,7 @@ pub(crate) fn transfer(
         .truncate(false)
         .open(staging.join("active.lock"))
         .map_err(io)?;
-    lock.try_lock().map_err(|_| "其他工作台正在下载到此目录")?;
+    lock.try_lock().map_err(|_| tr!("download.08"))?;
     let part = |e: &Entry| staging.join(format!("{}.part", e.sha256));
     let need = items
         .iter()
@@ -193,16 +193,13 @@ pub(crate) fn transfer(
         })
         .sum::<u64>();
     if free_bytes(root).is_some_and(|free| free < need.saturating_add(1024 * 1024 * 1024)) {
-        return Err(format!(
-            "磁盘空间不足：还需 {:.2} GB 加 1 GiB 余量",
-            need as f64 / 1e9
-        ));
+        return Err(tr!("download.09", format!("{:.2}", need as f64 / 1e9)));
     }
     for (i, e) in items.iter().enumerate() {
         let p = part(e);
         let dest = root.join(&e.path);
         if dest.exists() {
-            return Err(format!("为避免覆盖已有文件，已停止：{}", dest.display()));
+            return Err(tr!("download.10", dest.display()));
         }
         fs::create_dir_all(dest.parent().unwrap()).map_err(io)?;
         let size = || p.metadata().map(|m| m.len()).unwrap_or(0);
@@ -248,23 +245,20 @@ pub(crate) fn transfer(
             )?;
         }
         if size() != e.bytes {
-            return Err(format!("下载大小与清单不符：{}（未发布）", p.display()));
+            return Err(tr!("download.11", p.display()));
         }
-        update(format!("校验 SHA-256：{}", e.path));
+        update(tr!("download.12", e.path.as_str()));
         let mut hash = Command::new("/usr/bin/shasum");
         hash.args(["-a", "256"]).arg(&p);
         let output = run(hash, cancel, || {}, true)?;
         if String::from_utf8_lossy(&output).split_whitespace().next() != Some(&e.sha256) {
             let _ = fs::remove_file(&p);
-            return Err(format!(
-                "{} 校验失败，已丢弃本次临时下载；未发布文件",
-                e.path
-            ));
+            return Err(tr!("download.13", e.path.as_str()));
         }
         fs::hard_link(&p, &dest).map_err(io)?;
         fs::remove_file(&p).map_err(io)?;
     }
-    Ok(format!("已校验并安装 {} 个权重文件", items.len()))
+    Ok(tr!("download.14", items.len()))
 }
 #[cfg(test)]
 mod tests {

@@ -10,6 +10,10 @@ scripts/build-engine.sh
 for engine in relayvsr seedvr2; do scripts/build-mlx-helper.sh "$engine"; done
 app='dist/Metis H3 Studio.app'; contents="$app/Contents"; src=.build/mmh3
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
+install -d "$contents/Resources/locales"
+for catalog in assets/locales/*.json; do
+    install -m 644 "$catalog" "$contents/Resources/locales/"
+done
 install -m 755 "target/$profile/metis-h3-studio" "$contents/MacOS/metis-h3-studio"
 install -m 755 ".build/metis-engine-target/release/mmh3" "$contents/Helpers/mmh3"
 install -m 644 "$src/LICENSE" "$contents/Resources/mmh3-LICENSE"

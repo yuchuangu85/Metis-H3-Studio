@@ -21,7 +21,7 @@ pub fn region(raw: &Path, w: u32, h: u32) -> Result<Region, String> {
     let n = file.metadata().map_err(|e| e.to_string())?.len();
     let plane = u64::from(w) * u64::from(h);
     if plane == 0 || n == 0 || !n.is_multiple_of(plane) {
-        return Err("蒙版尺寸与画布不符".into());
+        return Err(tr!("facefix.01").into());
     }
     let mut reader = BufReader::new(file);
     let mut row = vec![0; w as usize];
@@ -38,7 +38,7 @@ pub fn region(raw: &Path, w: u32, h: u32) -> Result<Region, String> {
         }
     }
     if right <= left {
-        return Err("局部精修需要含非黑区域的蒙版".into());
+        return Err(tr!("facefix.02").into());
     }
     let bw = right - left;
     let bh = bottom - top;
@@ -89,7 +89,7 @@ impl Region {
             "12M",
         ])
         .arg(clip);
-        execute(&mut c, "准备精修局部画布")?;
+        execute(&mut c, tr!("facefix.03"))?;
         let mut c = ffmpeg()?;
         c.args([
             "-f",
@@ -105,7 +105,7 @@ impl Region {
         .arg(raw)
         .args(["-vf", &filter, "-f", "rawvideo", "-pix_fmt", "gray"])
         .arg(weight);
-        execute(&mut c, "准备精修局部蒙版")
+        execute(&mut c, tr!("facefix.04"))
     }
 }
 

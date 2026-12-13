@@ -93,15 +93,13 @@ impl Queue {
             .truncate(false)
             .open(dir.join("queue.lock"))
             .map_err(err)?;
-        guard
-            .try_lock()
-            .map_err(|e| format!("无法独占工作台，可能已有实例运行：{e}"))?;
+        guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
         let mut jobs: Vec<Job> = crate::read_json(&dir.join("queue.json"))?.unwrap_or_default();
         for j in &mut jobs {
             if j.status == Status::Running {
                 j.status = Status::Interrupted;
                 j.output = None;
-                j.message = "上次运行中断，可复用参数重试".into()
+                j.message = tr!("queue.interrupted").into()
             }
         }
         let sh = Arc::new(Shared {
@@ -136,10 +134,10 @@ impl Queue {
         requests: Vec<Request>,
     ) -> Result<Vec<String>, String> {
         if requests.is_empty() || requests.len() > 64 {
-            return Err("批次应有 1–64 个镜头".into());
+            return Err(tr!("queue.batch_size").into());
         }
         for (i, r) in requests.iter().enumerate() {
-            backend::preflight(&settings, r).map_err(|e| format!("第 {} 镜：{e}", i + 1))?;
+            backend::preflight(&settings, r).map_err(|e| tr!("queue.shot_error", @e = e, i + 1))?;
         }
         self.insert_batch(settings, requests)
     }
@@ -155,7 +153,7 @@ impl Queue {
         let sh = &self.0.shared;
         let mut s = lock(&sh.state);
         if s.stop {
-            return Err("正在退出".into());
+            return Err(tr!("queue.exiting").into());
         }
         if let Some(e) = &s.fault {
             return Err(e.clone());
@@ -174,7 +172,7 @@ impl Queue {
                 settings: settings.clone(),
                 request,
                 status: Status::Queued,
-                message: "等待执行".into(),
+                message: tr!("queue.waiting").into(),
                 output: None,
             });
         }
@@ -196,19 +194,23 @@ impl Queue {
     pub fn cancel(&self, id: &str) -> Result<(), String> {
         let sh = &self.0.shared;
         let mut s = lock(&sh.state);
-        let idx = s.jobs.iter().position(|j| j.id == id).ok_or("任务不存在")?;
+        let idx = s
+            .jobs
+            .iter()
+            .position(|j| j.id == id)
+            .ok_or(tr!("queue.missing"))?;
         match s.jobs[idx].status {
             Status::Queued => {
                 let old = s.jobs[idx].clone();
                 s.jobs[idx].status = Status::Cancelled;
-                s.jobs[idx].message = "已取消排队".into();
+                s.jobs[idx].message = tr!("queue.cancelled_waiting").into();
                 if let Err(e) = save(sh, &s.jobs) {
                     s.jobs[idx] = old;
                     return Err(e);
                 }
             }
             Status::Running => s.cancel = Some(id.to_owned()),
-            _ => return Err("任务已结束".into()),
+            _ => return Err(tr!("queue.already_finished").into()),
         }
         sh.wake.notify_all();
         Ok(())
@@ -227,7 +229,7 @@ fn worker(sh: &Shared) {
                 }
                 if let Some(i) = s.jobs.iter().position(|j| j.status == Status::Queued) {
                     s.jobs[i].status = Status::Running;
-                    s.jobs[i].message = "正在加载模型".into();
+                    s.jobs[i].message = tr!("queue.loading").into();
                     if let Err(e) = save(sh, &s.jobs) {
                         s.jobs[i].status = Status::Failed;
                         s.jobs[i].message = e.clone();
@@ -251,15 +253,15 @@ fn worker(sh: &Shared) {
             } else {
                 Status::Interrupted
             };
-            j.message = "任务已停止，未发布作品".into()
+            j.message = tr!("queue.stopped").into()
         } else {
             match result.and_then(|t| t.publish(j)) {
                 Ok(p) => {
                     j.status = Status::Done;
                     j.output = Some(p);
-                    j.message = format!(
-                        "产物校验通过 · 执行耗时 {:.1} 秒",
-                        timer.elapsed().as_secs_f64()
+                    j.message = tr!(
+                        "queue.completed",
+                        format!("{:.1}", timer.elapsed().as_secs_f64())
                     )
                 }
                 Err(e) => {
@@ -270,7 +272,7 @@ fn worker(sh: &Shared) {
         }
         if let Err(e) = save(sh, &s.jobs) {
             s.jobs.iter_mut().find(|j| j.id == job.id).unwrap().message =
-                format!("任务结果未能写入历史：{e}");
+                tr!("queue.history_error", @e = e);
             s.fault = Some(e);
             return;
         }
@@ -294,8 +296,7 @@ impl Temp {
             j.settings
                 .outputs
                 .join(format!("metis-{}.{}", j.id, backend::extension(&j.request)));
-        fs::hard_link(&self.path, &out)
-            .map_err(|e| format!("输出卷无法原子发布文件（未覆盖已有文件）：{e}"))?;
+        fs::hard_link(&self.path, &out).map_err(|e| tr!("queue.publish_error", @e = e))?;
         if let Some(previews) = out.parent().map(|p| p.join(".metis-previews"))
             && fs::create_dir_all(&previews).is_ok()
         {
@@ -357,7 +358,7 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("启动本地任务失败：{e}"))?;
+        .map_err(|e| tr!("queue.spawn_error", @e = e))?;
     let b = Arc::new(Mutex::new(VecDeque::new()));
     let a = capture(c.stdout.take().unwrap(), b.clone());
     let d = capture(c.stderr.take().unwrap(), b.clone());
@@ -367,7 +368,7 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
             if s.stop || s.cancel.as_deref() == Some(&j.id) {
                 drop(s);
                 kill_job(&mut c);
-                return Err("已取消".into());
+                return Err(tr!("queue.cancelled").into());
             }
             let msg = tail(&b);
             if !msg.is_empty() {
@@ -391,7 +392,7 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
         }
     }
     if !rc.success() {
-        return Err(format!("本地任务退出 {rc}：{}", tail(&b)));
+        return Err(tr!("queue.exit_error", @rc = rc, tail(&b)));
     }
     if j.request.mode == backend::Mode::RefModBake {
         crate::refmod::check(&temp.path)?;

@@ -1,4 +1,4 @@
-use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder};
+use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
 use super::*;
 use crate::queue::Job;
@@ -76,6 +76,102 @@ fn num(cx: &Context<Studio>, name: &'static str, f: &Entity<InputState>) -> Div 
         .child(label(cx, name))
         .child(Input::new(f))
 }
+fn glyph(name: IconName, size: f32, color: Hsla) -> Svg {
+    svg()
+        .path(name.path())
+        .size(px(size))
+        .text_color(color)
+        .flex_shrink_0()
+}
+
+fn theme_sample(dark: bool) -> Div {
+    use super::appearance::{DARK_PANEL, DARK_SIDEBAR, DARK_SURFACE};
+    let (surface, rail, panel, ink) = if dark {
+        (DARK_SURFACE, DARK_SIDEBAR, DARK_PANEL, 0x7590a7)
+    } else {
+        (0xffffff, 0xe6edf4, 0xf2f5f8, 0x8a9eb0)
+    };
+    div()
+        .min_w_0()
+        .h_full()
+        .flex_1()
+        .bg(rgb(surface))
+        .flex()
+        .child(div().w(px(10.)).h_full().bg(rgb(rail)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .flex_1()
+                .px(px(6.))
+                .py(px(5.))
+                .child(div().w_full().h(px(2.)).rounded_sm().bg(rgb(ink)))
+                .child(div().w_full().flex_1().rounded_sm().bg(rgb(panel))),
+        )
+}
+
+fn appearance_option(
+    mode: Appearance,
+    name: &'static str,
+    selected: bool,
+    cx: &Context<Studio>,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let foreground = if selected {
+        theme.button_primary_foreground
+    } else {
+        theme.foreground
+    };
+    let (icon, show_dark, show_light) = match mode {
+        Appearance::Dark => (IconName::Moon, true, false),
+        Appearance::Light => (IconName::Sun, false, true),
+        Appearance::System => (IconName::Monitor, true, true),
+    };
+    let preview = div()
+        .flex()
+        .w_full()
+        .h(px(38.))
+        .border_1()
+        .border_color(theme.border)
+        .rounded_md()
+        .overflow_hidden()
+        .when(show_dark, |p| p.child(theme_sample(true)))
+        .when(show_light, |p| p.child(theme_sample(false)));
+    col()
+        .id(format!("appearance-{mode:?}"))
+        .gap_2()
+        .p_2()
+        .w(px(156.))
+        .cursor_pointer()
+        .rounded_lg()
+        .border_1()
+        .border_color(if selected {
+            theme.button_primary_hover
+        } else {
+            theme.border
+        })
+        .bg(if selected {
+            theme.button_primary
+        } else {
+            theme.background
+        })
+        .text_color(foreground)
+        .hover(|s| s.border_color(theme.link))
+        .on_click(cx.listener(move |u, _, w, cx| u.set_appearance(mode, w, cx)))
+        .child(
+            row()
+                .h(px(20.))
+                .text_sm()
+                .child(glyph(icon, 16., foreground))
+                .child(div().flex_1().child(name))
+                .when(selected, |p| {
+                    p.child(glyph(IconName::Check, 14., foreground))
+                }),
+        )
+        .child(preview)
+}
+
 impl Studio {
     fn choose_row(
         &self,
@@ -87,7 +183,7 @@ impl Studio {
         let val = shown(p);
         row()
             .child(btn(
-                format!("pick-{name}"),
+                format!("pick-{slot:?}"),
                 name,
                 false,
                 cx,
@@ -96,28 +192,43 @@ impl Studio {
             .child(div().flex_1().min_w_0().text_sm().child(val))
     }
     fn preferences(&self, cx: &Context<Self>) -> Div {
-        let mut modes = row().flex_wrap();
-        for (mode, name) in [
-            (Appearance::Dark, "深色模式"),
-            (Appearance::Light, "亮色模式"),
-        ] {
-            modes = modes.child(btn(
-                format!("appearance-{mode:?}"),
-                name,
-                self.appearance == mode,
-                cx,
-                move |u, w, cx| u.set_appearance(mode, w, cx),
-            ));
-        }
-        col().child(title("设置")).child(
-            card(cx)
-                .child("界面外观")
-                .child(label(
-                    cx,
-                    "选择工作台的配色。立即生效，下次启动沿用；不会改变作品或任务参数。",
-                ))
-                .child(modes),
-        )
+        let modes = row().flex_wrap().children(
+            [
+                (Appearance::Dark, tr!("ui.dark")),
+                (Appearance::Light, tr!("ui.light")),
+                (Appearance::System, tr!("ui.system_appearance")),
+            ]
+            .into_iter()
+            .map(|(mode, name)| appearance_option(mode, name, self.appearance == mode, cx)),
+        );
+        col()
+            .child(title(tr!("ui.settings")))
+            .child(
+                card(cx)
+                    .child(tr!("ui.appearance"))
+                    .child(label(cx, tr!("ui.appearance_help")))
+                    .child(modes),
+            )
+            .child({
+                let mut languages = row().flex_wrap();
+                for (id, name) in crate::i18n::available() {
+                    languages = languages.child(btn(
+                        format!("locale-{id}"),
+                        name,
+                        crate::i18n::current() == id,
+                        cx,
+                        move |u, w, cx| u.set_language(id, w, cx),
+                    ));
+                }
+                card(cx)
+                    .child(
+                        row()
+                            .child(glyph(IconName::Languages, 18., cx.theme().foreground))
+                            .child(tr!("locale.settings")),
+                    )
+                    .child(label(cx, tr!("locale.help")))
+                    .child(languages)
+            })
     }
 
     fn guide(&self, cx: &Context<Self>) -> Div {
@@ -126,7 +237,7 @@ impl Studio {
         for (i, section) in sections.iter().enumerate() {
             tabs = tabs.child(btn(
                 format!("guide-tab-{i}"),
-                section.title,
+                tr!(section.title),
                 i == self.guide_index,
                 cx,
                 move |u, _, cx| {
@@ -137,31 +248,27 @@ impl Studio {
         }
         let section = &sections[self.guide_index];
         col()
-            .child(title("参数说明"))
-            .child(label(
-                cx,
-                "按工作流查看参数的作用和使用条件。这里只提供说明，不会修改当前任务。",
-            ))
+            .child(title(tr!("ui.guide")))
+            .child(label(cx, tr!("ui.guide_help")))
             .child(tabs)
             .child(
                 card(cx)
-                    .child(title(section.title))
+                    .child(title(tr!(section.title)))
                     .children(section.entries.iter().map(|(name, desc)| {
                         col()
                             .gap_1()
                             .py_2()
                             .border_t_1()
                             .border_color(cx.theme().border)
-                            .child(*name)
-                            .child(label(cx, *desc))
+                            .child(tr!(*name))
+                            .child(label(cx, tr!(*desc)))
                     })),
             )
     }
     fn setup(&self, cx: &Context<Self>) -> Div {
-        let mut inventory = card(cx).child(title("权重清单")).child(label(
-            cx,
-            "按文件路径和大小检查，不代表权重数值验证。视频 VAE 的 INT8 / FP16 二选一。",
-        ));
+        let mut inventory = card(cx)
+            .child(title(tr!("ui.weights_readiness")))
+            .child(label(cx, tr!("ui.inventory_help")));
         for path in [
             backend::FL,
             backend::RF,
@@ -183,7 +290,7 @@ impl Studio {
                 .ok()
                 .filter(|m| m.is_file() && m.len() > 0)
                 .map(|m| format!("{:.2} GB", m.len() as f64 / 1e9))
-                .unwrap_or_else(|| "未找到".into());
+                .unwrap_or_else(|| tr!("ui.missing").into());
             inventory = inventory.child(
                 row()
                     .justify_between()
@@ -192,28 +299,25 @@ impl Studio {
             );
         }
         col()
-            .child(title("引擎与模型"))
-            .child(label(
-                cx,
-                "模型保存在本机。已有 ComfyUI 模型库可直接选择，无需复制。",
-            ))
+            .child(title(tr!("ui.engine_models")))
+            .child(label(cx, tr!("ui.local_weights")))
             .child(
                 card(cx)
                     .child(self.choose_row(
                         Slot::Engine,
-                        "选择 mmh3",
+                        tr!("ui.choose_engine"),
                         Some(&self.settings.engine),
                         cx,
                     ))
                     .child(self.choose_row(
                         Slot::Models,
-                        "模型根目录",
+                        tr!("ui.model_dir"),
                         Some(&self.settings.models),
                         cx,
                     ))
                     .child(self.choose_row(
                         Slot::Outputs,
-                        "作品输出目录",
+                        tr!("ui.output_dir"),
                         Some(&self.settings.outputs),
                         cx,
                     )),
@@ -232,7 +336,7 @@ impl Studio {
                 ..Default::default()
             },
         ) {
-            Ok(v) if v.is_empty() => self.notice = "所需文件均已存在；未重新校验外部文件".into(),
+            Ok(v) if v.is_empty() => self.notice = tr!("ui.download_ready").into(),
             Ok(v) => {
                 self.notice.clear();
                 self.download_review = Some((self.settings.models.clone(), v));
@@ -243,12 +347,11 @@ impl Studio {
     }
     fn download_panel(&self, cx: &Context<Self>) -> Div {
         let (active, msg) = self.downloads.snapshot();
-        let mut panel =
-            card(cx).child(label(cx, "按当前创作模式补齐权重 · 官方 Hugging Face 文件"));
+        let mut panel = card(cx).child(label(cx, tr!("ui.download_heading")));
         if active {
             panel = panel.child(btn(
                 "stop-download",
-                "取消下载（保留进度）",
+                tr!("ui.cancel_download"),
                 false,
                 cx,
                 |u, _, cx| {
@@ -262,11 +365,11 @@ impl Studio {
             let size = items.iter().map(|e| e.bytes).sum::<u64>();
             panel = panel.child(label(
                 cx,
-                format!(
-                    "目标：{} · {} 个文件 · 清单总大小 {:.2} GB。下载不覆盖已有文件。",
+                tr!(
+                    "ui.download_review",
                     root.display(),
                     items.len(),
-                    size as f64 / 1e9
+                    format!("{:.2}", size as f64 / 1e9)
                 ),
             ));
             for e in &items {
@@ -280,7 +383,7 @@ impl Studio {
                     .when(has_viggle, |r| {
                         r.child(btn(
                             "viggle-license",
-                            "Viggle 模型许可",
+                            tr!("ui.viggle_license"),
                             false,
                             cx,
                             |_, _, _| {
@@ -295,7 +398,7 @@ impl Studio {
                     })
                     .child(btn(
                         "download-license",
-                        "查看模型许可",
+                        tr!("ui.model_license"),
                         false,
                         cx,
                         |_, _, _| {
@@ -311,7 +414,7 @@ impl Studio {
                     ))
                     .child(btn(
                         "confirm-download",
-                        "确认许可并下载",
+                        tr!("ui.confirm_download"),
                         true,
                         cx,
                         move |u, _, cx| {
@@ -324,15 +427,21 @@ impl Studio {
                             cx.notify()
                         },
                     ))
-                    .child(btn("skip-download", "返回", false, cx, |u, _, cx| {
-                        u.download_review = None;
-                        cx.notify()
-                    })),
+                    .child(btn(
+                        "skip-download",
+                        tr!("ui.back"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.download_review = None;
+                            cx.notify()
+                        },
+                    )),
             );
         } else {
             panel = panel.child(btn(
                 "plan-download",
-                format!("检查「{}」所需下载", self.mode.name()),
+                tr!("ui.plan_download", self.mode.name()),
                 false,
                 cx,
                 |u, _, cx| u.review_download(cx),
@@ -351,7 +460,7 @@ impl Studio {
         {
             panel = panel.child(btn(
                 "verify-production",
-                format!("离线校验生产权重 · {profile}"),
+                tr!("ui.verify_weights", @profile = profile),
                 false,
                 cx,
                 move |u, _, cx| u.verify_weights(profile, cx),
@@ -397,11 +506,11 @@ impl Studio {
                         if let Some(p) = paths.get(1) {
                             u.last = Some(p.clone())
                         }
-                        u.notice = "已按顺序填入首尾帧；入队前将检查格式".into();
+                        u.notice = tr!("ui.dropped_keyframes").into();
                     }
                     Mode::Image | Mode::Reference => {
                         u.refs.extend_from_slice(paths);
-                        u.notice = format!("已加入 {} 个参考素材", paths.len());
+                        u.notice = tr!("ui.dropped_refs", paths.len());
                     }
                     Mode::Repaint
                     | Mode::ViggleSwap
@@ -421,8 +530,7 @@ impl Studio {
                                     if u.workflow.mask.is_none() {
                                         u.workflow.mask = Some(p.clone())
                                     } else {
-                                        u.notice =
-                                            "素材已齐，请用选择按钮指定要替换的源片或蒙版".into()
+                                        u.notice = tr!("ui.drop_full").into()
                                     }
                                 }
                                 "mp4" | "m4v" | "mov" => u.workflow.source = Some(p.clone()),
@@ -442,7 +550,7 @@ impl Studio {
                                     }
                                 }
                                 _ => {
-                                    u.notice = "请选择视频或对应模式的图片素材".into();
+                                    u.notice = tr!("ui.drop_media_bad").into();
                                 }
                             }
                         }
@@ -452,28 +560,44 @@ impl Studio {
                         u.workflow.source = paths.first().cloned();
                     }
                     Mode::TextVideo => {
-                        u.notice = "使用素材请先切换至首尾帧、多模态参考或 H3 生图".into();
+                        u.notice = tr!("ui.drop_switch_mode").into();
                     }
                 }
                 cx.notify()
             }))
-            .child(label(cx, "01    创作方式"))
+            .child(label(cx, tr!("ui.creation_mode")))
             .child(modes)
-            .child(label(cx, "02    输入 · 本地素材可拖入"))
+            .child(label(cx, tr!("ui.input_section")))
             .when(
                 !(self.mode.upscale() || self.mode == Mode::RefModBake),
                 |p| p.child(Textarea::new(&self.prompt)),
             );
         if matches!(self.mode, Mode::FirstLast | Mode::LongClip) {
             prompt = prompt
-                .child(self.choose_row(Slot::First, "选择首帧", self.first.as_deref(), cx))
-                .child(self.choose_row(Slot::Last, "选择尾帧", self.last.as_deref(), cx));
+                .child(self.choose_row(
+                    Slot::First,
+                    tr!("ui.choose_first"),
+                    self.first.as_deref(),
+                    cx,
+                ))
+                .child(self.choose_row(
+                    Slot::Last,
+                    tr!("ui.choose_last"),
+                    self.last.as_deref(),
+                    cx,
+                ));
             if self.first.is_some() || self.last.is_some() {
-                prompt = prompt.child(btn("clear-fl", "清除首尾帧", false, cx, |u, _, cx| {
-                    u.first = None;
-                    u.last = None;
-                    cx.notify()
-                }));
+                prompt = prompt.child(btn(
+                    "clear-fl",
+                    tr!("ui.clear_keyframes"),
+                    false,
+                    cx,
+                    |u, _, cx| {
+                        u.first = None;
+                        u.last = None;
+                        cx.notify()
+                    },
+                ));
             }
         }
         if matches!(self.mode, Mode::Repaint | Mode::Replace | Mode::ViggleSwap)
@@ -482,32 +606,72 @@ impl Studio {
             prompt = prompt.child(self.choose_row(
                 Slot::Source,
                 if self.mode.upscale() {
-                    "源图像或视频"
+                    tr!("ui.source_media")
                 } else {
-                    "源视频"
+                    tr!("ui.source_video")
                 },
                 self.workflow.source.as_deref(),
                 cx,
             ));
         }
-        match self.mode{
-            Mode::RefModBake=>prompt=prompt.child(label(cx, "按顺序添加图像、短视频或声音。单成员写 v4，多个成员写 v5；视频只取画面，声音请单独添加。")),
-            Mode::RefModVideo=>prompt=prompt.child(label(cx, "使用本地 v4 / v5 RefMod，不需要原素材。可叠加模块并分别调节强度。")).child(self.choose_row(Slot::Source,"选择 RefMod",self.workflow.source.as_deref(),cx)),
-            Mode::Repaint=>prompt=prompt.child(label(cx, "不选蒙版时编辑整片；有蒙版时黑保留、白重绘。PNG/JPEG 或逐帧视频蒙版；采样时约束源片 latent，导出时合成像素边缘。")).child(self.choose_row(Slot::Mask,"图像或视频蒙版",self.workflow.mask.as_deref(),cx)),
-            Mode::ViggleSwap=>prompt=prompt.child(label(cx, "Swap 与 Edit 使用不同的专用 INT8 权重和六步配方。可选锚帧须按角色图顺序填写，如 none,12；留空则只作角色参考。未验生产画质。")).child(num(cx, "锚帧", &self.pins)),
-            Mode::Replace=>prompt=prompt.child(label(cx, "Ref2VA 经典换人，不是 Viggle Remake。用 <Video 1> 指定动作来源，<Picture 1> 指定新角色。")).child(self.choose_row(Slot::Character,"角色参考图",self.refs.first().map(|p|p.as_path()),cx)),
-            Mode::LongClip=>prompt=prompt.child(label(cx, "联合去噪：各窗共用音视频时间线，每步融合，最后只解码一次。接力：每窗可用 || 指定剧情。")).child(row().child(num(cx, "总帧数",&self.frames)).child(num(cx, "每窗帧数",&self.window_frames)).child(num(cx, "重叠帧数",&self.overlap))),
-            _=>{}
+        match self.mode {
+            Mode::RefModBake => prompt = prompt.child(label(cx, tr!("ui.bake_refmod_help"))),
+            Mode::RefModVideo => {
+                prompt = prompt
+                    .child(label(cx, tr!("ui.use_refmod_help")))
+                    .child(self.choose_row(
+                        Slot::Source,
+                        tr!("ui.choose_refmod"),
+                        self.workflow.source.as_deref(),
+                        cx,
+                    ))
+            }
+            Mode::Repaint => {
+                prompt = prompt
+                    .child(label(cx, tr!("ui.repaint_help")))
+                    .child(self.choose_row(
+                        Slot::Mask,
+                        tr!("ui.mask"),
+                        self.workflow.mask.as_deref(),
+                        cx,
+                    ))
+            }
+            Mode::ViggleSwap => {
+                prompt = prompt.child(label(cx, tr!("ui.viggle_help"))).child(num(
+                    cx,
+                    tr!("ui.pins"),
+                    &self.pins,
+                ))
+            }
+            Mode::Replace => {
+                prompt = prompt
+                    .child(label(cx, tr!("ui.replace_help")))
+                    .child(self.choose_row(
+                        Slot::Character,
+                        tr!("ui.character"),
+                        self.refs.first().map(|p| p.as_path()),
+                        cx,
+                    ))
+            }
+            Mode::LongClip => {
+                prompt = prompt.child(label(cx, tr!("ui.longclip_help"))).child(
+                    row()
+                        .child(num(cx, tr!("ui.total_frames"), &self.frames))
+                        .child(num(cx, tr!("ui.window_frames"), &self.window_frames))
+                        .child(num(cx, tr!("ui.overlap_frames"), &self.overlap)),
+                )
+            }
+            _ => {}
         }
         if !self.mode.upscale() && self.mode != Mode::RefModBake {
-            let mut controls = row().child(label(cx, "成片后自动超分"));
+            let mut controls = row().child(label(cx, tr!("ui.post_upscale")));
             for (i, m) in [None, Some(Mode::RelayVSR), Some(Mode::SeedVR2)]
                 .into_iter()
                 .enumerate()
             {
                 controls = controls.child(btn(
                     format!("post-model-{i}"),
-                    m.map_or("关闭", Mode::name),
+                    m.map_or(tr!("ui.off"), Mode::name),
                     self.workflow.post_upscale == m,
                     cx,
                     move |u, _, cx| {
@@ -528,18 +692,59 @@ impl Studio {
             self.workflow.post_upscale
         };
         if let Some(m) = sr_mode {
-            prompt=prompt.child(label(cx, if m==Mode::SeedVR2{"实验性 MLX · 按快照识别 SeedVR2 3B / 7B / 7B Sharp。选择 seedvr2-package-smoke 与已下载的本地快照。"}else{"实验性 MLX · RelayVSR BF16。选择 relayvsr-smoke 与已转换的本地快照。"}))
-                .child(self.choose_row(Slot::Helper,"MLX 执行程序",self.workflow.helper.as_deref(),cx))
-                .child(self.choose_row(Slot::Weights,"MLX 权重目录",self.workflow.weights.as_deref(),cx))
-                .child(row().child(label(cx, "图像输出 PNG；视频保留帧数和音轨")).child(btn("sr2","2×",self.workflow.scale==2,cx,|u,_,cx|{u.workflow.scale=2;cx.notify()})).child(btn("sr4","4×",self.workflow.scale==4,cx,|u,_,cx|{u.workflow.scale=4;cx.notify()})));
+            prompt = prompt
+                .child(label(
+                    cx,
+                    if m == Mode::SeedVR2 {
+                        tr!("ui.seed_help")
+                    } else {
+                        tr!("ui.relay_help")
+                    },
+                ))
+                .child(self.choose_row(
+                    Slot::Helper,
+                    tr!("ui.mlx_executable"),
+                    self.workflow.helper.as_deref(),
+                    cx,
+                ))
+                .child(self.choose_row(
+                    Slot::Weights,
+                    tr!("ui.mlx_weights"),
+                    self.workflow.weights.as_deref(),
+                    cx,
+                ))
+                .child(
+                    row()
+                        .child(label(cx, tr!("ui.upscale_help")))
+                        .child(btn(
+                            "sr2",
+                            "2×",
+                            self.workflow.scale == 2,
+                            cx,
+                            |u, _, cx| {
+                                u.workflow.scale = 2;
+                                cx.notify()
+                            },
+                        ))
+                        .child(btn(
+                            "sr4",
+                            "4×",
+                            self.workflow.scale == 4,
+                            cx,
+                            |u, _, cx| {
+                                u.workflow.scale = 4;
+                                cx.notify()
+                            },
+                        )),
+                );
         }
         if matches!(self.mode, Mode::RefModVideo | Mode::RefModBake) {
             let mut weights = row().child(label(
                 cx,
                 if self.mode == Mode::RefModBake {
-                    "写入成员保留率"
+                    tr!("ui.retention")
                 } else {
-                    "主模块强度"
+                    tr!("ui.refmod_strength")
                 },
             ));
             for n in [15, 40, 70, 100] {
@@ -558,7 +763,7 @@ impl Studio {
             if self.mode == Mode::RefModVideo {
                 prompt = prompt.child(btn(
                     "more-refmods",
-                    "叠加其他模块…",
+                    tr!("ui.add_modules"),
                     false,
                     cx,
                     |u, _, cx| u.choose(Slot::Modules, cx),
@@ -581,7 +786,7 @@ impl Studio {
                     }
                     prompt = prompt.child(r.child(btn(
                         format!("rm-mod-{i}"),
-                        "移除",
+                        tr!("ui.remove"),
                         false,
                         cx,
                         move |u, _, cx| {
@@ -597,7 +802,7 @@ impl Studio {
         if self.mode == Mode::Repaint {
             prompt = prompt.child(btn(
                 "facefix",
-                "局部精修 · 按蒙版裁剪放大",
+                tr!("ui.facefix"),
                 self.workflow.facefix,
                 cx,
                 |u, _, cx| {
@@ -605,7 +810,7 @@ impl Studio {
                     cx.notify()
                 },
             ));
-            let mut r = row().child(label(cx, "重绘强度"));
+            let mut r = row().child(label(cx, tr!("ui.denoise")));
             for n in [25, 50, 75, 85, 100] {
                 r = r.child(btn(
                     format!("denoise-{n}"),
@@ -622,7 +827,7 @@ impl Studio {
             if self.workflow.mask.is_some() {
                 prompt = prompt.child(btn(
                     "clear-mask",
-                    "清除蒙版 · 整片重绘",
+                    tr!("ui.clear_mask"),
                     false,
                     cx,
                     |u, _, cx| {
@@ -637,7 +842,7 @@ impl Studio {
                 row()
                     .child(btn(
                         "joint",
-                        "联合去噪",
+                        tr!("ui.joint"),
                         self.workflow.joint_window,
                         cx,
                         |u, _, cx| {
@@ -647,7 +852,7 @@ impl Studio {
                     ))
                     .child(btn(
                         "carry",
-                        "逐窗接力",
+                        tr!("ui.sequential"),
                         !self.workflow.joint_window,
                         cx,
                         |u, _, cx| {
@@ -662,7 +867,7 @@ impl Studio {
                 row()
                     .child(btn(
                         "use-swap",
-                        "Swap 换人",
+                        tr!("ui.swap"),
                         !self.workflow.viggle_edit,
                         cx,
                         |u, _, cx| {
@@ -673,7 +878,7 @@ impl Studio {
                     ))
                     .child(btn(
                         "use-edit",
-                        "Edit 编辑",
+                        tr!("ui.edit"),
                         self.workflow.viggle_edit,
                         cx,
                         |u, _, cx| {
@@ -711,7 +916,7 @@ impl Studio {
                 }
                 prompt = prompt.child(r);
             }
-            let mut opts = row().child(label(cx, "锚帧释放阈值"));
+            let mut opts = row().child(label(cx, tr!("ui.pin_release")));
             for n in [0, 50, 85, 90, 100] {
                 opts = opts.child(btn(
                     format!("pin-until-{n}"),
@@ -727,11 +932,11 @@ impl Studio {
             prompt = prompt.child(opts);
         }
         if sr_mode == Some(Mode::RelayVSR) {
-            let mut presets = row().child(label(cx, "关键帧间隔"));
+            let mut presets = row().child(label(cx, tr!("ui.keyframe_interval")));
             for n in [1, 7, 15, 31] {
                 presets = presets.child(btn(
                     format!("relay-{n}"),
-                    format!("{n} 帧"),
+                    tr!("ui.frames_unit", @n = n),
                     self.workflow.relay_interval == n,
                     cx,
                     move |u, _, cx| {
@@ -740,7 +945,7 @@ impl Studio {
                     },
                 ));
             }
-            let mut detail = row().child(label(cx, "残差细节"));
+            let mut detail = row().child(label(cx, tr!("ui.residual_detail")));
             for n in [0, 50, 85, 100] {
                 detail = detail.child(btn(
                     format!("detail-{n}"),
@@ -753,12 +958,13 @@ impl Studio {
                     },
                 ));
             }
-            prompt = prompt
-                .child(presets)
-                .child(detail)
-                .child(num(cx, "超分种子", &self.seed));
+            prompt = prompt.child(presets).child(detail).child(num(
+                cx,
+                tr!("ui.upscale_seed"),
+                &self.seed,
+            ));
         } else if sr_mode == Some(Mode::SeedVR2) {
-            let mut windows = row().child(label(cx, "时窗（帧）"));
+            let mut windows = row().child(label(cx, tr!("ui.temporal_window")));
             for n in [1, 5, 9, 13] {
                 windows = windows.child(btn(
                     format!("srw-{n}"),
@@ -771,7 +977,7 @@ impl Studio {
                     },
                 ));
             }
-            let mut tiles = row().child(label(cx, "图块 / 重叠 px"));
+            let mut tiles = row().child(label(cx, tr!("ui.tiles")));
             for (n, k) in [(128, 16), (256, 32), (512, 64)] {
                 tiles = tiles.child(btn(
                     format!("srt-{n}"),
@@ -785,18 +991,19 @@ impl Studio {
                     },
                 ));
             }
-            prompt = prompt
-                .child(windows)
-                .child(tiles)
-                .child(num(cx, "超分种子", &self.seed));
+            prompt = prompt.child(windows).child(tiles).child(num(
+                cx,
+                tr!("ui.upscale_seed"),
+                &self.seed,
+            ));
             prompt = prompt.child(
                 row()
                     .child(btn(
                         "seed-quant",
                         if self.workflow.seed_fp16 {
-                            "FP16 权重"
+                            tr!("ui.fp16")
                         } else {
-                            "INT8 权重"
+                            tr!("ui.int8")
                         },
                         true,
                         cx,
@@ -807,7 +1014,7 @@ impl Studio {
                     ))
                     .child(btn(
                         "seed-color",
-                        "LAB 色彩校正",
+                        tr!("ui.color_correction"),
                         !self.workflow.no_color_correct,
                         cx,
                         |u, _, cx| {
@@ -823,24 +1030,20 @@ impl Studio {
         ) {
             prompt = prompt.child(
                 row()
-                    .child(btn(
-                        "add-ref",
-                        "添加参考素材…",
-                        false,
-                        cx,
-                        |u, _, cx| u.choose(Slot::References, cx),
-                    ))
+                    .child(btn("add-ref", tr!("ui.add_refs"), false, cx, |u, _, cx| {
+                        u.choose(Slot::References, cx)
+                    }))
                     .child(label(
                         cx,
                         if self.mode == Mode::Image {
-                            "可选 · PNG / JPEG"
+                            tr!("ui.optional_images")
                         } else {
                             if self.mode == Mode::Repaint {
-                                "选填：最多 6 张图、1 个参考视频、1 段音频；使用 Ref2VA 重绘"
+                                tr!("ui.repaint_refs")
                             } else if self.mode == Mode::ViggleSwap {
-                                "按顺序添加角色参考图（PNG / JPEG）"
+                                tr!("ui.viggle_refs")
                             } else {
-                                "按选择顺序编号，可分别添加图像、音频、H.264 MP4"
+                                tr!("ui.numbered_refs")
                             }
                         },
                     )),
@@ -881,7 +1084,7 @@ impl Studio {
                         })
                         .child(btn(
                             format!("rm-ref-{i}"),
-                            "移除",
+                            tr!("ui.remove"),
                             false,
                             cx,
                             move |u, w, cx| {
@@ -898,13 +1101,13 @@ impl Studio {
         let mut spec = card(cx).child(
             row()
                 .justify_between()
-                .child(label(cx, "03    画布与采样"))
+                .child(label(cx, tr!("ui.canvas_sampling")))
                 .child(btn(
                     "adv",
                     if self.advanced {
-                        "切换新手模式"
+                        tr!("ui.easy_mode")
                     } else {
-                        "切换专业模式"
+                        tr!("ui.advanced_mode")
                     },
                     self.advanced,
                     cx,
@@ -918,12 +1121,12 @@ impl Studio {
         if self.mode == Mode::TextVideo {
             if timed {
                 let selected = self.seconds.read(cx).value().parse::<u32>().ok();
-                let mut times = row().flex_wrap().child(label(cx, "成片时长"));
+                let mut times = row().flex_wrap().child(label(cx, tr!("ui.duration")));
                 for sec in crate::timed::DURATIONS {
                     let name = if sec >= 120 {
-                        format!("{} 分钟", sec / 60)
+                        tr!("ui.minutes", sec / 60)
                     } else {
-                        format!("{sec} 秒")
+                        tr!("ui.seconds", @sec = sec)
                     };
                     times = times.child(btn(
                         format!("duration-{sec}"),
@@ -936,7 +1139,9 @@ impl Studio {
                         },
                     ));
                 }
-                let mut sizes = row().flex_wrap().child(label(cx, "横屏分辨率"));
+                let mut sizes = row()
+                    .flex_wrap()
+                    .child(label(cx, tr!("ui.landscape_resolution")));
                 for h in crate::timed::HEIGHTS {
                     let (_, (width, _)) = crate::timed::sizes(h).unwrap();
                     sizes = sizes.child(btn(
@@ -951,18 +1156,18 @@ impl Studio {
                         },
                     ));
                 }
-                spec = spec.child(times).child(sizes).child(label(
-                    cx,
-                    "24 fps。长片自动分窗接力；1080p 和长时长会显著增加生成时间。",
-                ));
+                spec = spec
+                    .child(times)
+                    .child(sizes)
+                    .child(label(cx, tr!("ui.duration_help")));
                 if self.advanced {
                     spec = spec.child(
                         row()
-                            .child(num(cx, "时长 · 秒", &self.seconds))
-                            .child(label(cx, "5–300 秒"))
+                            .child(num(cx, tr!("ui.custom_seconds"), &self.seconds))
+                            .child(label(cx, tr!("ui.seconds_range")))
                             .child(btn(
                                 "manual-canvas",
-                                "切换原生帧数设置",
+                                tr!("ui.native_grid"),
                                 false,
                                 cx,
                                 |u, w, cx| {
@@ -975,7 +1180,7 @@ impl Studio {
             } else {
                 spec = spec.child(btn(
                     "timed-canvas",
-                    "使用时长和分辨率预设",
+                    tr!("ui.preset_grid"),
                     false,
                     cx,
                     |u, w, cx| {
@@ -988,46 +1193,54 @@ impl Studio {
         if self.advanced {
             let mut fields = row().flex_wrap();
             if !timed {
-                fields = fields.child(num(cx, "宽度 px", &self.width)).child(num(
-                    cx,
-                    "高度 px",
-                    &self.height,
-                ));
+                fields = fields
+                    .child(num(cx, tr!("ui.width"), &self.width))
+                    .child(num(cx, tr!("ui.height"), &self.height));
                 if !matches!(self.mode, Mode::Image | Mode::LongClip) {
-                    fields = fields.child(num(cx, "帧数 · 24fps", &self.frames));
+                    fields = fields.child(num(cx, tr!("ui.frames"), &self.frames));
                 }
             }
             spec = spec.child(
                 fields
                     .when(self.mode != Mode::ViggleSwap, |p| {
-                        p.child(num(cx, "步数", &self.steps))
+                        p.child(num(cx, tr!("ui.sampling_steps"), &self.steps))
                     })
-                    .child(num(cx, "随机种子", &self.seed)),
+                    .child(num(cx, tr!("ui.seed"), &self.seed)),
             );
             if !self.fast && self.mode != Mode::ViggleSwap {
-                spec =
-                    spec.child(self.choose_row(Slot::Lora, "选择 LoRA", self.lora.as_deref(), cx));
+                spec = spec.child(self.choose_row(
+                    Slot::Lora,
+                    tr!("ui.choose_lora"),
+                    self.lora.as_deref(),
+                    cx,
+                ));
                 if self.lora.is_some() {
-                    spec = spec.child(btn("clear-lora", "清除 LoRA", false, cx, |u, _, cx| {
-                        u.lora = None;
-                        cx.notify()
-                    }));
+                    spec = spec.child(btn(
+                        "clear-lora",
+                        tr!("ui.clear_lora"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.lora = None;
+                            cx.notify()
+                        },
+                    ));
                 }
             }
         } else {
             spec = spec.child(label(
                 cx,
-                format!(
-                    "{} × {}   /   {} 步   /   {}",
+                tr!(
+                    "ui.canvas_summary",
                     self.width.read(cx).value(),
                     self.height.read(cx).value(),
                     self.steps.read(cx).value(),
                     if self.mode == Mode::Image {
-                        "静态图像".to_string()
+                        tr!("ui.still").to_string()
                     } else if timed {
-                        format!("{} 秒 · 24 fps", self.seconds.read(cx).value())
+                        tr!("ui.duration_summary", self.seconds.read(cx).value())
                     } else {
-                        format!("{} 帧 · 24 fps", self.frames.read(cx).value())
+                        tr!("ui.frame_summary", self.frames.read(cx).value())
                     }
                 ),
             ));
@@ -1043,9 +1256,9 @@ impl Studio {
                     .child(btn(
                         "recipe",
                         if self.fast {
-                            "恢复基础配方"
+                            tr!("ui.base_recipe")
                         } else {
-                            "使用 FastH3 · 4 步"
+                            tr!("ui.fast_recipe")
                         },
                         self.fast,
                         cx,
@@ -1060,17 +1273,17 @@ impl Studio {
                     .child(label(
                         cx,
                         if self.fast && patch_present {
-                            "已找到 VSA 补丁"
+                            tr!("ui.patch_found")
                         } else if self.fast {
-                            "缺少 FastH3 VSA 补丁（2.70 GB）"
+                            tr!("ui.patch_missing")
                         } else {
-                            "基础模型 · 无补丁"
+                            tr!("ui.no_patch")
                         },
                     ))
                     .when(self.fast && !patch_present, |row| {
                         row.child(btn(
                             "review-fast-patch",
-                            "查看所需下载",
+                            tr!("ui.download_details"),
                             false,
                             cx,
                             |u, _, cx| {
@@ -1082,12 +1295,9 @@ impl Studio {
             );
         }
         col()
-            .child(title("创作工作台"))
-            .child(label(cx, "选择生成方式，写下画面与声音，再交给本地 GPU。"))
-            .child(label(
-                cx,
-                "全部工作流只在本机执行；专用 Viggle 六步和 Ref2VA 经典换人是不同配方。",
-            ))
+            .child(title(tr!("ui.workspace")))
+            .child(label(cx, tr!("ui.workspace_intro")))
+            .child(label(cx, tr!("ui.workspace_local")))
             .child(prompt)
             .when(
                 !(self.mode.upscale() || self.mode == Mode::RefModBake),
@@ -1095,24 +1305,28 @@ impl Studio {
             )
             .child(
                 row()
+                    .child(btn("submit", tr!("ui.submit"), true, cx, |u, _, cx| {
+                        u.submit(cx)
+                    }))
                     .child(btn(
-                        "submit",
-                        "加入生成队列   →",
-                        true,
+                        "setup",
+                        tr!("ui.check_models"),
+                        false,
                         cx,
-                        |u, _, cx| u.submit(cx),
-                    ))
-                    .child(btn("setup", "检查模型", false, cx, |u, _, cx| {
-                        u.page = Page::Setup;
-                        cx.notify()
-                    })),
+                        |u, _, cx| {
+                            u.page = Page::Setup;
+                            cx.notify()
+                        },
+                    )),
             )
     }
     fn board(&self, cx: &Context<Self>) -> Div {
-        let mut pane=col().child(title("分镜故事板")).child(label(cx, "将工作台当前配方保存为镜头，按顺序逐镜生成独立文件。不会拼接成片或自动保持角色连续性。"));
+        let mut pane = col()
+            .child(title(tr!("ui.storyboard")))
+            .child(label(cx, tr!("ui.storyboard_help")));
         let mut actions = row().child(btn(
             "shot-add",
-            "保存当前工作台为一镜",
+            tr!("ui.save_shot"),
             true,
             cx,
             |u, _, cx| {
@@ -1120,24 +1334,24 @@ impl Studio {
                     if !(r.mode.upscale() || r.mode == Mode::RefModBake)
                         && r.prompt.trim().is_empty()
                     {
-                        return Err("请先在创作工作台填写提示词".into());
+                        return Err(tr!("ui.prompt_needed").into());
                     }
                     crate::board::edit(&u.state_dir, &mut u.shots, |v| v.push(r))
                 });
-                u.notice = res.err().unwrap_or_else(|| "镜头已保存".into());
+                u.notice = res.err().unwrap_or_else(|| tr!("ui.shot_saved").into());
                 cx.notify();
             },
         ));
         if !self.shots.is_empty() {
             actions = actions.child(btn(
                 "shot-submit",
-                "整板加入队列",
+                tr!("ui.queue_board"),
                 false,
                 cx,
                 |u, _, cx| {
                     match u.queue.submit_batch(u.settings.clone(), u.shots.clone()) {
                         Ok(ids) => {
-                            u.notice = format!("{} 个镜头已入队", ids.len());
+                            u.notice = tr!("ui.queued_shots", ids.len());
                             u.page = Page::Jobs
                         }
                         Err(e) => u.notice = e,
@@ -1148,21 +1362,22 @@ impl Studio {
         }
         pane = pane.child(actions);
         if self.shots.is_empty() {
-            pane = pane.child(card(cx).child(label(
-                cx,
-                "暂无镜头。先在工作台编辑提示词、素材和画布，再回到这里保存。",
-            )));
+            pane = pane.child(card(cx).child(label(cx, tr!("ui.board_empty"))));
         }
         for (i, r) in self.shots.iter().enumerate() {
             let shot = r.clone();
             let mut bar = row().child(btn(
                 format!("shot-load-{i}"),
-                "复制到工作台",
+                tr!("ui.copy_to_workspace"),
                 false,
                 cx,
                 move |u, w, cx| u.load(&shot, w, cx),
             ));
-            for (label, diff) in [("上移", -1isize), ("下移", 1), ("移除", 0)] {
+            for (label, diff) in [
+                (tr!("ui.up"), -1isize),
+                (tr!("ui.down"), 1),
+                (tr!("ui.remove"), 0),
+            ] {
                 let dest = i as isize + diff;
                 if dest < 0 || dest >= self.shots.len() as isize {
                     continue;
@@ -1189,9 +1404,9 @@ impl Studio {
                 card(cx)
                     .child(label(
                         cx,
-                        format!(
-                            "镜头 {:02}   /   {}   /   {}",
-                            i + 1,
+                        tr!(
+                            "ui.shot_summary",
+                            format!("{:02}", i + 1),
                             r.mode.name(),
                             if r.mode.upscale() {
                                 format!("{}×", r.advanced.scale)
@@ -1212,7 +1427,7 @@ impl Studio {
         let r = j.request.clone();
         let mut actions = row().flex_wrap().child(btn(
             format!("reuse-{}", j.id),
-            "复用参数",
+            tr!("ui.reuse"),
             false,
             cx,
             move |u, w, cx| u.load(&r, w, cx),
@@ -1221,7 +1436,7 @@ impl Studio {
             let id = j.id.clone();
             actions = actions.child(btn(
                 format!("cancel-{id}"),
-                "取消任务",
+                tr!("ui.cancel_task"),
                 false,
                 cx,
                 move |u, _, cx| {
@@ -1229,7 +1444,7 @@ impl Studio {
                         .queue
                         .cancel(&id)
                         .err()
-                        .unwrap_or_else(|| "已请求取消".into());
+                        .unwrap_or_else(|| tr!("ui.cancel_requested").into());
                     cx.notify()
                 },
             ));
@@ -1241,7 +1456,7 @@ impl Studio {
         {
             actions = actions.child(btn(
                 format!("apply-{}", j.id),
-                "用于生成视频",
+                tr!("ui.apply_refmod"),
                 true,
                 cx,
                 move |u, w, cx| {
@@ -1261,9 +1476,9 @@ impl Studio {
             actions = actions.child(btn(
                 format!("open-{}", j.id),
                 if image {
-                    "查看图像"
+                    tr!("ui.view_image")
                 } else {
-                    "播放成片"
+                    tr!("ui.play_video")
                 },
                 true,
                 cx,
@@ -1301,27 +1516,28 @@ impl Studio {
                 if backend::image_output(&j.request) {
                     "PNG"
                 } else {
-                    "保留源片帧率"
+                    tr!("ui.keep_fps")
                 }
             )
         } else if j.request.mode == Mode::RefModBake {
-            "可复用 RefMod".into()
+            tr!("ui.reusable_refmod").into()
         } else {
-            format!(
-                "{} × {}  ·  {} 步",
-                j.request.width, j.request.height, j.request.steps
+            tr!(
+                "ui.job_specs",
+                j.request.width,
+                j.request.height,
+                j.request.steps
             )
         }
     }
 
     fn jobs_view(&self, cx: &Context<Self>) -> Div {
         let jobs = self.queue.jobs();
-        let mut list = col().child(title("生成任务")).child(label(
-            cx,
-            "单 GPU 串行执行；可取消、查看后端日志或复用历史参数。",
-        ));
+        let mut list = col()
+            .child(title(tr!("ui.jobs")))
+            .child(label(cx, tr!("ui.jobs_help")));
         if jobs.is_empty() {
-            return list.child(card(cx).child(label(cx, "队列为空。可在创作工作台提交任务。")));
+            return list.child(card(cx).child(label(cx, tr!("ui.queue_empty"))));
         }
         for j in jobs.iter().take(120) {
             list = list.child(
@@ -1352,7 +1568,7 @@ impl Studio {
             );
         }
         if jobs.len() > 120 {
-            list = list.child(label(cx, format!("显示最近 120 条，共 {} 条", jobs.len())));
+            list = list.child(label(cx, tr!("ui.recent_count", jobs.len())));
         }
         list
     }
@@ -1361,12 +1577,11 @@ impl Studio {
         let jobs = self.queue.jobs();
         let done = jobs.iter().filter(|j| j.status == Status::Done);
         let count = done.clone().count();
-        let pane = col().child(title("作品画廊")).child(label(
-            cx,
-            format!("{} 件已完成 · 仅显示通过校验的作品与参考模块。", count),
-        ));
+        let pane = col()
+            .child(title(tr!("ui.gallery")))
+            .child(label(cx, tr!("ui.gallery_summary", count)));
         if count == 0 {
-            return pane.child(card(cx).child(label(cx, "还没有已完成的作品。")));
+            return pane.child(card(cx).child(label(cx, tr!("ui.gallery_empty"))));
         }
         let mut grid = div()
             .grid()
@@ -1395,9 +1610,9 @@ impl Studio {
                 cover = cover.child(label(
                     cx,
                     if j.request.mode == Mode::RefModBake {
-                        "参考模块 · RefMod"
+                        tr!("ui.refmod_cover")
                     } else {
-                        "暂无预览"
+                        tr!("ui.no_preview")
                     },
                 ));
             }
@@ -1420,7 +1635,7 @@ impl Studio {
             grid = grid.child(tile);
         }
         pane.child(grid).when(count > 120, |p| {
-            p.child(label(cx, format!("显示最近 120 条，共 {count} 条")))
+            p.child(label(cx, tr!("ui.recent_count_named", @count = count)))
         })
     }
 }
@@ -1428,7 +1643,7 @@ impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let nav_button = |p, t: &'static str| {
             btn(
-                format!("nav-{t}"),
+                format!("nav-{p:?}"),
                 t,
                 self.page == p,
                 cx,
@@ -1441,11 +1656,11 @@ impl Render for Studio {
         };
         let nav = col().gap_2().children(
             [
-                (Page::Create, "创作工作台"),
-                (Page::Board, "分镜故事板"),
-                (Page::Jobs, "生成任务"),
-                (Page::Library, "作品画廊"),
-                (Page::Setup, "引擎与模型"),
+                (Page::Create, tr!("ui.workspace")),
+                (Page::Board, tr!("ui.storyboard")),
+                (Page::Jobs, tr!("ui.jobs")),
+                (Page::Library, tr!("ui.gallery")),
+                (Page::Setup, tr!("ui.engine_models")),
             ]
             .into_iter()
             .map(|(p, t)| nav_button(p, t)),
@@ -1455,8 +1670,8 @@ impl Render for Studio {
             .pt_2()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(nav_button(Page::Guide, "参数说明"))
-            .child(nav_button(Page::Preferences, "设置"));
+            .child(nav_button(Page::Guide, tr!("ui.guide")))
+            .child(nav_button(Page::Preferences, tr!("ui.settings")));
         let content = match self.page {
             Page::Preferences => self.preferences(cx),
             Page::Guide => self.guide(cx),
@@ -1518,10 +1733,10 @@ impl Render for Studio {
                                 div()
                                     .text_sm()
                                     .text_color(cx.theme().link)
-                                    .child("METIS   /   LOCAL"),
+                                    .child(tr!("ui.tagline")),
                             )
                             .child(title("H3 Studio"))
-                            .child(label(cx, "音视频创作工作台"))
+                            .child(label(cx, tr!("ui.subtitle")))
                             .child(nav)
                             .child(div().flex_1())
                             .child(utilities),

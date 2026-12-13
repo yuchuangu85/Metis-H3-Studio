@@ -16,7 +16,7 @@ unsafe extern "C" {
     fn metis_play(path: *const c_char);
 }
 fn path_arg(p: &Path) -> Result<CString, String> {
-    CString::new(p.as_os_str().as_bytes()).map_err(|_| "路径含有 NUL".into())
+    CString::new(p.as_os_str().as_bytes()).map_err(|_| tr!("media.01").into())
 }
 pub fn validate(
     p: &Path,
@@ -40,9 +40,9 @@ pub fn validate(
     };
     match rc {
         0 => Ok(()),
-        3 => Err("成片缺少音轨".into()),
-        5 => Err("产物尺寸与请求不一致".into()),
-        _ => Err(format!("产物未通过系统媒体解码检查 ({rc})")),
+        3 => Err(tr!("media.02").into()),
+        5 => Err(tr!("media.03").into()),
+        _ => Err(tr!("media.04", @rc = rc)),
     }
 }
 pub fn image_dimensions(p: &Path) -> Result<(u32, u32), String> {
@@ -51,13 +51,13 @@ pub fn image_dimensions(p: &Path) -> Result<(u32, u32), String> {
     if unsafe { metis_image_size(p.as_ptr(), &mut w, &mut h) } == 0 {
         Ok((w, h))
     } else {
-        Err("不能读取本地 PNG/JPEG 尺寸".into())
+        Err(tr!("media.05").into())
     }
 }
 // UI thread only.
 pub fn play(p: &Path) -> Result<(), String> {
     if !p.is_file() {
-        return Err("找不到成片文件".into());
+        return Err(tr!("media.06").into());
     }
     let path = path_arg(p)?;
     unsafe { metis_play(path.as_ptr()) };

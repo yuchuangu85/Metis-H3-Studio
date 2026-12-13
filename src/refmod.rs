@@ -39,10 +39,7 @@ fn retention_ok(m: &Value) -> bool {
     })
 }
 pub fn check(p: &Path) -> Result<(), String> {
-    let fail = || {
-        "无效或不支持的 RefMod：仅支持 v4 成员及最多 9 个成员的 v5 模块，不支持保留率曲线"
-            .to_string()
-    };
+    let fail = || tr!("refmod.01").to_string();
     let mut f = File::open(p).map_err(|e| e.to_string())?;
     let size = f.metadata().map_err(|e| e.to_string())?.len();
     let mut n = [0; 8];

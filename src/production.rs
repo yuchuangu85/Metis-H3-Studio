@@ -13,7 +13,7 @@ fn entries(profile: &str) -> Result<Vec<Entry>, String> {
         "swap" => &[VIGGLE],
         "edit" => &[VIGGLE_EDIT],
         "all" => &[FL, VIGGLE, VIGGLE_EDIT],
-        _ => return Err("profile 必须是 h3 / fasth3 / swap / edit / all".into()),
+        _ => return Err(tr!("production.01").into()),
     };
     let catalog = download::catalog();
     [TE, AV, VV]
@@ -24,7 +24,7 @@ fn entries(profile: &str) -> Result<Vec<Entry>, String> {
                 .iter()
                 .find(|e| e.path == *name)
                 .cloned()
-                .ok_or_else(|| format!("固定清单缺少 {name}"))
+                .ok_or_else(|| tr!("production.02", @name = name))
         })
         .collect()
 }
@@ -95,27 +95,25 @@ pub fn summary(profile: &str, root: &Path) -> Result<String, String> {
         }
     }
     if problems.is_empty() {
-        Ok(format!(
-            "{} · {profile}：{} 个文件已通过 SHA-256 校验；尚未执行生成",
+        Ok(tr!(
+            "production.03", @profile = profile,
             root.display(),
             weights.len()
         ))
     } else {
-        Err(format!(
-            "{} · {profile}：{}",
-            root.display(),
-            problems.join("；")
-        ))
+        Err(
+            tr!("production.summary_errors", @profile = profile, root.display(), problems.join(tr!("common.detail_separator"))),
+        )
     }
 }
 pub fn run(profile: &str, root: &Path, install_from: Option<&str>) -> Result<(), String> {
     if !root.is_absolute() {
-        return Err("需要绝对模型目录".into());
+        return Err(tr!("production.04").into());
     }
     let weights = entries(profile)?;
     if let Some(source) = install_from {
         if !matches!(source, "official" | "hf-mirror") {
-            return Err("source 必须是 official 或 hf-mirror".into());
+            return Err(tr!("production.05").into());
         }
         let mut pending = Vec::new();
         for e in &weights {
@@ -128,12 +126,12 @@ pub fn run(profile: &str, root: &Path, install_from: Option<&str>) -> Result<(),
                         let path = e
                             .url
                             .strip_prefix("https://huggingface.co/")
-                            .ok_or("清单来源不受支持")?;
+                            .ok_or(tr!("production.06"))?;
                         e.url = format!("https://hf-mirror.com/{path}");
                     }
                     pending.push(e)
                 }
-                _ => return Err(format!("{}：{}；保留已有文件，不覆盖", e.path, c.status)),
+                _ => return Err(tr!("production.07", e.path, c.status)),
             }
         }
         if !pending.is_empty() {
@@ -157,7 +155,7 @@ pub fn run(profile: &str, root: &Path, install_from: Option<&str>) -> Result<(),
     if verified {
         Ok(())
     } else {
-        Err("生产权重未通过完整校验".into())
+        Err(tr!("production.08").into())
     }
 }
 #[cfg(test)]

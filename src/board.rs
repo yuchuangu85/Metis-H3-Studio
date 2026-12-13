@@ -16,7 +16,7 @@ pub fn edit(
     let mut next = shots.clone();
     f(&mut next);
     if next.len() > 64 {
-        return Err("单个故事板最多 64 镜".into());
+        return Err(tr!("board.01").into());
     }
     crate::write_json(dir, "storyboard", &next)?;
     *shots = next;

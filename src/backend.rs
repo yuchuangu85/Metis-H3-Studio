@@ -39,18 +39,18 @@ impl Mode {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Self::TextVideo => "文生视频",
-            Self::FirstLast => "首尾帧",
-            Self::Reference => "多模态参考",
-            Self::Image => "H3 生图",
-            Self::ViggleSwap => "Viggle 六步换人 · 实验",
-            Self::Replace => "Ref2VA 参考换人",
-            Self::Repaint => "蒙版重绘",
-            Self::LongClip => "分窗长视频",
-            Self::SeedVR2 => "SeedVR2 超分",
-            Self::RefModBake => "编译 RefMod",
-            Self::RefModVideo => "RefMod 生视频",
-            Self::RelayVSR => "RelayVSR 超分",
+            Self::TextVideo => tr!("mode.text_video"),
+            Self::FirstLast => tr!("mode.first_last"),
+            Self::Reference => tr!("mode.reference"),
+            Self::Image => tr!("mode.image"),
+            Self::ViggleSwap => tr!("mode.viggle"),
+            Self::Replace => tr!("mode.replace"),
+            Self::Repaint => tr!("mode.repaint"),
+            Self::LongClip => tr!("mode.longclip"),
+            Self::SeedVR2 => tr!("mode.seedvr2"),
+            Self::RefModBake => tr!("mode.refmod_bake"),
+            Self::RefModVideo => tr!("mode.refmod_video"),
+            Self::RelayVSR => tr!("mode.relayvsr"),
         }
     }
 }
@@ -198,7 +198,7 @@ fn flag(p: &Path) -> Result<&'static str, String> {
         "png" | "jpg" | "jpeg" => Ok("--reference"),
         "mp4" => Ok("--reference-video"),
         "wav" | "flac" | "mp3" | "aac" | "ogg" | "m4a" => Ok("--reference-audio"),
-        _ => Err(format!("不支持的素材类型：{}", p.display())),
+        _ => Err(tr!("backend.13", p.display())),
     }
 }
 pub fn bake_sources(r: &Request) -> Vec<&Path> {
@@ -216,16 +216,16 @@ fn validate(r: &Request) -> Result<(), String> {
     }
     if r.mode == Mode::RefModBake {
         if r.advanced.ref_strength > 100 {
-            return Err("RefMod 保留率超过 100%".into());
+            return Err(tr!("backend.14").into());
         }
         let p = bake_sources(r);
         if !(1..=9).contains(&p.len()) {
-            return Err("编译 RefMod 需要 1–9 个本地素材".into());
+            return Err(tr!("backend.15").into());
         }
         for path in p {
             flag(path)?;
             if !path.is_absolute() || !file(path) {
-                return Err("无效的 RefMod 源素材".into());
+                return Err(tr!("backend.16").into());
             }
         }
         return Ok(());
@@ -238,9 +238,9 @@ fn validate(r: &Request) -> Result<(), String> {
             .filter(|p| {
                 p.is_absolute() && file(p) && p.extension().is_some_and(|e| e == "safetensors")
             })
-            .ok_or("请选择本地 RefMod .safetensors")?;
+            .ok_or(tr!("backend.17"))?;
         if r.advanced.extra_modules.len() > 8 {
-            return Err("每次最多叠加 9 个模块".into());
+            return Err(tr!("backend.18").into());
         }
         let mut bytes = 0;
         let mut enabled = false;
@@ -251,23 +251,21 @@ fn validate(r: &Request) -> Result<(), String> {
                 .map(|(p, n)| (p.as_path(), *n)),
         ) {
             if !f.is_absolute() || n > 100 {
-                return Err("无效模块路径或权重".into());
+                return Err(tr!("backend.19").into());
             }
             bytes += f.metadata().map_err(|e| e.to_string())?.len();
             if bytes > 256 << 20 {
-                return Err("模块总大小超过 256 MiB".into());
+                return Err(tr!("backend.20").into());
             }
             crate::refmod::check(f)?;
             enabled |= n > 0;
         }
         if !enabled {
-            return Err("至少一个模块权重需大于 0".into());
+            return Err(tr!("backend.21").into());
         }
     }
     if r.mode == Mode::ViggleSwap && (r.steps != 6 || r.fast || r.lora.is_some()) {
-        return Err(
-            "Viggle Swap 使用专用 INT8 底座、固定 Euler 六步，不接受 LoRA 或 FastH3".into(),
-        );
+        return Err(tr!("backend.22").into());
     }
     if r.mode.workflow() {
         crate::advanced::check(r)?;
@@ -276,7 +274,7 @@ fn validate(r: &Request) -> Result<(), String> {
         return Ok(());
     }
     if r.prompt.trim().is_empty() || r.prompt.contains('\0') || r.prompt.len() > 65536 {
-        return Err("提示词不能为空、含 NUL 或超过 64 KiB".into());
+        return Err(tr!("backend.23").into());
     }
     if !timed
         && (!(32..=8192).contains(&r.width)
@@ -284,52 +282,52 @@ fn validate(r: &Request) -> Result<(), String> {
             || !r.width.is_multiple_of(32)
             || !r.height.is_multiple_of(32))
     {
-        return Err("宽、高需为 32 的倍数，范围 32–8192".into());
+        return Err(tr!("backend.24").into());
     }
     if !(1..=200).contains(&r.steps) {
-        return Err("采样步数需在 1–200 之间".into());
+        return Err(tr!("backend.25").into());
     }
     if !timed
         && !matches!(r.mode, Mode::Image | Mode::LongClip)
         && (!(5..=1025).contains(&r.frames) || !(r.frames - 5).is_multiple_of(17))
     {
-        return Err("视频帧数需为 17n+5（例如 39、73、124），最多 1025".into());
+        return Err(tr!("backend.26").into());
     }
     if r.fast
         && (!matches!(r.mode, Mode::TextVideo | Mode::FirstLast | Mode::LongClip)
             || r.steps != 4
             || r.lora.is_some())
     {
-        return Err("FastH3 配方仅用于文生/首尾帧，固定 4 步，不叠加额外 LoRA".into());
+        return Err(tr!("backend.27").into());
     }
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
-        return Err("请至少选择首帧或尾帧".into());
+        return Err(tr!("backend.28").into());
     }
     if !matches!(r.mode, Mode::FirstLast | Mode::LongClip)
         && (r.first.is_some() || r.last.is_some())
     {
-        return Err("当前模式不接受首尾帧".into());
+        return Err(tr!("backend.29").into());
     }
     for p in [&r.first, &r.last].into_iter().flatten() {
         if flag(p)? != "--reference" || !file(p) {
-            return Err(format!("请选择可读取的 PNG/JPEG 首尾帧：{}", p.display()));
+            return Err(tr!("backend.30", p.display()));
         }
     }
     if r.mode == Mode::Reference && r.references.is_empty() {
-        return Err("请至少选择一个参考素材".into());
+        return Err(tr!("backend.31").into());
     }
     if !matches!(
         r.mode,
         Mode::Reference | Mode::Image | Mode::Repaint | Mode::Replace | Mode::ViggleSwap
     ) && !r.references.is_empty()
     {
-        return Err("当前模式不接受参考素材".into());
+        return Err(tr!("backend.32").into());
     }
     let (mut images, mut clips, mut sounds) = (0, 0, 0);
     for p in &r.references {
         let f = flag(p)?;
         if !file(p) || r.mode == Mode::Image && f != "--reference" {
-            return Err(format!("无效参考素材：{}", p.display()));
+            return Err(tr!("backend.33", p.display()));
         }
         match f {
             "--reference" => images += 1,
@@ -341,17 +339,15 @@ fn validate(r: &Request) -> Result<(), String> {
         || sounds > 3
         || (r.mode == Mode::Repaint && (clips > 1 || sounds > 1 || images > 6))
     {
-        return Err(
-            "参考素材超限：重绘至多 6 图 / 1 视频 / 1 音频，多参至多 3 视频 / 3 音频".into(),
-        );
+        return Err(tr!("backend.34").into());
     }
     if images > 9 || r.references.len() > 16 {
-        return Err("工作台单任务最多 16 个参考素材，其中最多 9 张图片".into());
+        return Err(tr!("backend.35").into());
     }
     if let Some(p) = &r.lora
         && (!file(p) || p.extension().is_none_or(|e| e != "safetensors"))
     {
-        return Err("LoRA 文件不可用，请选择 .safetensors".into());
+        return Err(tr!("backend.36").into());
     }
     Ok(())
 }
@@ -367,17 +363,17 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
         }
     }
     if !s.outputs.is_absolute() || s.outputs.exists() && !s.outputs.is_dir() {
-        return Err("请选择有效的绝对输出目录".into());
+        return Err(tr!("backend.37").into());
     }
     if r.mode.upscale() {
         // Media probing belongs to the background workflow, not to GPUI submission.
         return Ok(());
     }
     if !executable(&s.engine) {
-        return Err("未找到可执行的 mmh3；请在「引擎与模型」选择 Metal 构建的 mmh3".into());
+        return Err(tr!("backend.38").into());
     }
     if !s.models.is_absolute() || !s.models.is_dir() {
-        return Err("请在「引擎与模型」选择本地模型根目录".into());
+        return Err(tr!("backend.39").into());
     }
     let missing: Vec<_> = components(s, r)
         .into_iter()
@@ -385,11 +381,11 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
         .collect();
     if !missing.is_empty() {
         let hint = if missing.contains(&FAST) {
-            "。选择「查看所需下载」补齐 FastH3 补丁，或恢复基础 20 步配方。"
+            tr!("backend.40")
         } else {
             ""
         };
-        return Err(format!("缺少所选配方的权重：{}{hint}", missing.join("、")));
+        return Err(tr!("backend.41", @hint = hint, missing.join(tr!("common.list_separator"))));
     }
     Ok(())
 }
@@ -507,7 +503,7 @@ mod tests {
     use super::*;
     fn req() -> Request {
         Request {
-            prompt: "雨夜; $(literal)".into(),
+            prompt: "rainy night; $(literal)".into(),
             ..Default::default()
         }
     }

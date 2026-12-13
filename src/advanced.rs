@@ -70,7 +70,7 @@ pub fn local_tool(name: &str) -> Result<PathBuf, String> {
         .iter()
         .map(|d| Path::new(d).join(name))
         .find(|p| backend::executable(p))
-        .ok_or_else(|| format!("此本地工作流需要 {name}（Homebrew FFmpeg），未启动推理"))
+        .ok_or_else(|| tr!("advanced.01", @name = name))
 }
 fn input<'a>(p: Option<&'a Path>, extensions: &[&str], name: &str) -> Result<&'a Path, String> {
     p.filter(|p| {
@@ -80,7 +80,7 @@ fn input<'a>(p: Option<&'a Path>, extensions: &[&str], name: &str) -> Result<&'a
                 .and_then(|v| v.to_str())
                 .is_some_and(|e| extensions.iter().any(|ext| e.eq_ignore_ascii_case(ext)))
     })
-    .ok_or_else(|| format!("请选择本地{name}：{}", extensions.join(" / ")))
+    .ok_or_else(|| tr!("advanced.02", @name = name, extensions.join(" / ")))
 }
 pub fn source(r: &Request) -> Result<&Path, String> {
     input(
@@ -90,14 +90,14 @@ pub fn source(r: &Request) -> Result<&Path, String> {
         } else {
             &["mp4", "mov", "m4v"]
         },
-        "源素材",
+        tr!("advanced.03"),
     )
 }
 pub fn mask(r: &Request) -> Result<&Path, String> {
     input(
         r.advanced.mask.as_deref(),
         &["png", "jpg", "jpeg", "mp4", "mov", "m4v"],
-        "灰度蒙版",
+        tr!("advanced.04"),
     )
 }
 pub fn check(r: &Request) -> Result<(), String> {
@@ -109,13 +109,13 @@ pub fn check(r: &Request) -> Result<(), String> {
         Mode::Repaint => {
             source(r)?;
             if r.advanced.facefix && r.advanced.mask.is_none() {
-                return Err("局部精修需要静态或视频蒙版".into());
+                return Err(tr!("advanced.05").into());
             }
             if r.advanced.mask.is_some() {
                 mask(r)?;
             }
             if !(1..=100).contains(&r.advanced.denoise) {
-                return Err("重绘强度应为 1–100%".into());
+                return Err(tr!("advanced.06").into());
             }
         }
         Mode::LongClip => {
@@ -126,13 +126,13 @@ pub fn check(r: &Request) -> Result<(), String> {
             if r.references.is_empty()
                 || r.references.len() > if r.mode == Mode::ViggleSwap { 9 } else { 1 }
             {
-                return Err("请选择角色参考图（经典模式 1 张，Viggle 1–9 张）".into());
+                return Err(tr!("advanced.07").into());
             }
             for p in &r.references {
-                input(Some(p), &["png", "jpg", "jpeg"], "角色参考图")?;
+                input(Some(p), &["png", "jpg", "jpeg"], tr!("advanced.08"))?;
             }
             if r.mode == Mode::ViggleSwap && r.advanced.keyframe_until > 100 {
-                return Err("锚帧释放阈值应为 0–100%".into());
+                return Err(tr!("advanced.09").into());
             }
             if r.mode == Mode::ViggleSwap && !r.advanced.pins.trim().is_empty() {
                 let parts: Vec<_> = r.advanced.pins.split(',').map(str::trim).collect();
@@ -146,10 +146,7 @@ pub fn check(r: &Request) -> Result<(), String> {
                     })
                     || used.is_empty()
                 {
-                    return Err(
-                        "锚帧须与角色图一一对应；使用不重复的有效帧号或 none，不能全部为 none"
-                            .into(),
-                    );
+                    return Err(tr!("advanced.10").into());
                 }
             }
         }
@@ -157,7 +154,7 @@ pub fn check(r: &Request) -> Result<(), String> {
             source(r)?;
             crate::upscale::check(r)?
         }
-        _ => return Err("不是本地组合工作流".into()),
+        _ => return Err(tr!("advanced.11").into()),
     };
     Ok(())
 }
@@ -169,7 +166,10 @@ pub fn dispatch(s: &Settings, r: &Request, out: &Path) -> Result<Command, String
     )
     .map_err(|e| e.to_string())?;
     let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-    c.arg("--local-workflow").arg(spec).arg(out);
+    c.arg("--local-workflow")
+        .arg(spec)
+        .arg(out)
+        .env("METIS_LOCALE", crate::i18n::current());
     Ok(c)
 }
 pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
@@ -181,7 +181,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
         && r.advanced.post_upscale.is_none())
         || out.exists()
     {
-        return Err("工作流或临时输出无效".into());
+        return Err(tr!("advanced.12").into());
     }
     backend::preflight(&s, &r)?;
     let scratch = out.with_file_name("parts");
@@ -206,7 +206,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
 }
 pub fn post_request(r: &Request, mode: Mode, source: PathBuf) -> Result<Request, String> {
     if !mode.upscale() || r.mode.upscale() || r.mode == Mode::RefModBake {
-        return Err("后置任务仅允许一次图像或视频超分".into());
+        return Err(tr!("advanced.13").into());
     }
     let mut post = r.clone();
     post.mode = mode;
@@ -223,18 +223,18 @@ fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<()
         Mode::Repaint | Mode::Replace | Mode::ViggleSwap => crate::repaint::run(s, r, scratch, out),
         Mode::LongClip => crate::longclip::run(s, r, scratch, out),
         Mode::SeedVR2 | Mode::RelayVSR => crate::upscale::run(r, scratch, out),
-        _ => execute(&mut backend::engine_command(s, r, out)?, "本地 H3 生成"),
+        _ => execute(&mut backend::engine_command(s, r, out)?, tr!("advanced.14")),
     }
 }
 pub fn execute(c: &mut Command, stage: &str) -> Result<(), String> {
     let rc = c
         .stdin(Stdio::null())
         .status()
-        .map_err(|e| format!("{stage}：{e}"))?;
+        .map_err(|e| tr!("common.stage_error", @stage = stage, @detail = e))?;
     if rc.success() {
         Ok(())
     } else {
-        Err(format!("{stage}：{rc}"))
+        Err(tr!("common.stage_error", @stage = stage, @detail = rc))
     }
 }
 pub fn ffmpeg() -> Result<Command, String> {
@@ -275,7 +275,7 @@ impl Probe {
         self.streams
             .iter()
             .find(|s| s.codec_type == "video")
-            .ok_or_else(|| "未找到视频轨".into())
+            .ok_or_else(|| tr!("advanced.15").into())
     }
     pub fn audio(&self) -> Option<&Stream> {
         self.streams.iter().find(|s| s.codec_type == "audio")
@@ -294,8 +294,8 @@ pub fn probe(p: &Path) -> Result<Probe, String> {
     video_input(&mut c, p);
     let o = c.output().map_err(|e| e.to_string())?;
     if !o.status.success() {
-        return Err(format!(
-            "不能读取本地视频 {}：{}",
+        return Err(tr!(
+            "advanced.16",
             p.display(),
             String::from_utf8_lossy(&o.stderr)
         ));
@@ -308,20 +308,20 @@ impl Stream {
             .as_deref()
             .and_then(|n| n.parse::<u32>().ok())
             .filter(|n| *n > 0)
-            .ok_or_else(|| "无法确定有效视频帧数".into())
+            .ok_or_else(|| tr!("advanced.17").into())
     }
     pub fn duration(&self) -> Result<f64, String> {
         self.duration
             .as_deref()
             .and_then(|n| n.parse::<f64>().ok())
             .filter(|n| n.is_finite() && *n > 0.)
-            .ok_or_else(|| "无法确定轨道时长".into())
+            .ok_or_else(|| tr!("advanced.18").into())
     }
     pub fn size(&self) -> Result<(u32, u32), String> {
         self.width
             .zip(self.height)
             .filter(|(w, h)| *w > 0 && *h > 0)
-            .ok_or_else(|| "无法确定画布大小".into())
+            .ok_or_else(|| tr!("advanced.19").into())
     }
 }
 pub fn inspect(p: &Path, r: &Request, audio: bool) -> Result<(), String> {
@@ -331,7 +331,7 @@ pub fn inspect(p: &Path, r: &Request, audio: bool) -> Result<(), String> {
         || v.frames()? != r.frames
         || v.avg_frame_rate.as_deref() != Some("24/1")
     {
-        return Err(format!("{} 帧数、帧率或尺寸与计划不符", p.display()));
+        return Err(tr!("advanced.20", p.display()));
     }
     if audio
         && m.audio().is_none_or(|a| {
@@ -339,7 +339,7 @@ pub fn inspect(p: &Path, r: &Request, audio: bool) -> Result<(), String> {
                 .map_or(true, |d| (d - f64::from(r.frames) / 24.).abs() > 0.125)
         })
     {
-        return Err("缺少音轨或音画时长不匹配".into());
+        return Err(tr!("advanced.21").into());
     }
     Ok(())
 }

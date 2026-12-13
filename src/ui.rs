@@ -10,7 +10,7 @@ use std::{
     process::Command,
     time::Duration,
 };
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Page {
     Create,
     Board,
@@ -20,7 +20,7 @@ enum Page {
     Guide,
     Preferences,
 }
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum Slot {
     Engine,
     Models,
@@ -74,23 +74,23 @@ fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<Textare
     cx.new(|cx| {
         TextareaState::new(w, cx)
             .auto_grow(4, 9)
-            .placeholder("描述场景、主体、镜头运动，以及希望听到的声音…")
+            .placeholder(tr!("common.prompt_placeholder"))
             .default_value(v)
     })
 }
 fn shown(p: Option<&Path>) -> String {
     p.filter(|p| !p.as_os_str().is_empty())
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "未选择".into())
+        .unwrap_or_else(|| tr!("common.not_selected").into())
 }
 fn status(s: Status) -> &'static str {
     match s {
-        Status::Done => "已完成",
-        Status::Cancelled => "已取消",
-        Status::Queued => "等待中",
-        Status::Running => "生成中",
-        Status::Interrupted => "已中断",
-        Status::Failed => "失败",
+        Status::Done => tr!("common.done"),
+        Status::Cancelled => tr!("common.cancelled"),
+        Status::Queued => tr!("common.queued"),
+        Status::Running => tr!("common.running"),
+        Status::Interrupted => tr!("common.interrupted"),
+        Status::Failed => tr!("common.failed"),
     }
 }
 mod appearance;
@@ -98,31 +98,35 @@ use appearance::Appearance;
 mod guide;
 mod state;
 mod view;
+gpui_kit::assets::icon_assets!(SettingsIcons, [Languages, Sun, Moon, Monitor, Check]);
+
 pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
     let exit = queue.clone();
-    gpui_kit::application().run(move |cx| {
-        gpui_kit::init(cx);
-        let bounds = Bounds::centered(None, size(px(1120.), px(780.)), cx);
-        let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Metis H3 Studio".into()),
-                ..TitleBar::title_bar_options()
-            }),
-            window_min_size: Some(size(px(810.), px(560.))),
-            ..TitleBar::window_options()
-        };
-        gpui_kit::open_window(opts, cx, move |w, cx| {
-            cx.new(|cx| Studio::new(queue, settings, state_dir, w, cx))
-        })
-        .expect("无法打开工作台");
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-        cx.activate(true);
-    });
+    gpui_kit::application()
+        .with_assets(SettingsIcons)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            let bounds = Bounds::centered(None, size(px(1120.), px(780.)), cx);
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Metis H3 Studio".into()),
+                    ..TitleBar::title_bar_options()
+                }),
+                window_min_size: Some(size(px(810.), px(560.))),
+                ..TitleBar::window_options()
+            };
+            gpui_kit::open_window(opts, cx, move |w, cx| {
+                cx.new(|cx| Studio::new(queue, settings, state_dir, w, cx))
+            })
+            .expect(tr!("common.open_failed"));
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
     exit.shutdown();
 }

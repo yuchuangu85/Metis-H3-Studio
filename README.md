@@ -45,3 +45,9 @@ cargo clippy --all-targets --locked -- -D warnings
 本机编译且运行了固定 `63594b5070ac7a83403418362c759aab006e207f` 的 mmh3 Metal 构建；设备探针报告 `Apple M5 Pro`、`tensor operations true`。已另用小型/合成 checkpoint 在此机生成并完整解码五个有音轨的短 MP4（Viggle Swap/Edit、重绘、RefMod、联合分窗）；不是生产速度或画质基准。集成测试使用**合成 H.264/AAC 媒体和测试子进程**，验证系统解码、尺寸、画廊缩略图、失败/取消不发布和历史恢复。未把测试文件混入正式作品库。
 
 架构、许可边界及实测计划见 [Apple Silicon 设计文档](docs/apple_silicon_minimax_h3.md)。应用独立实现，未复制 Tela UI 或 CUDA 引擎。mmh3 的 LICENSE/NOTICE 打包在 App 的 Resources 中；商业再分发前仍需审查所用依赖、权重及 LoRA 许可。
+
+## 界面语言
+
+在侧栏「设置 → 界面语言」切换简体中文、繁體中文或 English，立即生效，选择保存在本地 `locale.json`。提示词、任务参数、已有历史和第三方引擎原始日志不会被翻译或改写。
+
+文案在 [assets/locales/](assets/locales/) 下，打包时作为独立 JSON 文件复制到 App 的 `Contents/Resources/locales/`，不是编译进 Rust。维护译文时保持各文件的键和占位符一致；例如 `{0}` 是位置参数，`{profile}` 是命名参数，可调整它们在译文中的顺序。新增语言可复制现有 JSON 后以语言代码命名，并提供 `locale.name`；应用启动时读取资源，设置页会列出它。缺少单个译文时回退到英文、简体中文。使用 `cargo test --locked` 检查资源覆盖和占位符；命令行可用 `METIS_LOCALE=en` 临时覆盖。

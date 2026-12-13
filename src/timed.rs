@@ -14,21 +14,21 @@ pub fn sizes(height: u32) -> Result<(Size, Size), String> {
         480 => ((864, 480), (854, 480)),
         720 => ((1280, 736), (1280, 720)),
         1080 => ((1920, 1088), (1920, 1080)),
-        _ => return Err("请选择 480p、720p 或 1080p".into()),
+        _ => return Err(tr!("timed.01").into()),
     })
 }
 pub fn grid_frames(seconds: u32) -> Result<u32, String> {
     if !(5..=300).contains(&seconds) {
-        return Err("成片时长须为 5–300 的整数秒".into());
+        return Err(tr!("timed.02").into());
     }
     Ok(5 + (seconds * 24 - 5).div_ceil(17) * 17)
 }
 fn internal(r: &Request) -> Result<Request, String> {
-    let seconds = r.advanced.duration_seconds.ok_or("缺少成片时长")?;
+    let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
     let frames = grid_frames(seconds)?;
     let (canvas, output) = sizes(r.height)?;
     if r.mode != Mode::TextVideo || (r.width, r.height) != output || r.frames != seconds * 24 {
-        return Err("定时成片需要文生视频模式以及匹配的输出帧数和尺寸".into());
+        return Err(tr!("timed.04").into());
     }
     let mut base = r.clone();
     base.advanced = Default::default();
@@ -51,9 +51,14 @@ pub fn check(r: &Request) -> Result<(), String> {
 }
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
     let base = internal(r)?;
-    eprintln!(
-        "24 fps 成片 {}×{} / {} 帧；H3 画布 {}×{} / {} 帧",
-        r.width, r.height, r.frames, base.width, base.height, base.frames
+    leprintln!(
+        "timed.05",
+        r.width,
+        r.height,
+        r.frames,
+        base.width,
+        base.height,
+        base.frames
     );
     if base.mode == Mode::LongClip {
         return longclip::run_to(s, &base, work, out, Some(r));
@@ -61,7 +66,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
     let path = work.join("grid.mp4");
     execute(
         &mut backend::engine_command(s, &base, &path)?,
-        "Metal 文生视频",
+        tr!("timed.06"),
     )?;
     inspect(&path, &base, true)?;
     let mut c = ffmpeg()?;
@@ -83,7 +88,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         "+faststart",
     ])
     .arg(out);
-    execute(&mut c, "按目标时长和画布导出")?;
+    execute(&mut c, tr!("timed.07"))?;
     inspect(out, r, true)
 }
 pub fn video_filter(r: &Request) -> String {

@@ -38,10 +38,17 @@ impl Studio {
                     .into_iter()
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
-                    .join("；"),
+                    .join(tr!("common.detail_separator")),
             ),
         };
         appearance.apply(w, cx);
+        cx.observe_window_appearance(w, |studio, w, cx| {
+            if studio.appearance == Appearance::System {
+                studio.appearance.apply_theme(w.appearance(), w, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             appearance,
             guide_index: 0,
@@ -77,6 +84,22 @@ impl Studio {
             notice: warning,
         }
     }
+    pub(super) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if crate::i18n::current() == id {
+            return;
+        }
+        match crate::i18n::set(id, &self.state_dir) {
+            Ok(()) => {
+                self.prompt.update(cx, |state, cx| {
+                    state.set_placeholder(tr!("common.prompt_placeholder"), w, cx);
+                });
+                self.notice.clear();
+                w.refresh();
+            }
+            Err(e) => self.notice = tr!("locale.save_error", @e = e),
+        }
+        cx.notify();
+    }
     pub(super) fn set_appearance(
         &mut self,
         mode: Appearance,
@@ -89,7 +112,7 @@ impl Studio {
                 mode.apply(w, cx);
                 self.notice.clear();
             }
-            Err(e) => self.notice = format!("无法保存外观设置：{e}"),
+            Err(e) => self.notice = tr!("state.appearance_error", @e = e),
         }
         cx.notify();
     }
@@ -99,7 +122,7 @@ impl Studio {
         }
         self.verifying_weights = true;
         let root = self.settings.models.clone();
-        self.notice = format!("正在校验 {} · {profile}，逐个读取完整权重…", root.display());
+        self.notice = tr!("state.verifying", @profile = profile, root.display());
         let job = cx
             .background_executor()
             .spawn(async move { crate::production::summary(profile, &root) });
@@ -120,7 +143,7 @@ impl Studio {
             files: !dir,
             directories: dir,
             multiple: matches!(slot, Slot::References | Slot::Modules),
-            prompt: Some("选择".into()),
+            prompt: Some(tr!("state.choose").into()),
         });
         cx.spawn(async move |this, cx| {
             let result = pick.await;
@@ -152,14 +175,14 @@ impl Studio {
                                 Ok(()) => {
                                     u.download_review = None;
                                     u.settings = s;
-                                    u.notice = "配置已保存".into()
+                                    u.notice = tr!("state.config_saved").into()
                                 }
                                 Err(e) => u.notice = e,
                             }
                         }
                     }
                     Ok(Ok(_)) => {}
-                    _ => u.notice = "无法打开文件选择器".into(),
+                    _ => u.notice = tr!("state.picker_error").into(),
                 }
                 cx.notify()
             });
@@ -169,7 +192,7 @@ impl Studio {
     pub(super) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::ViggleSwap && !self.pins.read(cx).value().is_empty() {
             self.pins = field("", w, cx);
-            self.notice = "角色图顺序已更改，请重新指定对应锚帧".into();
+            self.notice = tr!("state.reordered").into();
         }
     }
     pub(super) fn request(&self, cx: &Context<Self>) -> Result<Request, String> {
@@ -178,7 +201,7 @@ impl Studio {
                 .value()
                 .trim()
                 .parse()
-                .map_err(|_| format!("{name}需要非负整数"))
+                .map_err(|_| tr!("state.nonnegative", @name = name))
         };
         let fl = matches!(self.mode, Mode::FirstLast | Mode::LongClip);
         if self.mode.upscale() || self.mode == Mode::RefModBake {
@@ -191,7 +214,7 @@ impl Studio {
                         .value()
                         .trim()
                         .parse()
-                        .map_err(|_| "无效的超分种子")?
+                        .map_err(|_| tr!("state.upscale_seed"))?
                 } else {
                     42
                 },
@@ -205,7 +228,7 @@ impl Studio {
         }
         let mut options = self.workflow.clone();
         if options.duration_seconds.is_some() {
-            let seconds = number(&self.seconds, "成片时长（秒）")?;
+            let seconds = number(&self.seconds, tr!("state.duration"))?;
             crate::timed::grid_frames(seconds)?;
             options.duration_seconds = Some(seconds);
         }
@@ -214,30 +237,30 @@ impl Studio {
             options.pins = self.pins.read(cx).value().trim().to_owned();
         }
         if self.mode == Mode::LongClip {
-            options.window = number(&self.window_frames, "窗口帧数")?;
-            options.overlap = number(&self.overlap, "重叠帧数")?;
+            options.window = number(&self.window_frames, tr!("state.window"))?;
+            options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
         Ok(Request {
             mode: self.mode,
             advanced: options,
             prompt: self.prompt.read(cx).value().trim().to_string(),
-            width: number(&self.width, "宽")?,
-            height: number(&self.height, "高")?,
+            width: number(&self.width, tr!("state.width"))?,
+            height: number(&self.height, tr!("state.height"))?,
             frames: if let Some(seconds) = duration {
                 seconds * 24
             } else if self.mode == Mode::Image {
                 73
             } else {
-                number(&self.frames, "帧数")?
+                number(&self.frames, tr!("state.frames"))?
             },
-            steps: number(&self.steps, "步数")?,
+            steps: number(&self.steps, tr!("state.steps"))?,
             seed: self
                 .seed
                 .read(cx)
                 .value()
                 .trim()
                 .parse()
-                .map_err(|_| "种子需要非负整数")?,
+                .map_err(|_| tr!("state.seed"))?,
             first: if fl { self.first.clone() } else { None },
             last: if fl { self.last.clone() } else { None },
             references: if matches!(
@@ -259,7 +282,7 @@ impl Studio {
         {
             Ok(_) => {
                 self.page = Page::Jobs;
-                self.notice = "已加入生成队列".into()
+                self.notice = tr!("state.queued").into()
             }
             Err(e) => self.notice = e,
         }
@@ -311,7 +334,7 @@ impl Studio {
         if matches!(m, Mode::ViggleSwap | Mode::Replace)
             && self.prompt.read(cx).value().trim().is_empty()
         {
-            self.prompt=prompt("Replace the main person in <Video 1> with the person in <Picture 1>. Preserve the motion, camera and background.".into(),w,cx);
+            self.prompt = prompt(tr!("state.default_swap_prompt").into(), w, cx);
         }
         if m == Mode::TextVideo {
             self.timed_preset(5, 480, w, cx);
@@ -387,7 +410,7 @@ impl Studio {
         };
         self.page = Page::Create;
         self.advanced = true;
-        self.notice = "已复用参数，确认后可使用当前后端生成。".into();
+        self.notice = tr!("state.reused").into();
         cx.notify()
     }
     pub(super) fn open(&mut self, p: &Path, image: bool, cx: &mut Context<Self>) {

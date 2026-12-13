@@ -27,9 +27,9 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
             "aac",
         ])
         .arg(&canvas);
-    eprintln!("1/3 · 准备等比居中裁剪画布");
-    execute(&mut c, "准备源片")?;
-    inspect(&canvas, r, false).map_err(|e| format!("需要足够长的源视频：{e}"))?;
+    leprintln!("repaint.01");
+    execute(&mut c, tr!("repaint.02"))?;
+    inspect(&canvas, r, false).map_err(|e| tr!("repaint.03", @e = e))?;
     let mut base = r.clone();
     let mut crop = None;
     let mut c = match r.mode {
@@ -63,12 +63,12 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
                 }
                 m.arg("-vf").arg(format!("fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1,format=gray",r.width,r.height,r.width,r.height))
                 .args(["-frames:v",&if still{"1".into()}else{r.frames.to_string()},"-f","rawvideo","-pix_fmt","gray"]).arg(&raw);
-                execute(&mut m, "准备亮度蒙版")?;
+                execute(&mut m, tr!("repaint.04"))?;
                 let expected = u64::from(r.width)
                     * u64::from(r.height)
                     * u64::from(if still { 1 } else { r.frames });
                 if std::fs::metadata(&raw).map_err(|e| e.to_string())?.len() != expected {
-                    return Err("蒙版未覆盖指定的时间范围".into());
+                    return Err(tr!("repaint.05").into());
                 }
             } else {
                 std::fs::write(&raw, vec![255u8; r.width as usize * r.height as usize])
@@ -104,10 +104,10 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
             base.references.push(canvas.clone());
             backend::engine_command(s, &base, &paint)?
         }
-        _ => return Err("未知视频工作流".into()),
+        _ => return Err(tr!("repaint.06").into()),
     };
-    eprintln!("2/3 · {} 本地推理", r.mode.name());
-    execute(&mut c, "生成候选画面")?;
+    leprintln!("repaint.07", r.mode.name());
+    execute(&mut c, tr!("repaint.08"))?;
     inspect(&paint, &base, true)?;
     let mut c = ffmpeg()?;
     video_input(&mut c, &canvas);
@@ -148,7 +148,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         "+faststart",
     ])
     .arg(out);
-    eprintln!("3/3 · 合成画面与音轨");
-    execute(&mut c, "导出结果")?;
+    leprintln!("repaint.09");
+    execute(&mut c, tr!("repaint.10"))?;
     inspect(out, r, true)
 }
