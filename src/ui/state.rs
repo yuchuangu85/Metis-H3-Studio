@@ -1,0 +1,409 @@
+use super::*;
+impl Studio {
+    pub(super) fn new(
+        queue: Queue,
+        settings: Settings,
+        state_dir: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let r = Request::default();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(750))
+                    .await;
+                if this
+                    .update(cx, |ui, cx| {
+                        if matches!(ui.page, Page::Jobs | Page::Library | Page::Setup) {
+                            cx.notify()
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let (shots, warning) = match crate::board::load(&state_dir) {
+            Ok(v) => (v, String::new()),
+            Err(e) => (Vec::new(), e),
+        };
+        let (appearance, warning) = match Appearance::load(&state_dir) {
+            Ok(mode) => (mode, warning),
+            Err(e) => (
+                Appearance::default(),
+                [warning, e]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("；"),
+            ),
+        };
+        appearance.apply(w, cx);
+        Self {
+            appearance,
+            guide_index: 0,
+            verifying_weights: false,
+            shots,
+            downloads: Default::default(),
+            download_review: None,
+            queue,
+            settings,
+            state_dir,
+            page: Page::Create,
+            advanced: false,
+            mode: r.mode,
+            workflow: crate::advanced::Options {
+                duration_seconds: Some(5),
+                ..Default::default()
+            },
+            window_frames: field(r.advanced.window, w, cx),
+            overlap: field(r.advanced.overlap, w, cx),
+            pins: field("", w, cx),
+            prompt: prompt(String::new(), w, cx),
+            width: field(854, w, cx),
+            height: field(480, w, cx),
+            frames: field(120, w, cx),
+            seconds: field(5, w, cx),
+            steps: field(r.steps, w, cx),
+            seed: field(r.seed, w, cx),
+            first: None,
+            last: None,
+            refs: vec![],
+            fast: false,
+            lora: None,
+            notice: warning,
+        }
+    }
+    pub(super) fn set_appearance(
+        &mut self,
+        mode: Appearance,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match mode.save(&self.state_dir) {
+            Ok(()) => {
+                self.appearance = mode;
+                mode.apply(w, cx);
+                self.notice.clear();
+            }
+            Err(e) => self.notice = format!("无法保存外观设置：{e}"),
+        }
+        cx.notify();
+    }
+    pub(super) fn verify_weights(&mut self, profile: &'static str, cx: &mut Context<Self>) {
+        if self.verifying_weights {
+            return;
+        }
+        self.verifying_weights = true;
+        let root = self.settings.models.clone();
+        self.notice = format!("正在校验 {} · {profile}，逐个读取完整权重…", root.display());
+        let job = cx
+            .background_executor()
+            .spawn(async move { crate::production::summary(profile, &root) });
+        cx.spawn(async move |this, cx| {
+            let message = job.await.unwrap_or_else(|e| e);
+            let _ = this.update(cx, |u, cx| {
+                u.verifying_weights = false;
+                u.notice = message;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    pub(super) fn choose(&mut self, slot: Slot, cx: &mut Context<Self>) {
+        let dir = matches!(slot, Slot::Models | Slot::Outputs | Slot::Weights);
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: !dir,
+            directories: dir,
+            multiple: matches!(slot, Slot::References | Slot::Modules),
+            prompt: Some("选择".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = pick.await;
+            let _ = this.update(cx, |u, cx| {
+                match result {
+                    Ok(Ok(Some(paths))) if !paths.is_empty() => {
+                        let p = paths[0].clone();
+                        let mut s = u.settings.clone();
+                        match slot {
+                            Slot::Engine => s.engine = p,
+                            Slot::Models => s.models = p,
+                            Slot::Outputs => s.outputs = p,
+                            Slot::Source => u.workflow.source = Some(p),
+                            Slot::Mask => u.workflow.mask = Some(p),
+                            Slot::Character => u.refs = vec![p],
+                            Slot::Helper => u.workflow.helper = Some(p),
+                            Slot::Modules => u
+                                .workflow
+                                .extra_modules
+                                .extend(paths.into_iter().map(|p| (p, 100))),
+                            Slot::Weights => u.workflow.weights = Some(p),
+                            Slot::First => u.first = Some(p),
+                            Slot::Last => u.last = Some(p),
+                            Slot::References => u.refs.extend(paths),
+                            Slot::Lora => u.lora = Some(p),
+                        }
+                        if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
+                            match crate::save_settings(&u.state_dir, &s) {
+                                Ok(()) => {
+                                    u.download_review = None;
+                                    u.settings = s;
+                                    u.notice = "配置已保存".into()
+                                }
+                                Err(e) => u.notice = e,
+                            }
+                        }
+                    }
+                    Ok(Ok(_)) => {}
+                    _ => u.notice = "无法打开文件选择器".into(),
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+    }
+    pub(super) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::ViggleSwap && !self.pins.read(cx).value().is_empty() {
+            self.pins = field("", w, cx);
+            self.notice = "角色图顺序已更改，请重新指定对应锚帧".into();
+        }
+    }
+    pub(super) fn request(&self, cx: &Context<Self>) -> Result<Request, String> {
+        let number = |f: &Entity<InputState>, name: &str| -> Result<u32, String> {
+            f.read(cx)
+                .value()
+                .trim()
+                .parse()
+                .map_err(|_| format!("{name}需要非负整数"))
+        };
+        let fl = matches!(self.mode, Mode::FirstLast | Mode::LongClip);
+        if self.mode.upscale() || self.mode == Mode::RefModBake {
+            return Ok(Request {
+                mode: self.mode,
+                advanced: self.workflow.clone(),
+                seed: if self.mode.upscale() {
+                    self.seed
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .parse()
+                        .map_err(|_| "无效的超分种子")?
+                } else {
+                    42
+                },
+                references: if self.mode == Mode::RefModBake {
+                    self.refs.clone()
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            });
+        }
+        let mut options = self.workflow.clone();
+        if options.duration_seconds.is_some() {
+            let seconds = number(&self.seconds, "成片时长（秒）")?;
+            crate::timed::grid_frames(seconds)?;
+            options.duration_seconds = Some(seconds);
+        }
+        let duration = options.duration_seconds;
+        if self.mode == Mode::ViggleSwap {
+            options.pins = self.pins.read(cx).value().trim().to_owned();
+        }
+        if self.mode == Mode::LongClip {
+            options.window = number(&self.window_frames, "窗口帧数")?;
+            options.overlap = number(&self.overlap, "重叠帧数")?;
+        }
+        Ok(Request {
+            mode: self.mode,
+            advanced: options,
+            prompt: self.prompt.read(cx).value().trim().to_string(),
+            width: number(&self.width, "宽")?,
+            height: number(&self.height, "高")?,
+            frames: if let Some(seconds) = duration {
+                seconds * 24
+            } else if self.mode == Mode::Image {
+                73
+            } else {
+                number(&self.frames, "帧数")?
+            },
+            steps: number(&self.steps, "步数")?,
+            seed: self
+                .seed
+                .read(cx)
+                .value()
+                .trim()
+                .parse()
+                .map_err(|_| "种子需要非负整数")?,
+            first: if fl { self.first.clone() } else { None },
+            last: if fl { self.last.clone() } else { None },
+            references: if matches!(
+                self.mode,
+                Mode::Image | Mode::Reference | Mode::Replace | Mode::ViggleSwap | Mode::Repaint
+            ) {
+                self.refs.clone()
+            } else {
+                vec![]
+            },
+            fast: self.fast,
+            lora: self.lora.clone(),
+        })
+    }
+    pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
+        match self
+            .request(cx)
+            .and_then(|r| self.queue.submit(self.settings.clone(), r))
+        {
+            Ok(_) => {
+                self.page = Page::Jobs;
+                self.notice = "已加入生成队列".into()
+            }
+            Err(e) => self.notice = e,
+        }
+        cx.notify()
+    }
+    pub(super) fn mode(&mut self, m: Mode, w: &mut Window, cx: &mut Context<Self>) {
+        if m == self.mode {
+            return;
+        }
+        if self.workflow.duration_seconds.is_some() {
+            self.width = field(672, w, cx);
+            self.height = field(384, w, cx);
+            self.frames = field(73, w, cx);
+        }
+        if m == Mode::Image || self.mode == Mode::Image {
+            let (x, y) = if m == Mode::Image {
+                (2048, 2048)
+            } else {
+                (672, 384)
+            };
+            self.width = field(x, w, cx);
+            self.height = field(y, w, cx);
+        }
+        self.steps = field(
+            if matches!(m, Mode::Image | Mode::ViggleSwap) {
+                6
+            } else {
+                20
+            },
+            w,
+            cx,
+        );
+        if m == Mode::ViggleSwap {
+            self.width = field(1024, w, cx);
+            self.height = field(576, w, cx);
+        }
+        self.fast = false;
+        self.lora = None;
+        self.refs.clear();
+        self.workflow = Default::default();
+        self.pins = field("", w, cx);
+        self.workflow.joint_window = m == Mode::LongClip;
+        self.workflow.helper = crate::upscale::built_helper(m);
+        self.window_frames = field(self.workflow.window, w, cx);
+        self.overlap = field(self.workflow.overlap, w, cx);
+        if m == Mode::LongClip || self.mode == Mode::LongClip {
+            self.frames = field(if m == Mode::LongClip { 141 } else { 73 }, w, cx);
+        }
+        if matches!(m, Mode::ViggleSwap | Mode::Replace)
+            && self.prompt.read(cx).value().trim().is_empty()
+        {
+            self.prompt=prompt("Replace the main person in <Video 1> with the person in <Picture 1>. Preserve the motion, camera and background.".into(),w,cx);
+        }
+        if m == Mode::TextVideo {
+            self.timed_preset(5, 480, w, cx);
+        }
+        self.download_review = None;
+        self.mode = m;
+        self.notice.clear();
+        cx.notify()
+    }
+    pub(super) fn timed_preset(
+        &mut self,
+        seconds: u32,
+        height: u32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (_, (width, height)) = crate::timed::sizes(height).expect("known resolution preset");
+        self.workflow.duration_seconds = Some(seconds);
+        self.seconds = field(seconds, w, cx);
+        self.width = field(width, w, cx);
+        self.height = field(height, w, cx);
+        self.frames = field(seconds * 24, w, cx);
+    }
+    pub(super) fn manual_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Manual text-to-video uses one native H3 window, not a timed multi-window job.
+        let Ok((canvas, _)) =
+            crate::timed::sizes(self.height.read(cx).value().parse().unwrap_or(480))
+        else {
+            return;
+        };
+        let frames = self
+            .seconds
+            .read(cx)
+            .value()
+            .parse()
+            .ok()
+            .and_then(|s| crate::timed::grid_frames(s).ok())
+            .unwrap_or(124)
+            .min(1025);
+        self.workflow.duration_seconds = None;
+        self.width = field(canvas.0, w, cx);
+        self.height = field(canvas.1, w, cx);
+        self.frames = field(frames, w, cx);
+    }
+    pub(super) fn load(&mut self, r: &Request, w: &mut Window, cx: &mut Context<Self>) {
+        self.mode = r.mode;
+        self.workflow = r.advanced.clone();
+        self.seconds = field(r.advanced.duration_seconds.unwrap_or(5), w, cx);
+        self.pins = field(&r.advanced.pins, w, cx);
+        if r.mode == Mode::RefModBake {
+            self.workflow.source = None;
+        }
+        self.window_frames = field(r.advanced.window, w, cx);
+        self.overlap = field(r.advanced.overlap, w, cx);
+        self.download_review = None;
+        self.fast = r.fast;
+        self.lora = r.lora.clone();
+        self.prompt = prompt(r.prompt.clone(), w, cx);
+        self.width = field(r.width, w, cx);
+        self.height = field(r.height, w, cx);
+        self.steps = field(r.steps, w, cx);
+        self.seed = field(r.seed, w, cx);
+        self.frames = field(r.frames, w, cx);
+        self.first = r.first.clone();
+        self.last = r.last.clone();
+        self.refs = if r.mode == Mode::RefModBake {
+            backend::bake_sources(r)
+                .into_iter()
+                .map(Path::to_owned)
+                .collect()
+        } else {
+            r.references.clone()
+        };
+        self.page = Page::Create;
+        self.advanced = true;
+        self.notice = "已复用参数，确认后可使用当前后端生成。".into();
+        cx.notify()
+    }
+    pub(super) fn open(&mut self, p: &Path, image: bool, cx: &mut Context<Self>) {
+        let result = if image {
+            p.canonicalize()
+                .and_then(|p| Command::new("/usr/bin/open").arg(p).spawn())
+                .map(|mut c| {
+                    std::thread::spawn(move || c.wait());
+                })
+                .map_err(|e| e.to_string())
+        } else {
+            crate::media::play(p)
+        };
+        if let Err(e) = result {
+            self.notice = e;
+            cx.notify()
+        }
+    }
+}

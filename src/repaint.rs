@@ -1,0 +1,154 @@
+use crate::{
+    advanced::*,
+    backend::{self, Mode, Request, Settings},
+};
+use std::path::Path;
+// Use a normalized timebase and canvas for both reference conditioning and composition.
+pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
+    let canvas = work.join("canvas.mp4");
+    let paint = work.join("candidate.mp4");
+    let mut c = ffmpeg()?;
+    video_input(&mut c, source(r)?);
+    c.args(["-map", "0:v:0", "-map", "0:a:0?", "-vf"])
+        .arg(format!(
+            "fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1",
+            r.width, r.height, r.width, r.height
+        ))
+        .args([
+            "-t",
+            &seconds(r.frames),
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "12M",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&canvas);
+    eprintln!("1/3 · 准备等比居中裁剪画布");
+    execute(&mut c, "准备源片")?;
+    inspect(&canvas, r, false).map_err(|e| format!("需要足够长的源视频：{e}"))?;
+    let mut base = r.clone();
+    let mut crop = None;
+    let mut c = match r.mode {
+        Mode::Repaint => {
+            base.mode = if r.references.is_empty() {
+                Mode::TextVideo
+            } else {
+                Mode::Reference
+            };
+            let raw = work.join("mask.gray");
+            if r.advanced.mask.is_some() {
+                let p = mask(r)?;
+                let still = p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                    ["png", "jpg", "jpeg"].contains(&x.to_ascii_lowercase().as_str())
+                });
+
+                let mut m = ffmpeg()?;
+                if still {
+                    m.args([
+                        "-protocol_whitelist",
+                        "file",
+                        "-f",
+                        "image2",
+                        "-pattern_type",
+                        "none",
+                        "-i",
+                    ])
+                    .arg(p);
+                } else {
+                    video_input(&mut m, p);
+                }
+                m.arg("-vf").arg(format!("fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1,format=gray",r.width,r.height,r.width,r.height))
+                .args(["-frames:v",&if still{"1".into()}else{r.frames.to_string()},"-f","rawvideo","-pix_fmt","gray"]).arg(&raw);
+                execute(&mut m, "准备亮度蒙版")?;
+                let expected = u64::from(r.width)
+                    * u64::from(r.height)
+                    * u64::from(if still { 1 } else { r.frames });
+                if std::fs::metadata(&raw).map_err(|e| e.to_string())?.len() != expected {
+                    return Err("蒙版未覆盖指定的时间范围".into());
+                }
+            } else {
+                std::fs::write(&raw, vec![255u8; r.width as usize * r.height as usize])
+                    .map_err(|e| e.to_string())?;
+            }
+            let (model_canvas, model_mask) = if r.advanced.facefix {
+                let region = crate::facefix::region(&raw, r.width, r.height)?;
+                let clip = work.join("crop.mp4");
+                let weight = work.join("crop.gray");
+                region.prepare(r, &canvas, &raw, &clip, &weight)?;
+                base.width = region.render_w;
+                base.height = region.render_h;
+                crop = Some(region);
+                (clip, weight)
+            } else {
+                (canvas.clone(), raw)
+            };
+            let mut c = backend::command(s, &base, &paint)?;
+            c.arg("--metis-canvas")
+                .arg(&model_canvas)
+                .arg("--metis-mask")
+                .arg(model_mask)
+                .arg("--metis-denoise")
+                .arg((f64::from(r.advanced.denoise) / 100.).to_string());
+            c
+        }
+        Mode::Replace | Mode::ViggleSwap => {
+            base.mode = if r.mode == Mode::ViggleSwap {
+                Mode::ViggleSwap
+            } else {
+                Mode::Reference
+            };
+            base.references.push(canvas.clone());
+            backend::engine_command(s, &base, &paint)?
+        }
+        _ => return Err("未知视频工作流".into()),
+    };
+    eprintln!("2/3 · {} 本地推理", r.mode.name());
+    execute(&mut c, "生成候选画面")?;
+    inspect(&paint, &base, true)?;
+    let mut c = ffmpeg()?;
+    video_input(&mut c, &canvas);
+    video_input(&mut c, &paint);
+    if r.mode == Mode::Repaint && r.advanced.mask.is_some() {
+        let raw = work.join("mask.gray");
+        if raw.metadata().map_err(|e| e.to_string())?.len()
+            == u64::from(r.width) * u64::from(r.height)
+        {
+            c.args(["-stream_loop", "-1"]);
+        }
+        let resize = crop
+            .as_ref()
+            .map(|z: &crate::facefix::Region| {
+                format!(
+                    "scale={}:{},pad={}:{}:{}:{},",
+                    z.w, z.h, r.width, r.height, z.x, z.y
+                )
+            })
+            .unwrap_or_default();
+        c.args(["-f","rawvideo","-pixel_format","gray","-video_size"]).arg(format!("{}x{}",r.width,r.height)).args(["-framerate","24","-i"]).arg(raw)
+        .arg("-filter_complex").arg(format!("[0:v]setpts=PTS-STARTPTS,format=gbrp[base];[1:v]setpts=PTS-STARTPTS,{resize}format=gbrp[paint];[2:v]format=gbrp[weight];[base][paint][weight]maskedmerge=planes=7,format=yuv420p[v]"))
+        .args(["-map","[v]","-c:v","h264_videotoolbox","-b:v","12M"]);
+    } else {
+        c.args(["-map", "1:v:0", "-c:v", "copy"]);
+    }
+    let original_audio = probe(&canvas)?.audio().is_some();
+    c.args([
+        "-map",
+        if original_audio { "0:a:0" } else { "1:a:0" },
+        "-af",
+        "apad",
+        "-c:a",
+        "aac",
+        "-t",
+        &seconds(r.frames),
+        "-movflags",
+        "+faststart",
+    ])
+    .arg(out);
+    eprintln!("3/3 · 合成画面与音轨");
+    execute(&mut c, "导出结果")?;
+    inspect(out, r, true)
+}

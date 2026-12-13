@@ -1,0 +1,47 @@
+# Metis H3 Studio · macOS
+
+用 Rust + GPUI 构建的本地 MiniMax-H3 创作工作台，以 Tela-H3-Studio v0.4.9 的工作流为参照。H3 在独立的 **mmh3 / Metal** 子进程推理，图像与视频超分使用本地 **MLX Swift**。无需云端 API 密钥或 Python；高级视频工作流需要 FFmpeg。当前是可运行的首版，**不是 Tela 的全功能替代品**。
+
+**高级模式：** [Viggle Swap/Edit、蒙版重绘、多成员 RefMod、MLX 超分与联合分窗：使用条件和验收边界](docs/local_workflows.md)。
+
+**生产权重：** [H3 / Viggle Swap / Edit 的离线校验、按需安装和真实权重短片验收](docs/production_weights.md)。
+
+## 启动与第一次生成
+
+1. 双击 `dist/Metis H3 Studio.app`，或在仓库运行 `open "dist/Metis H3 Studio.app"`。构建产物已包含 mmh3；模型未随包分发。
+2. 在 **创作工作台** 选择文生视频、首尾帧、多模态参考或 H3 生图。在 **引擎与模型** 选择已有 ComfyUI 格式权重根目录，或检查当前配方所需下载。界面先列出文件、目标目录及体积；确认模型许可后才下载。默认为 Hugging Face HTTPS，大文件使用独立临时目录，支持取消、续传、SHA-256 校验；已有文件不覆盖、不默认宣称已校验。
+3. 输入场景、运动和声音描述。文生视频默认 **5 秒 / 480p**，在「画布与采样」可选 **5、30、45、60 秒、2 分钟、5 分钟** 和 **480p（854×480）、720p（1280×720）、1080p（1920×1080）**。专业模式可输入 5–300 的整数秒。按 24 fps 精确导出；H3 内部画布向上对齐后居中裁切，长片自动分窗接力，不是拉伸或循环短片。1080p、长时长会大幅增加推理成本，建议先用 5 秒 480p 试片。手动原生网格及历史参数仍可用；原生帧数遵循 `17n+5`。基础配方 20 步，FastH3 的 4 步需要配套补丁，不是把基础模型任意改成 4 步。
+4. 选择 **加入生成队列**。任务逐个运行，支持取消、查看后端日志，在历史中复用参数。**分镜故事板**可保存当前参数、排序和整板提交；每镜独立成片，不自动拼接。
+5. 成功结果在 **作品画廊** 出现缩略图。视频在应用的原生播放器打开，静态图使用系统查看器。缺失、不可解码或尺寸不符的结果不作为成功作品发布。
+
+默认数据：`~/Library/Application Support/Metis H3 Studio/`（模型、设置、故事板和队列），作品在 `~/Movies/Metis H3 Studio/`。设置页可更换模型和作品目录；建议使用本地 APFS 卷（原子发布用硬链接）。模型下载可能需要数十 GB，网络不可达时可改选已有的兼容权重。不要把 NVFP4 或任意 MLX 同名文件当成兼容模型。
+
+## 构建与检查
+
+Apple Silicon，建议 macOS 26+、完整 Xcode 和支持 Edition 2024、标准库文件锁的 Rust（本机使用 Rust 1.100）。从项目根目录运行：
+
+```sh
+./scripts/build-app.sh                   # Release .app，含 Metal 引擎与两款 MLX 执行器，不下载权重
+open "dist/Metis H3 Studio.app"
+"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+```
+
+首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在设置页指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
+
+## 对标范围与证据
+
+| 功能 | 本版状态 |
+| --- | --- |
+| 文生视频、首/尾帧、图/声/视频多参、H3-Image | 已接真实 mmh3 CLI。基础文生视频在本机用生产权重（1 步管线测试，非画质基准）生成并完整解码了精确 5 秒、854×480、120 帧的有声 MP4；不据此宣称其他模式或长片完成生产验收。视频支持 H.264 MP4 参考，图像支持 PNG/JPEG。 |
+| 基础 / FastH3 配方、可选 LoRA、素材拖放、新手/专业面板 | 已接入；LoRA 需与所选底座匹配，不做任意组合的质量保证。 |
+| 模型管理 | 本地目录清单及按模式下载；固定来源/版本与 LFS 哈希见 `assets/checkpoints.json`。本机已下载并逐一校验基础文生视频四个文件（51.51 GB）；其他配方另行验收。 |
+| 故事板、队列、历史和作品画廊 | 顺序保存/复跑、取消、异常退出状态恢复；已结束任务保存参数及路径。不是断点续推，也不是自动连续长视频。 |
+| 播放 / 输出 | 系统检查视频轨、音轨、可解码首帧及尺寸，保存预览；不等于逐帧质量、口型或整段音画同步已验收。 |
+| 本地高级任务 | 已接专用 Viggle Swap/Edit、动态蒙版 latent 重绘与局部精修、多成员/多模块 RefMod、图像与视频 MLX 超分及后置串联、跨窗联合去噪与音视频 latent 接力；详见高级模式文档。 |
+| 尚未对齐 | 生产权重的五项同素材验收、RefMod 曲线、全部窗口策略、Viggle 自动选人/卷帘，以及 ComfyUI 导入、AI 写词、三语、HTTP/MCP。 |
+
+本机编译且运行了固定 `63594b5070ac7a83403418362c759aab006e207f` 的 mmh3 Metal 构建；设备探针报告 `Apple M5 Pro`、`tensor operations true`。已另用小型/合成 checkpoint 在此机生成并完整解码五个有音轨的短 MP4（Viggle Swap/Edit、重绘、RefMod、联合分窗）；不是生产速度或画质基准。集成测试使用**合成 H.264/AAC 媒体和测试子进程**，验证系统解码、尺寸、画廊缩略图、失败/取消不发布和历史恢复。未把测试文件混入正式作品库。
+
+架构、许可边界及实测计划见 [Apple Silicon 设计文档](docs/apple_silicon_minimax_h3.md)。应用独立实现，未复制 Tela UI 或 CUDA 引擎。mmh3 的 LICENSE/NOTICE 打包在 App 的 Resources 中；商业再分发前仍需审查所用依赖、权重及 LoRA 许可。

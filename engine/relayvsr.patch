@@ -1,0 +1,152 @@
+diff --git a/Sources/MLXRelayVSR/RelayVSRConfiguration.swift b/Sources/MLXRelayVSR/RelayVSRConfiguration.swift
+index 11b4caa..7356a09 100644
+--- a/Sources/MLXRelayVSR/RelayVSRConfiguration.swift
++++ b/Sources/MLXRelayVSR/RelayVSRConfiguration.swift
+@@ -29,27 +29,30 @@ public struct RelayVSRConfiguration: PackageConfiguration, ModelStorable {
+     public var seed: UInt64
+     /// Reference interval + 1 (upstream `--window-size`, default 16): a keyframe every `windowSize − 1` frames, and
+     /// as many frames of lookahead. Smaller = more generator calls (slower, more detail between keyframes).
++    public var detail: Float
+     public var windowSize: Int
+     /// Explicit directory holding the lane's files; host-specific → excluded from `Codable`.
+     public var weightsDirectory: URL?
+     /// Stamped by the engine from its `ModelStore`; excluded from `Codable`.
+     public var modelsRootDirectory: URL?
+ 
+-    public init(precision: RelayVSRPrecision = .bf16, seed: UInt64 = 42, windowSize: Int = 16,
++    public init(precision: RelayVSRPrecision = .bf16, seed: UInt64 = 42, windowSize: Int = 16, detail: Float = 1,
+                 weightsDirectory: URL? = nil, modelsRootDirectory: URL? = nil) {
+         self.precision = precision
+         self.seed = seed
++        self.detail = detail
+         self.windowSize = windowSize
+         self.weightsDirectory = weightsDirectory
+         self.modelsRootDirectory = modelsRootDirectory
+     }
+ 
+-    private enum CodingKeys: String, CodingKey { case precision, seed, windowSize }
++    private enum CodingKeys: String, CodingKey { case precision, seed, windowSize, detail }
+ 
+     public init(from decoder: Decoder) throws {
+         let c = try decoder.container(keyedBy: CodingKeys.self)
+         precision = try c.decodeIfPresent(RelayVSRPrecision.self, forKey: .precision) ?? .bf16
+         seed = try c.decodeIfPresent(UInt64.self, forKey: .seed) ?? 42
++        detail = try c.decodeIfPresent(Float.self, forKey: .detail) ?? 1
+         windowSize = max(2, try c.decodeIfPresent(Int.self, forKey: .windowSize) ?? 16)
+     }
+ 
+@@ -62,7 +65,7 @@ public struct RelayVSRConfiguration: PackageConfiguration, ModelStorable {
+         return ModelStore(root: storeRoot ?? modelsRootDirectory).directory(for: Self.repo)
+     }
+ 
+-    var options: RelayVSROptions { RelayVSROptions(windowSize: max(2, windowSize), seed: seed) }
++    var options: RelayVSROptions { RelayVSROptions(windowSize: max(2, windowSize), seed: seed, detail: detail) }
+ }
+ 
+ extension RelayVSRConfiguration: WeightSourcing {
+diff --git a/Sources/RelayVSRMLX/Decoder.swift b/Sources/RelayVSRMLX/Decoder.swift
+index 841cfd4..820dd43 100644
+--- a/Sources/RelayVSRMLX/Decoder.swift
++++ b/Sources/RelayVSRMLX/Decoder.swift
+@@ -316,7 +316,7 @@ public final class RelayVSRDecoder: Module {
+     // MARK: decode
+ 
+     /// Upstream `decode_step(lr_frame, state)`: one LR frame (B, H, W, 3) in [−1, 1] → (B, 4H, 4W, 3).
+-    public func decodeStep(_ lrFrame: MLXArray, state: inout RelayVSRDecoderState, taps: inout RelayVSRTaps?) -> MLXArray {
++    public func decodeStep(_ lrFrame: MLXArray, state: inout RelayVSRDecoderState, taps: inout RelayVSRTaps?, detail: Float = 1) -> MLXArray {
+         let c = config
+         let (b, height, width) = (lrFrame.dim(0), lrFrame.dim(1), lrFrame.dim(2))
+         // preserve the caller's size; pad only the model input (upstream: replicate to a multiple of 4)
+@@ -366,12 +366,12 @@ public final class RelayVSRDecoder: Module {
+         let residual = px.reshaped([b, th, tw, 3, r, r]).transposed(0, 1, 4, 2, 5, 3).reshaped([b, th * r, tw * r, 3])
+         let bicubic = RelayVSRResample.upsample4(lr, cubic: true)
+         taps?["bicubic"] = bicubic
+-        let out = bicubic + residual
++        let out = bicubic + (detail == 1 ? residual : residual * detail)
+         return out[0..., 0 ..< (height * c.upscale), 0 ..< (width * c.upscale)]
+     }
+ 
+-    public func decodeStep(_ lrFrame: MLXArray, state: inout RelayVSRDecoderState) -> MLXArray {
++    public func decodeStep(_ lrFrame: MLXArray, state: inout RelayVSRDecoderState, detail: Float = 1) -> MLXArray {
+         var t: RelayVSRTaps? = nil
+-        return decodeStep(lrFrame, state: &state, taps: &t)
++        return decodeStep(lrFrame, state: &state, taps: &t, detail: detail)
+     }
+ }
+diff --git a/Sources/RelayVSRMLX/Pipeline.swift b/Sources/RelayVSRMLX/Pipeline.swift
+index 422722a..f9b57d0 100644
+--- a/Sources/RelayVSRMLX/Pipeline.swift
++++ b/Sources/RelayVSRMLX/Pipeline.swift
+@@ -12,9 +12,11 @@ import MLXNN
+ 
+ public struct RelayVSROptions: Sendable {
+     /// Reference interval + 1 (upstream `--window-size`): a keyframe every `windowSize − 1` frames.
++    public let detail: Float
+     public var windowSize = 16
+     public var seed: UInt64 = 42
+-    public init(windowSize: Int = 16, seed: UInt64 = 42) {
++    public init(windowSize: Int = 16, seed: UInt64 = 42, detail: Float = 1) {
++        self.detail = detail
+         self.windowSize = windowSize
+         self.seed = seed
+     }
+@@ -165,7 +167,7 @@ public final class RelayVSRStream {
+         var outs: [MLXArray] = []
+         for (offset, f) in window.enumerated() {
+             let out: MLXArray = timed(\.decoder) {
+-                let o = dec.decodeStep(RelayVSRPipeline.prepareLR(f), state: &st)[0, 0 ..< (size.h * 4), 0 ..< (size.w * 4)]
++                let o = dec.decodeStep(RelayVSRPipeline.prepareLR(f), state: &st, detail: options.detail)[0, 0 ..< (size.h * 4), 0 ..< (size.w * 4)]
+                 eval(o)
+                 return o
+             }
+diff --git a/Sources/Smoke/Engine.swift b/Sources/Smoke/Engine.swift
+index bdd2f7e..a4ab505 100644
+--- a/Sources/Smoke/Engine.swift
++++ b/Sources/Smoke/Engine.swift
+@@ -16,10 +16,12 @@ func runEngine(_ args: [String]) async throws {
+     guard args.count >= 4 else { throw SmokeError("engine <in> <out.mp4> <laneDir | --store dir> [--scale N] [--fp32] [--seed S] [--window W] [--warmup clip]") }
+     let scale = flag("--scale", args).flatMap(Int.init) ?? 4
+     let store = flag("--store", args).map { URL(fileURLWithPath: $0) }
++    let detail = flag("--detail", args).flatMap(Float.init) ?? 1
++    guard detail.isFinite && (0...1).contains(detail) else { throw SmokeError("detail must be in [0, 1]") }
+     let cfg = RelayVSRConfiguration(precision: args.contains("--fp32") ? .fp32 : .bf16,
+                                     seed: flag("--seed", args).flatMap(UInt64.init) ?? 42,
+                                     windowSize: flag("--window", args).flatMap(Int.init) ?? 16,
+-                                    weightsDirectory: store == nil ? URL(fileURLWithPath: args[3]) : nil)
++                                    detail: detail, weightsDirectory: store == nil ? URL(fileURLWithPath: args[3]) : nil)
+     let input = try Data(contentsOf: URL(fileURLWithPath: args[1]))
+     // --store: anonymous Hub access, so no Keychain read — an unsigned CLI touching a Keychain item blocks on an OS
+     // access prompt
+diff --git a/Sources/Smoke/main.swift b/Sources/Smoke/main.swift
+index 6160233..c2f65b4 100644
+--- a/Sources/Smoke/main.swift
++++ b/Sources/Smoke/main.swift
+@@ -27,6 +27,10 @@ let args = Array(CommandLine.arguments.dropFirst())
+ if args.first == "s1" && !args.contains("--tf32") { setenv("MLX_ENABLE_TF32", "0", 1) }
+ do {
+     switch args.first {
++    case "metis-device":
++        let y = (MLXArray(Array(1...64)).asType(.float32)*2).sum().item(Float.self)
++        guard y == 4160 else { throw SmokeError("MLX computation failed") }
++        print("local MLX check: 4160")
+     case "s0":
+         try gateS0(weights: URL(fileURLWithPath: args[1]))
+     case "s1":
+@@ -37,6 +41,17 @@ do {
+                    dtypes: RelayVSRDTypes(
+                        generator: flag("--dtype", args) == "bf16" ? .bfloat16 : .float32,
+                        decoder: ["bf16": DType.bfloat16, "fp16": .float16][flag("--dec-dtype", args) ?? ""] ?? .float32))
++    case "image":
++        guard args.count >= 4, let scale = flag("--scale", args).flatMap(Int.init), [2,4].contains(scale),
++              let detail = flag("--detail", args).flatMap(Float.init), (0...1).contains(detail),
++              let seed = flag("--seed",args).flatMap(UInt64.init) else { throw SmokeError("image <in> <out.png> <local snapshot> --scale 2|4 --detail 0..1 --seed N") }
++        let input = try loadRGB255(args[1])
++        let model = try RelayVSRPipeline.load(directory: URL(fileURLWithPath: args[3]), dtypes: .production)
++        try model.run(frames:[input],options:RelayVSROptions(windowSize:2,seed:seed,detail:detail)) { _, frame in
++            var pixels = (frame.asType(.float32)+1)/2
++            if scale == 2 { pixels = pixels.reshaped([pixels.dim(0)/2,2,pixels.dim(1)/2,2,3]).mean(axes:[1,3]) }
++            try writePNG(pixels,args[2])
++        }
+     case "run":
+         func dt(_ f: String, _ d: DType) -> DType {
+             switch flag(f, args) { case "bf16": .bfloat16; case "fp16": .float16; case "fp32": .float32; default: d }

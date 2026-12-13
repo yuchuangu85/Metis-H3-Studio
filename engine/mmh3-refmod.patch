@@ -1,0 +1,546 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -5,6 +5,16 @@
+ #[cfg(all(feature = "metal", not(target_os = "macos")))]
+ compile_error!("the metal feature requires macOS");
+ 
++#[cfg(feature = "metal")]
++pub mod metis_refmod;
++#[cfg(feature = "metal")]
++pub mod metis_conditioning;
++#[cfg(feature = "metal")]
++pub mod metis_remake;
++#[cfg(feature="metal")]
++pub mod metis_window;
++#[cfg(feature="metal")]
++pub mod metis_refstrength;
+ pub mod audio;
+ pub mod cli;
+ pub mod output;
+--- a/src/bin/mmh3/main.rs
++++ b/src/bin/mmh3/main.rs
+@@ -74,6 +74,8 @@
+ fn main() -> ExitCode {
+     let arguments: Vec<String> = std::env::args().skip(1).collect();
+     let result: Result<(), Box<dyn Error>> = match arguments.first().map(String::as_str) {
++        #[cfg(feature = "metal")]
++        Some("metis-refmod") => mmh3::metis_refmod::cli(&arguments[1..]),
+         Some("generate") => mmh3::generate::run(&arguments[1..], USAGE),
+         Some("image") => mmh3::image::run(&arguments[1..]),
+         #[cfg(any(feature = "cuda", feature = "metal"))]
+--- a/src/generation.rs
++++ b/src/generation.rs
+@@ -38,6 +38,24 @@
+     "first-frame",
+     "last-frame",
+     "reference",
++    #[cfg(feature = "metal")]
++    "metis-refmod",
++    "metis-refmod-percent",
++    #[cfg(feature = "metal")]
++    "metis-canvas",
++    #[cfg(feature = "metal")]
++    "metis-mask",
++    "metis-denoise",
++    #[cfg(feature="metal")]
++    "metis-pins",
++    "metis-keyframe-until",
++    "metis-joint-window",
++    #[cfg(feature = "metal")]
++    "metis-overlap",
++    #[cfg(feature = "metal")]
++    "metis-tail-in",
++    #[cfg(feature = "metal")]
++    "metis-tail-out",
+     "reference-audio",
+     "reference-video",
+     "steps",
+@@ -204,6 +222,12 @@
+     pub shape: GenerationShape,
+     /// The first frame, then the last frame, when given.
+     pub keyframes: Vec<KeyframePicture>,
++    #[cfg(feature="metal")]
++    pub pinned: Vec<KeyframePicture>,
++    #[cfg(feature="metal")]
++    pub remake_guide: Option<std::path::PathBuf>,
++    #[cfg(feature="metal")]
++    pub modules:Vec<(std::path::PathBuf,u32)>,
+     /// Pictures of `--reference` in their order, each scaled to its size for the DiT.
+     pub references: Vec<mmh3_core::picture::Picture>,
+     /// Waveforms of `--reference-audio` in their order, `[2, samples]` at the audio VAE's rate.
+@@ -420,6 +444,15 @@
+                 }
+                 Schedule::uniform(steps, shift_video, shift_audio)
+             }
++            #[cfg(feature="metal")]
++            "metis-viggle-swap" | "metis-viggle-edit" => {
++                let edit=options.get("schedule")==Some(&"metis-viggle-edit");
++                if options.get("steps")!=Some(&"6") || options.get("sampler").is_some_and(|s|*s!="euler") || ["patch","lora","draft-steps","dwd","metis-canvas","metis-refmod","metis-tail-in","metis-tail-out","first-frame","last-frame","reference-audio"].iter().any(|k|options.contains_key(k))
++                    || options.get("dit").and_then(|p|Path::new(p).file_name()).and_then(|n|n.to_str())!=Some(if edit{"viggle_remake_edit_pruned_int8_convrot.safetensors"}else{"viggle_remake_swap_pruned_int8_convrot.safetensors"}) {
++                    return Err("Viggle requires the matching INT8 Swap or Edit checkpoint, 6 steps and Euler, without other adapters".into())
++                }
++                crate::metis_remake::schedule(shift_video,shift_audio,edit)
++            }
+             "taomate" => {
+                 if options.contains_key("steps") {
+                     return Err("--schedule taomate always runs 3 steps, leave out --steps".into());
+@@ -437,6 +470,12 @@
+                 );
+             }
+         };
++        #[cfg(feature="metal")]
++        let schedule=if options.contains_key("metis-denoise"){
++            let d=option_float(options,"metis-denoise",1.)?;
++            if !options.contains_key("metis-canvas") || d<=0. || d>1.{return Err("denoise requires a canvas and (0,1]".into())}
++            crate::metis_conditioning::schedule(schedule,d,shift_video,shift_audio)
++        }else{schedule};
+         let sampler = match options.get("sampler").copied().unwrap_or("euler") {
+             "euler" => Sampler::Euler,
+             "renoise" => Sampler::Renoise,
+@@ -500,8 +539,20 @@
+         let shape = GenerationShape::new(width, height, option_number(options, "frames", 124)?)?;
+         // A clip is never longer than the video it is a reference for.
+         #[cfg(any(feature = "cuda", feature = "metal"))]
++        let remake = matches!(options.get("schedule").copied(),Some("metis-viggle-swap"|"metis-viggle-edit"));
++        #[cfg(feature="metal")]
++        let remake_guide = if remake {
++            if files.len() != 1 || references.is_empty() {
++                return Err("remake needs one guide and at least one character image".into());
++            }
++            Some(std::path::PathBuf::from(files[0]))
++        } else { None };
++        // Remake's text-only Qwen path needs the duration, not decoded RGB or audio.
++        // Decode the guide after Qwen drops, and release it before opening the production DiT.
++        #[cfg(any(feature = "cuda", feature = "metal"))]
+         let clips = files
+             .into_iter()
++            .filter(|_| !remake)
+             .map(|path| load_clip(Path::new(path), shape.frames))
+             .collect::<Result<Vec<_>, _>>()?;
+         #[cfg(not(any(feature = "cuda", feature = "metal")))]
+@@ -516,21 +567,52 @@
+                 picture: picture.fit(width, height, index == 0),
+             })
+             .collect();
++        #[cfg(feature="metal")]
++        let pinned=if let Some(csv)=options.get("metis-pins"){
++            if !remake{return Err("pins require Viggle swap".into())}
++            let pins=crate::metis_remake::pins(csv,references.len(),shape.frames)?;
++            references.iter().zip(pins).filter_map(|(pic,frame)|frame.map(|frame_index|KeyframePicture{frame_index,picture:pic.fit(width,height,false)})).collect()
++        }else{vec![]};
+         // Each reference keeps its aspect ratio, stretched to its size on the 32-pixel grid.
+         let references = references
+             .into_iter()
+             .map(|picture| {
++                #[cfg(feature="metal")]
++                if remake {
++                    let scale=width.min(height) as f64/picture.width.min(picture.height) as f64;
++                    let side=|x:usize|((x as f64*scale/32.).round_ties_even() as usize).max(1)*32;
++                    let (w,h)=(side(picture.width),side(picture.height));
++                    if w>8192 || h>8192 || w*h>8192*1024 { return Err("character sheet aspect ratio too large".into()) }
++                    return Ok(picture.resize(w,h))
++                }
+                 let (reference_width, reference_height) = mmh3_core::picture::reference_size(
+                     picture.width,
+                     picture.height,
+                     width,
+                     height,
+                 );
+-                picture.resize(reference_width, reference_height)
++                Ok(picture.resize(reference_width, reference_height))
+             })
+-            .collect();
++            .collect::<Result<Vec<_>,Box<dyn Error>>>()?;
+         let mut settings = Settings {
+             shape,
++            #[cfg(feature="metal")]
++            pinned,
++            #[cfg(feature="metal")]
++            remake_guide,
++            #[cfg(feature="metal")]
++            modules:{
++                let files=option_values(arguments,"metis-refmod");
++                let levels=option_values(arguments,"metis-refmod-percent");
++                if files.len()>9 || (!levels.is_empty() && levels.len()!=files.len()){return Err("expected a weight per RefMod (1..9 modules)".into())}
++                let mut bytes=0u64;
++                let mut bundle=vec![];
++                for (i,p) in files.into_iter().enumerate(){bytes=bytes.saturating_add(std::fs::metadata(p)?.len());if bytes>256<<20{return Err("combined RefMods exceed 256 MiB".into())}
++                    let n=levels.get(i).map_or(Ok(100),|v|v.parse::<u32>())?;
++                    if n>100{return Err("RefMod strength exceeds 100%".into())}
++                    bundle.push((p.into(),n));}
++                bundle
++            },
+             keyframes,
+             references,
+             sounds,
+@@ -637,6 +719,7 @@
+         _ => return Err("pass either --prompt or --prompt-file".into()),
+     };
+     // The prompt holds the keyframes or the references, whichever the settings have.
++    let remake = matches!(options.get("schedule").copied(),Some("metis-viggle-swap"|"metis-viggle-edit"));
+     let pictures: Vec<Tensor> = settings
+         .keyframes
+         .iter()
+@@ -648,6 +731,7 @@
+     let clip_blocks: Vec<Vec<Tensor>> = settings
+         .clips
+         .iter()
++        .filter(|_| !remake)
+         .map(|clip| block_frames(&clip.frames, FPS))
+         .collect();
+ 
+@@ -672,7 +756,25 @@
+ 
+     // Which DiT a run uses is the settings' business and not the prompt's, so the workers can be
+     // told to read it, and this machine can read its own, while the prompt is still encoding.
+-    let has_references = !(settings.references.is_empty()
++    if remake { prompt_references.clear(); }
++    let text_ids = |text:&str| {
++        let tok=Tokenizer::h3();
++        #[cfg(feature="metal")]
++        if remake {return crate::metis_remake::prompt_ids(&tok,settings.shape.frames,pictures.len(),text)}
++        tok.encode(text)
++    };
++    #[cfg(feature="metal")]
++    let frozen = {
++        let mut refs=vec![];
++        for (path,pct) in &settings.modules{refs.extend(crate::metis_refmod::read(path,*pct as f32/100.)?);}
++        if !settings.modules.is_empty() && (refs.is_empty()||refs.len()>16){return Err("need 1..16 active RefMod members".into())}refs
++    };
++    #[cfg(not(feature="metal"))]
++    let frozen:Vec<Reference>=Vec::new();
++    if !frozen.is_empty() && (!pictures.is_empty() || !settings.clips.is_empty() || !settings.sounds.is_empty() ) {
++        return Err("RefMod takes a plain text prompt, without raw references".into())
++    }
++    let has_references = !frozen.is_empty() || !(settings.references.is_empty()
+         && settings.sounds.is_empty()
+         && settings.clips.is_empty());
+     let dwd = options.contains_key("dwd");
+@@ -712,7 +814,7 @@
+                     // for a prompt of plain text: pictures and clips still go through the vision tower here.
+                     if prompt_references.is_empty()
+                         && let Some(context) =
+-                            encode_on_worker(settings, &Tokenizer::h3().encode(&prompt))?
++                            encode_on_worker(settings, &text_ids(&prompt))?
+                     {
+                         println!(
+                             "encoded {} prompt tokens on a worker in {:.1} s",
+@@ -747,7 +849,7 @@
+                         encoder.read_once();
+                         #[cfg(any(feature = "cuda", feature = "metal"))]
+                         let context = if prompt_references.is_empty() {
+-                            let ids = Tokenizer::h3().encode(&prompt);
++                            let ids = text_ids(&prompt);
+                             encoder.encode(&ids, &[])?.context
+                         } else {
+                             {
+@@ -793,7 +895,7 @@
+                             "encoded {} prompt tokens with {} pictures, {} clips and {} sounds in {:.1} s",
+                             context.shape[0],
+                             pictures.len(),
+-                            settings.clips.len(),
++                            if remake { 1 } else { settings.clips.len() },
+                             settings.sounds.len(),
+                             started.elapsed().as_secs_f64()
+                         );
+@@ -837,7 +939,18 @@
+     #[cfg(not(any(feature = "cuda", feature = "metal")))]
+     let latents: Vec<Tensor> = Vec::new();
+     #[cfg(any(feature = "cuda", feature = "metal"))]
+-    let clip_latents = encode_clips(options, settings.seed, &settings.clips)?;
++    let clip_latents = {
++        #[cfg(feature="metal")]
++        if let Some(path) = &settings.remake_guide {
++            let guide = ReferenceClip {
++                frames: crate::metis_conditioning::canvas(path, &settings.shape)?,
++                sound: None,
++            };
++            encode_clips(options, settings.seed, std::slice::from_ref(&guide))?
++        } else { encode_clips(options, settings.seed, &settings.clips)? }
++        #[cfg(not(feature="metal"))]
++        encode_clips(options, settings.seed, &settings.clips)?
++    };
+     #[cfg(not(any(feature = "cuda", feature = "metal")))]
+     let clip_latents: Vec<Tensor> = Vec::new();
+     #[cfg(any(feature = "cuda", feature = "metal"))]
+@@ -845,17 +958,40 @@
+     #[cfg(not(any(feature = "cuda", feature = "metal")))]
+     let sound_latents: Vec<Tensor> = Vec::new();
+     #[cfg(any(feature = "cuda", feature = "metal"))]
+-    let soundtrack_latents = encode_sounds(
++    let soundtrack_latents = if remake {
++        #[cfg(feature="metal")]
++        {
++            let wave = crate::metis_remake::guide_audio(
++                settings.remake_guide.as_deref().ok_or("missing Viggle guide")?,
++                settings.shape.audio_frames,
++            )?;
++            encode_sounds(options, std::slice::from_ref(&wave))?
++        }
++        #[cfg(not(feature="metal"))]
++        return Err("Viggle requires Metal".into());
++    } else { encode_sounds(
+         options,
+         &settings
+             .clips
+             .iter()
+             .filter_map(|clip| clip.sound.clone())
+             .collect::<Vec<_>>(),
+-    )?;
++    )? };
+     #[cfg(not(any(feature = "cuda", feature = "metal")))]
+     let soundtrack_latents: Vec<Tensor> = Vec::new();
+     #[cfg(any(feature = "cuda", feature = "metal"))]
++    #[cfg(feature="metal")]
++    let mut locks = crate::metis_conditioning::prepare(options,&settings.shape)?;
++    #[cfg(feature="metal")]
++    if remake {
++        locks.audio=Some(crate::metis_conditioning::force_audio(soundtrack_latents.first().ok_or("missing encoded guide audio")?,settings.shape.audio_frames)?);
++    }
++    #[cfg(feature="metal")]
++    let pinned=encode_pictures(options,settings.seed,&settings.pinned.iter().map(|p|p.picture.to_tensor()).collect::<Vec<_>>())?.into_iter()
++        .zip(&settings.pinned).map(|(z,p)|Keyframe{frame_index:p.frame_index,video:Some(z),audio:None}).collect::<Vec<_>>();
++    #[cfg(not(feature="metal"))]
++    let pinned=Vec::new();
++    #[cfg(any(feature="cuda",feature="metal"))]
+     let mut dit = match hands_out {
+         true => None,
+         false => Some(load_dit(options, "dit", dit_file)?),
+@@ -880,22 +1016,29 @@
+     } else {
+         // The DiT takes the references in the order the prompt introduces them.
+         let mut soundtracks = soundtrack_latents.into_iter();
+-        let references = latents
++        let mut condition_noise=NormalSampler::new(settings.seed ^ KEYFRAME_NOISE_STREAM);
++        let mut references:Vec<_> = latents
+             .into_iter()
+             .map(Reference::Picture)
+             .chain(
+-                settings
+-                    .clips
+-                    .iter()
+-                    .zip(clip_latents)
+-                    .map(|(clip, video)| Reference::Video {
+-                        video,
+-                        audio: clip.sound.as_ref().and_then(|_| soundtracks.next()),
+-                    }),
++                clip_latents.into_iter().enumerate().map(|(i, video)| Reference::Video {
++                    video,
++                    audio: if remake { None } else {
++                        settings.clips[i].sound.as_ref().and_then(|_| soundtracks.next())
++                    },
++                }),
+             )
+             .chain(sound_latents.into_iter().map(Reference::Audio))
+-            .collect();
+-        (Vec::new(), references)
++            .chain(frozen.into_iter().map(|mut r| {
++                let z=match &mut r {Reference::Picture(z)|Reference::Video{video:z,..}=>Some(z),Reference::Audio(_)=>None};
++                if let Some(z)=z {
++                    use mmh3_core::dit::timestep::VIDEO_CONDITION_TIMESTEP as T;
++                    for (v,n) in z.data.iter_mut().zip(condition_noise.samples(z.shape.iter().product())){*v=T * *v+(1.-T)*n}
++                }
++                r
++            })).collect();
++        if remake {references.rotate_right(1)}
++        (pinned, references)
+     };
+     // NOTE: the video noise is drawn before the audio noise, the order of the official pipeline.
+     let shape = &settings.shape;
+@@ -917,6 +1060,18 @@
+         audio_shape.clone(),
+         noise.samples(audio_shape.iter().product()),
+     );
++    #[cfg(feature="metal")]
++    let lock_noise=(locks.video.as_ref().map(|_|video.data.clone()),locks.audio.as_ref().map(|_|audio.data.clone()));
++    #[cfg(feature="metal")]
++    if (locks.video.is_some() || locks.audio.is_some() || options.contains_key("metis-tail-out")) && (settings.draft_steps!=0 || dwd || !settings.workers.is_empty()) {
++        return Err("latent constraints require a local, non-draft, non-DWD run".into())
++    }
++    #[cfg(feature="metal")]
++    if options.contains_key("metis-denoise") && settings.schedule.video[0]<1. {
++        let lock=locks.video.as_ref().ok_or("denoise needs source latent")?;
++        lock.initialize(&mut video,settings.schedule.video[0])?;
++        for x in &mut audio.data { *x*=settings.schedule.audio[0]; }
++    }
+     let (steps, seed) = (settings.steps, settings.seed);
+     println!(
+         "{}×{}, {} frames ({:.2} s), {} text tokens, {steps} steps, seed {seed}",
+@@ -927,6 +1082,13 @@
+         context.shape[0]
+     );
+ 
++    let pin_until=option_float(options,"metis-keyframe-until",0.9)?;
++    if !(0.0..=1.0).contains(&pin_until) || (options.contains_key("metis-keyframe-until") && (!remake || !options.contains_key("metis-pins"))) { return Err("invalid pin release threshold".into()) }
++    #[cfg(feature="metal")]
++    let joint=if options.contains_key("metis-joint-window") {
++        if settings.draft_steps!=0 || dwd || !settings.workers.is_empty() || locks.video.is_some() || locks.audio.is_some(){return Err("joint windows require local unmasked sampling".into())}
++        Some(crate::metis_window::Plan::new(shape,option_number(options,"metis-joint-window",0)?,option_number(options,"metis-overlap",0)?)?)
++    }else{None};
+     let sparse = sparse_attention(options, gated)?;
+     let schedule = &settings.schedule;
+     prepare_after_prompt(&mut prepared_workers, &encoding_slots, options, dit_file);
+@@ -992,20 +1154,27 @@
+         };
+         for step in phase {
+             let started = Instant::now();
+-            let inputs = DitInputs {
++            #[cfg(feature="metal")]
++            let threshold=schedule.video[step+1]/schedule.video[0];
++            let mut inputs = DitInputs {
+                 video: video.clone(),
+                 audio: audio.clone(),
+                 context: context.clone(),
+                 context_modalities: context_modalities.clone(),
+-                keyframes: keyframes.clone(),
++                keyframes: if remake && schedule.video[step]<pin_until {vec![]}else{keyframes.clone()},
+                 references: references.clone(),
+                 sigma: schedule.video[step],
+                 shift_video: settings.shift_video,
+                 shift_audio: settings.shift_audio,
+             };
++            #[cfg(feature="metal")]
++            {
++                if let Some(l)=&locks.video {l.input(&mut inputs.video,lock_noise.0.as_ref().unwrap(),0.999,Some(threshold))}
++                if let Some(l)=&locks.audio {l.input(&mut inputs.audio,lock_noise.1.as_ref().unwrap(),1.,None)}
++            }
+             let step_sparse = sparse.filter(|settings| settings.applies_to_step(step, steps));
+             // The velocity of this step and, where a whole one ran here, what Sol-Attn routed.
+-            let (velocity, routed): (mmh3_core::shard::Velocity, Option<f64>) = match &mut sharing {
++            let (mut velocity, routed): (mmh3_core::shard::Velocity, Option<f64>) = match &mut sharing {
+                 // Every rank runs the same step over its own rows, and the exchanges inside the
+                 // blocks keep the attention whole. A rank that fails takes the run with it: there
+                 // is no halfway through a step to fall back from.
+@@ -1056,13 +1225,21 @@
+                                 video_features = Some(features);
+                                 outputs
+                             } else {
+-                                prepared.forward(&inputs, &[], step_sparse.as_ref())?
++                                if let Some(plan)=&joint { plan.forward(prepared,&inputs,step_sparse.as_ref())? }else if locks.video.is_some() || locks.audio.is_some(){
++                                    let rows=locks.rows(&settings.shape,threshold);
++                                    prepared.forward_pinned(&inputs,step_sparse.as_ref(),&rows.0,&rows.1)?
++                                }else{prepared.forward(&inputs,&[],step_sparse.as_ref())?}
+                             }
+                         };
+                         (whole_velocity(&outputs), outputs.routed_fraction)
+                     }
+                 }
+             };
++            #[cfg(feature="metal")]
++            {
++                if let Some(l)=&locks.video {l.velocity(&mut velocity.video,&video.data,schedule.video[step],(step+1<steps).then_some(threshold))}
++                if let Some(l)=&locks.audio {l.velocity(&mut velocity.audio,&audio.data,schedule.audio[step],None)}
++            }
+             // NOTE: the fresh noise of the re-noise rule continues the stream of the initial noise,
+             // video before audio. The last step lands on the clean latent, which the Euler step
+             // reaches too, so it draws no noise.
+@@ -1160,6 +1337,8 @@
+     if let Some(features) = video_features {
+         return Ok((SampledVideo::Dwd(features), audio));
+     }
++    #[cfg(feature="metal")]
++    crate::metis_conditioning::save_tail(options,&settings.shape,&video,&audio)?;
+     Ok((SampledVideo::Latent(video), audio))
+ }
+ 
+--- a/crates/mmh3-metal/src/dit.rs
++++ b/crates/mmh3-metal/src/dit.rs
+@@ -77,8 +77,15 @@
+         self.check_context(inputs)?;
+         let (output, _) = self
+             .model
+-            .forward_inner(inputs, capture, sparse, &self.text, None, false)?;
++            .forward_inner(inputs, capture, sparse, &self.text, None, false, None)?;
+         Ok(output)
++    }
++
++    /// Apply per-token clean timesteps on the target, rather than treating carried
++    /// latents as noisy tokens merely because they occupy target rows.
++    pub fn forward_pinned(&self,inputs:&DitInputs,sparse:Option<&mmh3_core::dit::sparse::SparseAttention>,video:&[bool],audio:&[bool])->Result<DitOutput>{
++        self.check_context(inputs)?;
++        Ok(self.model.forward_inner(inputs,&[],sparse,&self.text,None,false,Some((video,audio)))?.0)
+     }
+ 
+     /// The final pi-H3 step returns the audio velocity and the refiner's video features.
+@@ -90,7 +97,7 @@
+         self.check_context(inputs)?;
+         let (output, features) =
+             self.model
+-                .forward_inner(inputs, &[], sparse, &self.text, None, true)?;
++                .forward_inner(inputs, &[], sparse, &self.text, None, true, None)?;
+         Ok((output, features.expect("a DWD step returns video features")))
+     }
+ 
+@@ -796,7 +803,7 @@
+     ) -> Result<DitOutput> {
+         let prepared = self.prepare_text(&inputs.context)?;
+         let (mut output, _) =
+-            self.forward_inner(inputs, capture, sparse, &prepared.text, None, false)?;
++            self.forward_inner(inputs, capture, sparse, &prepared.text, None, false, None)?;
+         output.text_states = prepared.text.to_f32()?;
+         Ok(output)
+     }
+@@ -814,7 +821,7 @@
+         let prepared = self.prepare_text(&inputs.context)?;
+         let rows = context.shard.own_tokens();
+         let (out, _) =
+-            self.forward_inner(inputs, &[], sparse, &prepared.text, Some(context), false)?;
++            self.forward_inner(inputs, &[], sparse, &prepared.text, Some(context), false, None)?;
+         Ok(VelocityRows {
+             rows,
+             video: out.video,
+@@ -850,6 +857,7 @@
+         text: &Array,
+         mut shard: Option<&mut ShardContext>,
+         dwd: bool,
++        pin_rows:Option<(&[bool],&[bool])>,
+     ) -> Result<(DitOutput, Option<DwdFeatures>)> {
+         let c = &self.config;
+         if inputs.context.shape.len() != 2
+@@ -982,13 +990,32 @@
+             }
+             None => 0..layout.len(),
+         };
+-        let timesteps = StepTimesteps::for_layout(
++        let timesteps = if pin_rows.is_some(){
++            StepTimesteps::with_conditions(inputs.sigma,inputs.shift_video,inputs.shift_audio)
++        }else{StepTimesteps::for_layout(
+             &layout,
+             inputs.sigma,
+             inputs.shift_video,
+             inputs.shift_audio,
+-        );
+-        let rows = RowMap::new(d, &layout.modulation_rows(&timesteps)[carried.clone()])?;
++        )};
++        let mut mod_rows=layout.modulation_rows(&timesteps);
++        let mut time_rows=Vec::new();
++        if let Some((v,a))=pin_rows{
++            let (vp,ap)=timesteps.conditions.unwrap();
++            time_rows=vec![0;layout.len()];
++            for (kind,mask,index) in [(SegmentKind::Video,v,vp),(SegmentKind::Audio,a,ap)]{
++                let s=layout.segment(kind);
++                if mask.len()!=s.len(){return Err(Error::new("target pin rows do not match DiT grid".into()))}
++                let ordered;
++                let mask=if kind==SegmentKind::Video && let Some(plan)=&plan{ordered=plan.reorder_video(mask,1);ordered.as_slice()}else{mask};
++                for (i,&pin) in mask.iter().enumerate(){
++                    let t=if pin{index}else{timesteps.index_of(kind)};
++                    time_rows[s.start+i]=t;
++                    mod_rows[s.start+i]=timesteps.modulation_row(t,kind.modality());
++                }
++            }
++        }
++        let rows=RowMap::new(d,&mod_rows[carried.clone()])?;
+         let mut parts = Vec::new();
+ 
+         for segment in &layout.segments {
+@@ -1203,6 +1230,10 @@
+                 "final_layer.norm",
+                 c.norm_eps,
+             )?;
++            if pin_rows.is_some(){
++                let rows=RowMap::new(d,&time_rows[first..last])?;
++                return w.linear(&x.modulate(&m,&rows,0,1)?,name)?.to_f32()
++            }
+             let m = m.slice(timesteps.index_of(kind), 1, 0, 2 * width)?;
+             let rows = RowMap::new(d, &vec![0; x.shape()[0]])?;
+             w.linear(&x.modulate(&m, &rows, 0, 1)?, name)?.to_f32()

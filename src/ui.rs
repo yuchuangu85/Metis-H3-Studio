@@ -1,0 +1,128 @@
+use crate::{
+    backend::{self, Mode, Request, Settings},
+    queue::{Queue, Status},
+};
+use gpui_kit::component::TitleBar;
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::*;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Create,
+    Board,
+    Jobs,
+    Library,
+    Setup,
+    Guide,
+    Preferences,
+}
+#[derive(Clone, Copy)]
+enum Slot {
+    Engine,
+    Models,
+    Outputs,
+    First,
+    Last,
+    References,
+    Lora,
+    Source,
+    Mask,
+    Character,
+    Helper,
+    Weights,
+    Modules,
+}
+struct Studio {
+    verifying_weights: bool,
+    downloads: crate::download::Downloads,
+    download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
+    shots: Vec<Request>,
+    queue: Queue,
+    settings: Settings,
+    state_dir: PathBuf,
+    page: Page,
+    appearance: Appearance,
+    guide_index: usize,
+    advanced: bool,
+    mode: Mode,
+    workflow: crate::advanced::Options,
+    window_frames: Entity<InputState>,
+    overlap: Entity<InputState>,
+    pins: Entity<InputState>,
+    prompt: Entity<TextareaState>,
+    width: Entity<InputState>,
+    height: Entity<InputState>,
+    frames: Entity<InputState>,
+    seconds: Entity<InputState>,
+    steps: Entity<InputState>,
+    seed: Entity<InputState>,
+    first: Option<PathBuf>,
+    last: Option<PathBuf>,
+    refs: Vec<PathBuf>,
+    fast: bool,
+    lora: Option<PathBuf>,
+    notice: String,
+}
+fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(w, cx).default_value(v.to_string()))
+}
+fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<TextareaState> {
+    cx.new(|cx| {
+        TextareaState::new(w, cx)
+            .auto_grow(4, 9)
+            .placeholder("描述场景、主体、镜头运动，以及希望听到的声音…")
+            .default_value(v)
+    })
+}
+fn shown(p: Option<&Path>) -> String {
+    p.filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "未选择".into())
+}
+fn status(s: Status) -> &'static str {
+    match s {
+        Status::Done => "已完成",
+        Status::Cancelled => "已取消",
+        Status::Queued => "等待中",
+        Status::Running => "生成中",
+        Status::Interrupted => "已中断",
+        Status::Failed => "失败",
+    }
+}
+mod appearance;
+use appearance::Appearance;
+mod guide;
+mod state;
+mod view;
+pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
+    let exit = queue.clone();
+    gpui_kit::application().run(move |cx| {
+        gpui_kit::init(cx);
+        let bounds = Bounds::centered(None, size(px(1120.), px(780.)), cx);
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Metis H3 Studio".into()),
+                ..TitleBar::title_bar_options()
+            }),
+            window_min_size: Some(size(px(810.), px(560.))),
+            ..TitleBar::window_options()
+        };
+        gpui_kit::open_window(opts, cx, move |w, cx| {
+            cx.new(|cx| Studio::new(queue, settings, state_dir, w, cx))
+        })
+        .expect("无法打开工作台");
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
+    exit.shutdown();
+}

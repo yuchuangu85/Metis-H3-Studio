@@ -1,0 +1,209 @@
+diff --git a/Sources/SeedVR2MLX/Models/Transformer/RoPE.swift b/Sources/SeedVR2MLX/Models/Transformer/RoPE.swift
+index aebb7a5..51cb4a8 100644
+--- a/Sources/SeedVR2MLX/Models/Transformer/RoPE.swift
++++ b/Sources/SeedVR2MLX/Models/Transformer/RoPE.swift
+@@ -25,13 +25,14 @@ public final class SeedVR2RoPE: Module {
+ 
+     /// Axial freqs over a grid `dims`, with an optional offset for the first (temporal) axis.
+     /// Returns shape `dims + [freqDimPerAxis * dims.count]`.
+-    private func axialFreqs(_ dims: [Int], temporalOffset: Int = 0) -> MLXArray {
++    private func axialFreqs(_ dims: [Int], temporalOffset: Int = 0, pixel: Bool = false) -> MLXArray {
+         let fdpa = freqDimPerAxis
+-        let f32 = freqs.asType(.float32)
++        let f32 = pixel ? MLXArray((0..<freqs.size).map { Float.pi * (1 + 127 * Float($0) / Float(max(1, freqs.size - 1))) }) : freqs.asType(.float32)
+         var all: [MLXArray] = []
+         for (ind, d) in dims.enumerated() {
+             let start = ind == 0 ? temporalOffset : 0
+-            let pos = MLXArray(start ..< (start + d)).asType(.float32)
++            var pos = MLXArray(start ..< (start + d)).asType(.float32)
++            if pixel { pos = pos * (2 / Float(max(1, d - 1))) - 1 }
+             var af = outer(pos, f32)                      // [d, n]
+             af = repeated(af, count: 2, axis: -1)         // [d, 2n]
+             var shape = Array(repeating: 1, count: dims.count) + [fdpa]
+@@ -71,7 +72,7 @@ public final class SeedVR2RoPE: Module {
+     public func applyVid(_ vidQ: MLXArray, _ vidK: MLXArray, windowShapes: [[Int]]) -> (MLXArray, MLXArray) {
+         var parts: [MLXArray] = []
+         for s in windowShapes {
+-            let vf = axialFreqs(s).reshaped([-1, freqDimPerAxis * ropeAxes])
++            let vf = axialFreqs(s, pixel: true).reshaped([-1, freqDimPerAxis * ropeAxes])
+             parts.append(vf)
+         }
+         let vidFreqs = concatenated(parts, axis: 0).expandedDimensions(axis: 1)  // [Ntok,1,rot]
+diff --git a/Sources/SeedVR2MLX/Models/Transformer/SwiGLU.swift b/Sources/SeedVR2MLX/Models/Transformer/SwiGLU.swift
+index a211a83..51efdf4 100644
+--- a/Sources/SeedVR2MLX/Models/Transformer/SwiGLU.swift
++++ b/Sources/SeedVR2MLX/Models/Transformer/SwiGLU.swift
+@@ -6,20 +6,22 @@ import MLXNN
+ /// SwiGLU MLP: `proj_out(silu(proj_in_gate(x)) * proj_in(x))`. All Linears bias=false.
+ public final class SwiGLUMLP: Module, UnaryLayer {
+     @ModuleInfo(key: "proj_in") var projIn: Linear
+-    @ModuleInfo(key: "proj_in_gate") var projInGate: Linear
++    @ModuleInfo(key: "proj_in_gate") var projInGate: Linear?
+     @ModuleInfo(key: "proj_out") var projOut: Linear
+ 
+-    public init(dim: Int, expandRatio: Int = 4, multipleOf: Int = 256) {
++    public init(dim: Int, expandRatio: Int = 4, multipleOf: Int = 256, plain: Bool = false) {
+         var hidden = (2 * dim * expandRatio) / 3
+         hidden = multipleOf * ((hidden + multipleOf - 1) / multipleOf)
+-        self._projIn.wrappedValue = Linear(dim, hidden, bias: false)
+-        self._projInGate.wrappedValue = Linear(dim, hidden, bias: false)
+-        self._projOut.wrappedValue = Linear(hidden, dim, bias: false)
++        if plain { hidden = dim * expandRatio }
++        self._projIn.wrappedValue = Linear(dim, hidden, bias: plain)
++        if !plain { self._projInGate.wrappedValue = Linear(dim, hidden, bias: false) }
++        self._projOut.wrappedValue = Linear(hidden, dim, bias: plain)
+         super.init()
+     }
+ 
+     public func callAsFunction(_ x: MLXArray) -> MLXArray {
+-        projOut(silu(projInGate(x)) * projIn(x))
++        if let gate = projInGate { return projOut(silu(gate(x)) * projIn(x)) }
++        return projOut(geluApproximate(projIn(x)))
+     }
+ }
+ 
+@@ -32,14 +34,14 @@ public final class MMSwiGLU: Module {
+     let isLastLayer: Bool
+     let shared: Bool
+ 
+-    public init(vidDim: Int, txtDim: Int, expandRatio: Int = 4, shared: Bool = false, isLastLayer: Bool = false) {
++    public init(vidDim: Int, txtDim: Int, expandRatio: Int = 4, shared: Bool = false, isLastLayer: Bool = false, plain: Bool = false) {
+         self.isLastLayer = isLastLayer
+         self.shared = shared
+         if shared {
+-            self._all.wrappedValue = SwiGLUMLP(dim: vidDim, expandRatio: expandRatio)
++            self._all.wrappedValue = SwiGLUMLP(dim: vidDim, expandRatio: expandRatio, plain: plain)
+         } else {
+-            self._vid.wrappedValue = SwiGLUMLP(dim: vidDim, expandRatio: expandRatio)
+-            self._txt.wrappedValue = isLastLayer ? nil : SwiGLUMLP(dim: txtDim, expandRatio: expandRatio)
++            self._vid.wrappedValue = SwiGLUMLP(dim: vidDim, expandRatio: expandRatio, plain: plain)
++            self._txt.wrappedValue = isLastLayer ? nil : SwiGLUMLP(dim: txtDim, expandRatio: expandRatio, plain: plain)
+         }
+         super.init()
+     }
+diff --git a/Sources/SeedVR2MLX/Models/Transformer/Transformer.swift b/Sources/SeedVR2MLX/Models/Transformer/Transformer.swift
+index 2989892..d26d5b8 100644
+--- a/Sources/SeedVR2MLX/Models/Transformer/Transformer.swift
++++ b/Sources/SeedVR2MLX/Models/Transformer/Transformer.swift
+@@ -8,9 +8,9 @@ public final class SeedVR2Transformer: Module {
+     @ModuleInfo(key: "txt_in") var txtIn: Linear
+     @ModuleInfo(key: "emb_in") var embIn: TimeEmbedding
+     @ModuleInfo(key: "blocks") var blocks: [TransformerBlock]
+-    @ModuleInfo(key: "vid_out_norm") var vidOutNorm: SeedVR2RMSNorm
+-    @ParameterInfo(key: "out_shift") var outShift: MLXArray
+-    @ParameterInfo(key: "out_scale") var outScale: MLXArray
++    @ModuleInfo(key: "vid_out_norm") var vidOutNorm: SeedVR2RMSNorm?
++    @ParameterInfo(key: "out_shift") var outShift: MLXArray?
++    @ParameterInfo(key: "out_scale") var outScale: MLXArray?
+     @ModuleInfo(key: "vid_out") var vidOut: PatchOut
+ 
+     let vidDim: Int
+@@ -22,21 +22,24 @@ public final class SeedVR2Transformer: Module {
+         self._txtIn.wrappedValue = Linear(cfg.txtInDim, cfg.vidDim)
+         self._embIn.wrappedValue = TimeEmbedding(sinusoidalDim: 256, hiddenDim: cfg.vidDim, outputDim: embDim)
+ 
++        let plain = !cfg.ropeOnText
+         var blk: [TransformerBlock] = []
+         for i in 0 ..< cfg.numLayers {
+             let shared = i >= cfg.mmLayers
+-            let isLast = i == cfg.numLayers - 1   // last_layer_vid_only is true for both 3B/7B
++            let isLast = !plain && i == cfg.numLayers - 1   // last_layer_vid_only is true for both 3B/7B
+             let shift = i % 2 == 1
+             blk.append(TransformerBlock(vidDim: cfg.vidDim, txtDim: cfg.vidDim, heads: cfg.heads,
+                 headDim: cfg.headDim, expandRatio: cfg.expandRatio, normEps: cfg.normEps,
+                 ropeDim: cfg.ropeDim, ropeOnText: cfg.ropeOnText, shared: shared, isLastLayer: isLast,
+-                window: cfg.window, shift: shift))
++                window: cfg.window, shift: shift, plain: plain))
+         }
+         self._blocks.wrappedValue = blk
+ 
++        if !plain {
+         self._vidOutNorm.wrappedValue = SeedVR2RMSNorm(cfg.vidDim, eps: cfg.normEps)
+         self._outShift.wrappedValue = MLXArray.zeros([cfg.vidDim])
+         self._outScale.wrappedValue = MLXArray.ones([cfg.vidDim])
++        }
+         self._vidOut.wrappedValue = PatchOut(outChannels: cfg.vidOutChannels, patchSize: cfg.patchSize, dim: cfg.vidDim)
+         super.init()
+     }
+@@ -53,6 +56,7 @@ public final class SeedVR2Transformer: Module {
+             (vid, txt) = block(vid, txt, emb: emb, vidShape: [vidShape], txtLen: txtLen)
+         }
+ 
++        guard let vidOutNorm, let outShift, let outScale else { return vidOut(vid, vidShape: vidShape) }
+         vid = vidOutNorm(vid)
+         // output ada: hidden * (scale_a + out_scale) + (shift_a + out_shift), from emb[:,:,0,0:2]
+         let mod = emb[0..., 0..., 0]                   // [B,dim,3]
+diff --git a/Sources/SeedVR2MLX/Models/Transformer/TransformerBlock.swift b/Sources/SeedVR2MLX/Models/Transformer/TransformerBlock.swift
+index a6394db..9714568 100644
+--- a/Sources/SeedVR2MLX/Models/Transformer/TransformerBlock.swift
++++ b/Sources/SeedVR2MLX/Models/Transformer/TransformerBlock.swift
+@@ -19,13 +19,13 @@ public final class TransformerBlock: Module {
+     public init(vidDim: Int = 2560, txtDim: Int = 2560, heads: Int = 20, headDim: Int = 128,
+                 expandRatio: Int = 4, normEps: Float = 1e-5, ropeDim: Int = 128,
+                 ropeOnText: Bool = true, shared: Bool = false, isLastLayer: Bool = false,
+-                window: [Int] = [4, 3, 3], shift: Bool = false) {
++                window: [Int] = [4, 3, 3], shift: Bool = false, plain: Bool = false) {
+         self.isLastLayer = isLastLayer
+         self.eps = normEps
+         self._attn.wrappedValue = MMAttention(vidDim: vidDim, txtDim: txtDim, heads: heads,
+             headDim: headDim, ropeDim: ropeDim, ropeOnText: ropeOnText, window: window, shift: shift)
+         self._mlp.wrappedValue = MMSwiGLU(vidDim: vidDim, txtDim: txtDim, expandRatio: expandRatio,
+-            shared: shared, isLastLayer: isLastLayer)
++            shared: shared, isLastLayer: isLastLayer, plain: plain)
+         self._ada.wrappedValue = AdaModulation(dim: vidDim, shared: shared, isLastLayer: isLastLayer)
+         super.init()
+     }
+diff --git a/Sources/SeedVR2MLX/Pipeline/Upscaler.swift b/Sources/SeedVR2MLX/Pipeline/Upscaler.swift
+index b901b69..b6f460f 100644
+--- a/Sources/SeedVR2MLX/Pipeline/Upscaler.swift
++++ b/Sources/SeedVR2MLX/Pipeline/Upscaler.swift
+@@ -30,7 +30,7 @@ public final class SeedVR2Upscaler {
+             // Apply the same quantization the weights were saved with, then load.
+             SeedVR2Quant.quantizeTransformer(transformer, groupSize: q.groupSize, bits: q.bits)
+         }
+-        try transformer.update(parameters: ModuleParameters.unflattened(w.transformer), verify: .none)
++        try transformer.update(parameters: ModuleParameters.unflattened(w.transformer), verify: w.config.ropeOnText ? .none : .all)
+         self.vae = SeedVR2VAE()
+         try vae.update(parameters: ModuleParameters.unflattened(w.vae), verify: .none)
+         self.textEmb = w.posEmb
+diff --git a/Sources/SeedVR2PackageSmoke/main.swift b/Sources/SeedVR2PackageSmoke/main.swift
+index 0c220bb..0a4a899 100644
+--- a/Sources/SeedVR2PackageSmoke/main.swift
++++ b/Sources/SeedVR2PackageSmoke/main.swift
+@@ -36,6 +36,11 @@ struct PackageSmoke: AsyncParsableCommand {
+     var quant: String = "int8"
+     @Flag(name: .long, help: "Disable LAB color correction.")
+     var noColorCorrect = false
++    @Flag(name:.long) var metisDevice = false
++    @Option var seed: UInt64 = 0
++    @Option var temporalWindow: Int = 9
++    @Option var tileSize: Int = 256
++    @Option var tileOverlap: Int = 32
+     @Option(name: .long, help: "Model store root: drive register → prepare → run through MLXServeEngine (the engine materializes the weights here).")
+     var engineStore: String?
+     @Option(name: .long, help: "With --engine-store: require that prepare did (yes) or did not (no) surface a .downloading phase.")
+@@ -45,15 +50,23 @@ struct PackageSmoke: AsyncParsableCommand {
+         // Line-buffer stdout: a multi-GB download into a redirected log must stay visible live.
+         setvbuf(stdout, nil, _IOLBF, 0)
+ 
++        if metisDevice {
++            guard (MLXArray(Array(1...64)).asType(.float32)*2).sum().item(Float.self) == 4160 else { throw ExitCode(1) }
++            print("local MLX check: 4160"); return
++        }
+         let decl = SeedVR2UpscalePackage.manifest.license
+         let gate = LicensePolicy.permissiveOnly.evaluate(decl)
+         print("[pkg] license weight=\(decl.weightLicense) port=\(decl.portCodeLicense) → \(gate)")
+         guard gate.isAdmitted else { throw ExitCode(1) }
+ 
++        guard temporalWindow >= 1 && temporalWindow <= 33 && (temporalWindow - 1) % 4 == 0,
++              tileSize >= 64 && tileSize <= 1024 && tileSize % 16 == 0,
++              tileOverlap >= 0 && tileOverlap < tileSize && tileOverlap % 16 == 0 else { throw ValidationError("invalid temporal window or tile geometry") }
+         let q: Quant = quant == "fp16" ? .fp16 : .int8
+         let cfg = SeedVR2Configuration(
+             quant: q,
+-            colorCorrect: !noColorCorrect,
++            seed: seed, colorCorrect: !noColorCorrect,
++            temporalWindow: temporalWindow, tileSize: tileSize, tileOverlap: tileOverlap,
+             snapshotDirectory: snapshot.map { URL(fileURLWithPath: $0) })
+         let capability: Capability = video != nil ? .videoUpscale : .imageUpscale
+ 

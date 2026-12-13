@@ -1,0 +1,239 @@
+use crate::{
+    advanced::*,
+    backend::{self, Mode, Request, Settings},
+};
+use std::path::{Path, PathBuf};
+
+pub fn plan(r: &Request) -> Result<Vec<(u32, u32)>, String> {
+    let (total, w, k) = (r.frames, r.advanced.window, r.advanced.overlap);
+    let grid = |x: u32| x >= 5 && (x - 5).is_multiple_of(17);
+    if !grid(total) || !grid(w) || !grid(k) || total <= w || w <= k || w > 1025 {
+        return Err(
+            "总帧数、窗口和重叠均需为 17n+5，且总帧数 > 窗口 > 重叠 ≥ 5，窗口最多 1025 帧".into(),
+        );
+    }
+    let mut v = vec![(0, w)];
+    let mut end = w;
+    while end < total {
+        let limit = if r.advanced.joint_window { 16 } else { 64 };
+        if v.len() == limit {
+            return Err(format!("所选分窗模式最多支持 {limit} 个窗口"));
+        }
+        let start = end - k;
+        let n = w.min(total - start);
+        v.push((start, n));
+        end = start + n;
+    }
+    Ok(v)
+}
+fn beats(prompt: &str, windows: usize) -> Result<Vec<&str>, String> {
+    let v: Vec<_> = prompt.split("||").map(str::trim).collect();
+    if v.len() > windows || v.iter().any(|s| s.is_empty()) {
+        return Err("分窗提示词含空段，或段数超过窗口数".into());
+    }
+    Ok(v)
+}
+pub fn check(r: &Request) -> Result<(), String> {
+    let windows = plan(r)?;
+    let b = beats(&r.prompt, windows.len())?;
+    if r.advanced.joint_window && b.len() != 1 {
+        return Err("联合去噪使用一个整片提示词；分镜提示词请选择接力模式".into());
+    }
+    if r.advanced.joint_window {
+        let time = (u64::from(r.frames) - 5) / 17 * 5 + 2;
+        let bytes = time
+            .checked_mul(u64::from(r.width / 16) * u64::from(r.height / 16))
+            .and_then(|v| v.checked_mul(24 * 4));
+        if bytes.is_none_or(|n| n > 512 * 1024 * 1024) {
+            return Err("整片视频 latent 超过 512 MiB，请缩小尺寸或使用接力模式".into());
+        }
+    }
+    Ok(())
+}
+pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
+    run_to(s, r, work, out, None)
+}
+/// Apply the requested delivery crop and trim in the last encode, not in every sampling window.
+pub fn run_to(
+    s: &Settings,
+    r: &Request,
+    work: &Path,
+    out: &Path,
+    delivery: Option<&Request>,
+) -> Result<(), String> {
+    if r.advanced.joint_window {
+        let mut c = backend::engine_command(s, r, out)?;
+        c.arg("--metis-joint-window")
+            .arg(r.advanced.window.to_string())
+            .arg("--metis-overlap")
+            .arg(r.advanced.overlap.to_string());
+        execute(&mut c, "Metal 分窗联合去噪")?;
+        return inspect(out, r, true);
+    }
+    let spans = plan(r)?;
+    let beats = beats(&r.prompt, spans.len())?;
+    let mut files: Vec<PathBuf> = vec![];
+    for (i, &(_, n)) in spans.iter().enumerate() {
+        eprintln!("窗口 {}/{} · {n} 帧", i + 1, spans.len());
+        let mut part = r.clone();
+        part.advanced = Default::default();
+        part.frames = n;
+        part.prompt = beats[i.min(beats.len() - 1)].to_string();
+        if i > 0 {
+            part.first = None;
+        }
+        part.seed = part.seed.wrapping_add(i as u64);
+        if i + 1 < spans.len() {
+            part.last = None;
+        }
+        part.mode = if part.first.is_some() || part.last.is_some() {
+            Mode::FirstLast
+        } else {
+            Mode::TextVideo
+        };
+        let p = work.join(format!("part-{i}.mp4"));
+        let mut cmd = backend::command(s, &part, &p)?;
+        cmd.arg("--metis-overlap")
+            .arg(r.advanced.overlap.to_string());
+        if i > 0 {
+            cmd.arg("--metis-tail-in")
+                .arg(work.join(format!("carry-{}.safetensors", i - 1)));
+        }
+        if i + 1 < spans.len() {
+            cmd.arg("--metis-tail-out")
+                .arg(work.join(format!("carry-{i}.safetensors")));
+        }
+        execute(&mut cmd, "mmh3 音视频 latent 分窗推理")?;
+        if i > 0 {
+            std::fs::remove_file(work.join(format!("carry-{}.safetensors", i - 1)))
+                .map_err(|e| e.to_string())?;
+        }
+
+        inspect(&p, &part, true)?;
+        files.push(p);
+    }
+    eprintln!("正在合并音视频重叠段");
+    // Keep the final filter graph bounded: never decode 61 windows at once.
+    // Group boundaries retain the original overlap; offsets in each graph start at zero.
+    if files.len() <= 8 {
+        return merge(&files, &spans, r, delivery, out, false);
+    }
+    let mut groups = Vec::new();
+    let mut group_spans = Vec::new();
+    for (i, (paths, range)) in files.chunks(8).zip(spans.chunks(8)).enumerate() {
+        let group = work.join(format!("group-{i}.mov"));
+        let (last, n) = range[range.len() - 1];
+        let start = range[0].0;
+        if paths.len() == 1 {
+            groups.push(paths[0].clone());
+        } else {
+            merge(paths, range, r, None, &group, true)?;
+            for path in paths {
+                std::fs::remove_file(path).map_err(|e| e.to_string())?;
+            }
+            groups.push(group);
+        }
+        group_spans.push((start, last + n - start));
+    }
+    merge(&groups, &group_spans, r, delivery, out, false)
+}
+fn merge(
+    files: &[PathBuf],
+    spans: &[(u32, u32)],
+    r: &Request,
+    delivery: Option<&Request>,
+    out: &Path,
+    intermediate: bool,
+) -> Result<(), String> {
+    let mut c = ffmpeg()?;
+    let mut filters = vec![];
+    for (i, p) in files.iter().enumerate() {
+        video_input(&mut c, p);
+        filters.push(format!(
+            "[{i}:v:0]settb=expr=1/24,setpts=N,format=yuv420p[v{i}]"
+        ));
+        filters.push(format!("[{i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample={},asetpts=N/SR/TB[a{i}]",spans[i].1*2000));
+    }
+    let (mut v, mut a) = ("v0".to_owned(), "a0".to_owned());
+    for (i, &(start, _)) in spans.iter().enumerate().skip(1) {
+        filters.push(format!(
+            "[{v}][v{i}]xfade=transition=fade:duration={}:offset={}[mv{i}]",
+            seconds(r.advanced.overlap),
+            seconds(start - spans[0].0)
+        ));
+        filters.push(format!(
+            "[{a}][a{i}]acrossfade=nb_samples={}[ma{i}]",
+            r.advanced.overlap * 2000
+        ));
+        v = format!("mv{i}");
+        a = format!("ma{i}");
+    }
+    if let Some(target) = delivery {
+        filters.push(format!(
+            "[{v}]{}[finalv]",
+            crate::timed::video_filter(target)
+        ));
+        filters.push(format!(
+            "[{a}]{}[finala]",
+            crate::timed::audio_filter(target)
+        ));
+        v = "finalv".into();
+        a = "finala".into();
+    }
+    c.arg("-filter_complex")
+        .arg(filters.join(";"))
+        .arg("-map")
+        .arg(format!("[{v}]"))
+        .arg("-map")
+        .arg(format!("[{a}]"));
+    if intermediate {
+        // High-quality intermediate video; PCM avoids cumulative AAC encoder delay.
+        c.args([
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "24M",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "pcm_s16le",
+        ]);
+    } else {
+        c.args([
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "12M",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+        ]);
+    }
+    c.arg(out);
+    execute(&mut c, "音视频融合")?;
+    let mut expected = r.clone();
+    let (start, n) = spans[spans.len() - 1];
+    expected.frames = start + n - spans[0].0;
+    inspect(out, delivery.unwrap_or(&expected), true)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn grid() {
+        let mut r = Request {
+            frames: 158,
+            ..Default::default()
+        };
+        r.advanced.overlap = 39;
+        assert_eq!(
+            plan(&r).unwrap(),
+            vec![(0, 73), (34, 73), (68, 73), (102, 56)]
+        );
+        r.frames = u32::MAX;
+        assert!(plan(&r).is_err());
+    }
+}
