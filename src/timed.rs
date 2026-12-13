@@ -6,7 +6,7 @@ use crate::{
 };
 use std::path::Path;
 
-pub const DURATIONS: [u32; 6] = [5, 30, 45, 60, 120, 300];
+pub const DURATIONS: [u32; 8] = [5, 10, 20, 30, 45, 60, 120, 300];
 pub const HEIGHTS: [u32; 3] = [480, 720, 1080];
 type Size = (u32, u32);
 pub fn sizes(height: u32) -> Result<(Size, Size), String> {
@@ -21,11 +21,25 @@ pub fn grid_frames(seconds: u32) -> Result<u32, String> {
     if !(5..=300).contains(&seconds) {
         return Err(tr!("timed.02").into());
     }
-    Ok(5 + (seconds * 24 - 5).div_ceil(17) * 17)
+    Ok(align(seconds))
+}
+
+fn align(seconds: u32) -> u32 {
+    5 + (seconds * 24 - 5).div_ceil(17) * 17
 }
 fn internal(r: &Request) -> Result<Request, String> {
     let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
-    let frames = grid_frames(seconds)?;
+    grid_frames(seconds)?;
+    let shots = crate::timeline::shots(r)?;
+    let base = engine_request(r, seconds)?;
+    if shots.is_empty() && base.mode == Mode::LongClip {
+        longclip::check(&base)?;
+    }
+    Ok(base)
+}
+
+fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
+    let frames = align(seconds);
     let (canvas, output) = sizes(r.height)?;
     if r.mode != Mode::TextVideo || (r.width, r.height) != output || r.frames != seconds * 24 {
         return Err(tr!("timed.04").into());
@@ -39,7 +53,6 @@ fn internal(r: &Request) -> Result<Request, String> {
         base.advanced.window = 124;
         base.advanced.overlap = 5;
         base.advanced.joint_window = false;
-        longclip::check(&base)?;
     }
     Ok(base)
 }
@@ -50,7 +63,27 @@ pub fn check(r: &Request) -> Result<(), String> {
     Ok(())
 }
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
-    let base = internal(r)?;
+    let shots = crate::timeline::shots(r)?;
+    if !shots.is_empty() {
+        return crate::timeline::run(s, r, work, out, &shots);
+    }
+    render_clip(
+        s,
+        r,
+        work,
+        out,
+        r.advanced.duration_seconds.ok_or(tr!("timed.03"))?,
+    )
+}
+
+pub(crate) fn render_clip(
+    s: &Settings,
+    r: &Request,
+    work: &Path,
+    out: &Path,
+    seconds: u32,
+) -> Result<(), String> {
+    let base = engine_request(r, seconds)?;
     leprintln!(
         "timed.05",
         r.width,

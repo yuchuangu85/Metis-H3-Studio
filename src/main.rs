@@ -12,6 +12,7 @@ mod queue;
 mod refmod;
 mod repaint;
 mod timed;
+mod timeline;
 mod ui;
 mod upscale;
 use backend::Settings;

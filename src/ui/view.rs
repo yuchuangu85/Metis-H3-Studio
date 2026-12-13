@@ -4,8 +4,12 @@ use super::*;
 use crate::queue::Job;
 
 const SIDEBAR_WIDTH: f32 = 184.;
-const BODY_PADDING: f32 = 20.;
-const GALLERY_GAP: f32 = 12.;
+const BODY_PADDING: f32 = 16.;
+const BODY_TOP: f32 = 12.;
+const PAGE_GAP: f32 = 10.;
+const INSPECTOR_WIDTH: f32 = 362.;
+const SPLIT_AT: f32 = 1140.;
+const GALLERY_GAP: f32 = 10.;
 const GALLERY_TARGET_WIDTH: f32 = 224.;
 
 fn gallery_columns(window_width: f32) -> u16 {
@@ -33,8 +37,71 @@ fn label(cx: &Context<Studio>, t: impl Into<SharedString>) -> Div {
         .child(t.into())
 }
 fn title(t: &'static str) -> Div {
-    div().text_2xl().child(t)
+    div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(t)
 }
+
+fn page_header(cx: &Context<Studio>, name: &'static str, detail: impl Into<SharedString>) -> Div {
+    col()
+        .gap_1()
+        .pb_3()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .text_3xl()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .child(label(cx, detail))
+}
+
+fn section_heading(cx: &Context<Studio>, icon: IconName, name: &'static str) -> Div {
+    row()
+        .min_w_0()
+        .child(glyph(icon, 16., cx.theme().link))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+}
+
+fn badge(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
+    div()
+        .px_2()
+        .py_1()
+        .text_xs()
+        .rounded_md()
+        .bg(cx.theme().button_secondary)
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+fn empty_state(
+    cx: &Context<Studio>,
+    icon: IconName,
+    name: &'static str,
+    description: &'static str,
+) -> Div {
+    card(cx)
+        .items_center()
+        .justify_center()
+        .min_h(px(210.))
+        .child(
+            div()
+                .size(px(44.))
+                .rounded_lg()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(cx.theme().button_secondary)
+                .child(glyph(icon, 22., cx.theme().link)),
+        )
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .child(label(cx, description).text_center())
+}
+
 fn btn(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -189,7 +256,15 @@ impl Studio {
                 cx,
                 move |u, _, cx| u.choose(slot, cx),
             ))
-            .child(div().flex_1().min_w_0().text_sm().child(val))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .truncate()
+                    .child(val),
+            )
     }
     fn preferences(&self, cx: &Context<Self>) -> Div {
         let modes = row().flex_wrap().children(
@@ -202,7 +277,8 @@ impl Studio {
             .map(|(mode, name)| appearance_option(mode, name, self.appearance == mode, cx)),
         );
         col()
-            .child(title(tr!("ui.settings")))
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.settings"), tr!("studio.settings")))
             .child(
                 card(cx)
                     .child(tr!("ui.appearance"))
@@ -248,8 +324,8 @@ impl Studio {
         }
         let section = &sections[self.guide_index];
         col()
-            .child(title(tr!("ui.guide")))
-            .child(label(cx, tr!("ui.guide_help")))
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.guide"), tr!("ui.guide_help")))
             .child(tabs)
             .child(
                 card(cx)
@@ -299,10 +375,15 @@ impl Studio {
             );
         }
         col()
-            .child(title(tr!("ui.engine_models")))
-            .child(label(cx, tr!("ui.local_weights")))
+            .gap(px(PAGE_GAP))
+            .child(page_header(
+                cx,
+                tr!("ui.engine_models"),
+                tr!("ui.local_weights"),
+            ))
             .child(
                 card(cx)
+                    .child(section_heading(cx, IconName::Cpu, tr!("studio.paths")))
                     .child(self.choose_row(
                         Slot::Engine,
                         tr!("ui.choose_engine"),
@@ -471,30 +552,87 @@ impl Studio {
         };
         panel
     }
-    fn create(&self, cx: &Context<Self>) -> Div {
-        let mut modes = row().flex_wrap();
-        for m in [
-            Mode::TextVideo,
-            Mode::FirstLast,
-            Mode::Reference,
-            Mode::Image,
-            Mode::ViggleSwap,
-            Mode::Replace,
-            Mode::Repaint,
-            Mode::SeedVR2,
-            Mode::RelayVSR,
-            Mode::RefModBake,
-            Mode::RefModVideo,
-            Mode::LongClip,
-        ] {
-            modes = modes.child(btn(
-                format!("mode-{m:?}"),
-                m.name(),
-                m == self.mode,
+    fn create(&self, width: f32, cx: &Context<Self>) -> Div {
+        let modes = card(cx)
+            .gap_3()
+            .child(section_heading(
                 cx,
-                move |u, w, cx| u.mode(m, w, cx),
-            ));
-        }
+                IconName::Layers,
+                tr!("studio.workflows"),
+            ))
+            .children(
+                [
+                    (
+                        tr!("studio.make"),
+                        &[
+                            Mode::TextVideo,
+                            Mode::FirstLast,
+                            Mode::Reference,
+                            Mode::Image,
+                            Mode::LongClip,
+                        ][..],
+                    ),
+                    (
+                        tr!("studio.edit"),
+                        &[
+                            Mode::ViggleSwap,
+                            Mode::Replace,
+                            Mode::Repaint,
+                            Mode::SeedVR2,
+                            Mode::RelayVSR,
+                        ],
+                    ),
+                    (
+                        tr!("studio.reference"),
+                        &[Mode::RefModBake, Mode::RefModVideo],
+                    ),
+                ]
+                .into_iter()
+                .map(|(group, modes)| {
+                    let theme = cx.theme();
+                    let wide = width >= SPLIT_AT;
+                    div()
+                        .flex()
+                        .gap_2()
+                        .when(wide, |p| p.items_start())
+                        .when(!wide, |p| p.flex_col())
+                        .child(
+                            div()
+                                .when(wide, |p| p.w(px(128.)).flex_shrink_0().pt_1())
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(group),
+                        )
+                        .child(row().flex_1().min_w_0().flex_wrap().children(
+                            modes.iter().copied().map(|m| {
+                                let active = m == self.mode;
+                                div()
+                                    .id(format!("mode-{m:?}"))
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(if active { theme.link } else { theme.border })
+                                    .bg(if active {
+                                        theme.button_primary
+                                    } else {
+                                        theme.background
+                                    })
+                                    .text_sm()
+                                    .text_color(if active {
+                                        theme.button_primary_foreground
+                                    } else {
+                                        theme.foreground
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|s| s.border_color(theme.link))
+                                    .on_click(cx.listener(move |u, _, w, cx| u.mode(m, w, cx)))
+                                    .child(m.name())
+                            }),
+                        ))
+                }),
+            );
         let mut prompt = card(cx)
             .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| {
                 let paths = drag.paths();
@@ -565,9 +703,14 @@ impl Studio {
                 }
                 cx.notify()
             }))
-            .child(label(cx, tr!("ui.creation_mode")))
-            .child(modes)
-            .child(label(cx, tr!("ui.input_section")))
+            .child(section_heading(
+                cx,
+                IconName::Clapperboard,
+                tr!("studio.input"),
+            ))
+            .when(self.mode != Mode::TextVideo, |p| {
+                p.child(label(cx, tr!("studio.input_hint")))
+            })
             .when(
                 !(self.mode.upscale() || self.mode == Mode::RefModBake),
                 |p| p.child(Textarea::new(&self.prompt)),
@@ -664,7 +807,7 @@ impl Studio {
             _ => {}
         }
         if !self.mode.upscale() && self.mode != Mode::RefModBake {
-            let mut controls = row().child(label(cx, tr!("ui.post_upscale")));
+            let mut controls = row().flex_wrap().child(label(cx, tr!("ui.post_upscale")));
             for (i, m) in [None, Some(Mode::RelayVSR), Some(Mode::SeedVR2)]
                 .into_iter()
                 .enumerate()
@@ -810,7 +953,7 @@ impl Studio {
                     cx.notify()
                 },
             ));
-            let mut r = row().child(label(cx, tr!("ui.denoise")));
+            let mut r = row().flex_wrap().child(label(cx, tr!("ui.denoise")));
             for n in [25, 50, 75, 85, 100] {
                 r = r.child(btn(
                     format!("denoise-{n}"),
@@ -916,7 +1059,7 @@ impl Studio {
                 }
                 prompt = prompt.child(r);
             }
-            let mut opts = row().child(label(cx, tr!("ui.pin_release")));
+            let mut opts = row().flex_wrap().child(label(cx, tr!("ui.pin_release")));
             for n in [0, 50, 85, 90, 100] {
                 opts = opts.child(btn(
                     format!("pin-until-{n}"),
@@ -932,7 +1075,9 @@ impl Studio {
             prompt = prompt.child(opts);
         }
         if sr_mode == Some(Mode::RelayVSR) {
-            let mut presets = row().child(label(cx, tr!("ui.keyframe_interval")));
+            let mut presets = row()
+                .flex_wrap()
+                .child(label(cx, tr!("ui.keyframe_interval")));
             for n in [1, 7, 15, 31] {
                 presets = presets.child(btn(
                     format!("relay-{n}"),
@@ -945,7 +1090,9 @@ impl Studio {
                     },
                 ));
             }
-            let mut detail = row().child(label(cx, tr!("ui.residual_detail")));
+            let mut detail = row()
+                .flex_wrap()
+                .child(label(cx, tr!("ui.residual_detail")));
             for n in [0, 50, 85, 100] {
                 detail = detail.child(btn(
                     format!("detail-{n}"),
@@ -964,7 +1111,9 @@ impl Studio {
                 &self.seed,
             ));
         } else if sr_mode == Some(Mode::SeedVR2) {
-            let mut windows = row().child(label(cx, tr!("ui.temporal_window")));
+            let mut windows = row()
+                .flex_wrap()
+                .child(label(cx, tr!("ui.temporal_window")));
             for n in [1, 5, 9, 13] {
                 windows = windows.child(btn(
                     format!("srw-{n}"),
@@ -977,7 +1126,7 @@ impl Studio {
                     },
                 ));
             }
-            let mut tiles = row().child(label(cx, tr!("ui.tiles")));
+            let mut tiles = row().flex_wrap().child(label(cx, tr!("ui.tiles")));
             for (n, k) in [(128, 16), (256, 32), (512, 64)] {
                 tiles = tiles.child(btn(
                     format!("srt-{n}"),
@@ -1101,7 +1250,12 @@ impl Studio {
         let mut spec = card(cx).child(
             row()
                 .justify_between()
-                .child(label(cx, tr!("ui.canvas_sampling")))
+                .flex_wrap()
+                .child(section_heading(
+                    cx,
+                    IconName::SlidersHorizontal,
+                    tr!("studio.output"),
+                ))
                 .child(btn(
                     "adv",
                     if self.advanced {
@@ -1120,7 +1274,9 @@ impl Studio {
         let timed = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
         if self.mode == Mode::TextVideo {
             if timed {
-                let selected = self.seconds.read(cx).value().parse::<u32>().ok();
+                let selected = self.seconds.read(cx).value().trim().parse::<u32>().ok();
+                let custom = self.custom_duration
+                    || selected.is_some_and(|s| !crate::timed::DURATIONS.contains(&s));
                 let mut times = row().flex_wrap().child(label(cx, tr!("ui.duration")));
                 for sec in crate::timed::DURATIONS {
                     let name = if sec >= 120 {
@@ -1131,14 +1287,25 @@ impl Studio {
                     times = times.child(btn(
                         format!("duration-{sec}"),
                         name,
-                        selected == Some(sec),
+                        !self.custom_duration && selected == Some(sec),
                         cx,
                         move |u, w, cx| {
+                            u.custom_duration = false;
                             u.seconds = field(sec, w, cx);
                             cx.notify()
                         },
                     ));
                 }
+                times = times.child(btn(
+                    "duration-custom",
+                    tr!("ui.custom_duration"),
+                    custom,
+                    cx,
+                    |u, _, cx| {
+                        u.custom_duration = true;
+                        cx.notify()
+                    },
+                ));
                 let mut sizes = row()
                     .flex_wrap()
                     .child(label(cx, tr!("ui.landscape_resolution")));
@@ -1160,22 +1327,23 @@ impl Studio {
                     .child(times)
                     .child(sizes)
                     .child(label(cx, tr!("ui.duration_help")));
-                if self.advanced {
-                    spec = spec.child(
-                        row()
-                            .child(num(cx, tr!("ui.custom_seconds"), &self.seconds))
-                            .child(label(cx, tr!("ui.seconds_range")))
-                            .child(btn(
-                                "manual-canvas",
-                                tr!("ui.native_grid"),
-                                false,
-                                cx,
-                                |u, w, cx| {
-                                    u.manual_canvas(w, cx);
-                                    cx.notify()
-                                },
-                            )),
-                    );
+                if custom || self.advanced {
+                    let mut entry = row()
+                        .child(num(cx, tr!("ui.custom_seconds"), &self.seconds))
+                        .child(label(cx, tr!("ui.seconds_range")));
+                    if self.advanced {
+                        entry = entry.child(btn(
+                            "manual-canvas",
+                            tr!("ui.native_grid"),
+                            false,
+                            cx,
+                            |u, w, cx| {
+                                u.manual_canvas(w, cx);
+                                cx.notify()
+                            },
+                        ));
+                    }
+                    spec = spec.child(entry);
                 }
             } else {
                 spec = spec.child(btn(
@@ -1294,20 +1462,70 @@ impl Studio {
                     }),
             );
         }
+        let inspector = !(self.mode.upscale() || self.mode == Mode::RefModBake);
+        let side_by_side = inspector && width >= SPLIT_AT;
+        let mut panels = div().flex().items_start().gap(px(PAGE_GAP));
+        if side_by_side {
+            panels = panels
+                .child(div().flex_1().min_w_0().child(prompt))
+                .child(div().w(px(INSPECTOR_WIDTH)).flex_shrink_0().child(spec));
+        } else {
+            panels = panels.flex_col().child(div().w_full().child(prompt));
+            if inspector {
+                panels = panels.child(div().w_full().child(spec));
+            }
+        }
         col()
-            .child(title(tr!("ui.workspace")))
-            .child(label(cx, tr!("ui.workspace_intro")))
-            .child(label(cx, tr!("ui.workspace_local")))
-            .child(prompt)
-            .when(
-                !(self.mode.upscale() || self.mode == Mode::RefModBake),
-                |p| p.child(spec),
+            .gap(px(PAGE_GAP))
+            .child(page_header(
+                cx,
+                tr!("ui.workspace"),
+                tr!("ui.workspace_intro"),
+            ))
+            .child(modes)
+            .child(panels)
+    }
+
+    fn create_toolbar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let action = row()
+            .id("submit")
+            .px_4()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(theme.button_primary)
+            .text_color(theme.button_primary_foreground)
+            .hover(|s| s.bg(theme.button_primary_hover))
+            .on_click(cx.listener(|u, _, _, cx| u.submit(cx)))
+            .child(glyph(
+                IconName::Sparkles,
+                16.,
+                theme.button_primary_foreground,
+            ))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr!("ui.submit")),
+            );
+        row()
+            .flex_wrap()
+            .justify_between()
+            .gap_3()
+            .px(px(BODY_PADDING))
+            .py_3()
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                row()
+                    .min_w_0()
+                    .child(glyph(IconName::Cpu, 14., theme.link))
+                    .child(label(cx, self.mode.name())),
             )
             .child(
                 row()
-                    .child(btn("submit", tr!("ui.submit"), true, cx, |u, _, cx| {
-                        u.submit(cx)
-                    }))
+                    .flex_wrap()
                     .child(btn(
                         "setup",
                         tr!("ui.check_models"),
@@ -1315,15 +1533,19 @@ impl Studio {
                         cx,
                         |u, _, cx| {
                             u.page = Page::Setup;
-                            cx.notify()
+                            u.notice.clear();
+                            cx.notify();
                         },
-                    )),
+                    ))
+                    .child(action),
             )
     }
     fn board(&self, cx: &Context<Self>) -> Div {
-        let mut pane = col()
-            .child(title(tr!("ui.storyboard")))
-            .child(label(cx, tr!("ui.storyboard_help")));
+        let mut pane = col().gap(px(PAGE_GAP)).child(page_header(
+            cx,
+            tr!("ui.storyboard"),
+            tr!("ui.storyboard_help"),
+        ));
         let mut actions = row().child(btn(
             "shot-add",
             tr!("ui.save_shot"),
@@ -1362,7 +1584,12 @@ impl Studio {
         }
         pane = pane.child(actions);
         if self.shots.is_empty() {
-            pane = pane.child(card(cx).child(label(cx, tr!("ui.board_empty"))));
+            pane = pane.child(empty_state(
+                cx,
+                IconName::Layers,
+                tr!("studio.board_empty"),
+                tr!("studio.board_hint"),
+            ));
         }
         for (i, r) in self.shots.iter().enumerate() {
             let shot = r.clone();
@@ -1508,6 +1735,33 @@ impl Studio {
         actions
     }
 
+    fn delete_work_button(&self, j: &Job, cx: &Context<Self>) -> Div {
+        let Some(output) = &j.output else {
+            return div();
+        };
+        let id = j.id.clone();
+        let file = output.display().to_string();
+        let theme = cx.theme();
+        let color = theme.button_danger_foreground;
+        let hover = theme.button_danger_hover;
+        div().child(
+            row()
+                .id(format!("delete-work-{id}"))
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .cursor_pointer()
+                .text_sm()
+                .text_color(color)
+                .hover(move |s| s.bg(hover))
+                .on_click(cx.listener(move |u, _, w, cx| {
+                    u.confirm_delete_work(id.clone(), file.clone(), w, cx);
+                }))
+                .child(glyph(IconName::Trash, 14., color))
+                .child(tr!("ui.delete_work")),
+        )
+    }
+
     fn job_specs(j: &Job) -> String {
         if j.request.mode.upscale() {
             format!(
@@ -1533,11 +1787,17 @@ impl Studio {
 
     fn jobs_view(&self, cx: &Context<Self>) -> Div {
         let jobs = self.queue.jobs();
-        let mut list = col()
-            .child(title(tr!("ui.jobs")))
-            .child(label(cx, tr!("ui.jobs_help")));
+        let mut list =
+            col()
+                .gap(px(PAGE_GAP))
+                .child(page_header(cx, tr!("ui.jobs"), tr!("ui.jobs_help")));
         if jobs.is_empty() {
-            return list.child(card(cx).child(label(cx, tr!("ui.queue_empty"))));
+            return list.child(empty_state(
+                cx,
+                IconName::ListVideo,
+                tr!("studio.tasks_empty"),
+                tr!("studio.tasks_hint"),
+            ));
         }
         for j in jobs.iter().take(120) {
             list = list.child(
@@ -1545,10 +1805,15 @@ impl Studio {
                     .child(
                         row()
                             .justify_between()
-                            .child(label(
-                                cx,
-                                format!("{}   /   {}", status(j.status), j.request.mode.name()),
-                            ))
+                            .gap_3()
+                            .flex_wrap()
+                            .child(
+                                row().child(badge(cx, status(j.status))).child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(j.request.mode.name()),
+                                ),
+                            )
                             .child(label(cx, Self::job_specs(j))),
                     )
                     .child(j.request.prompt.chars().take(400).collect::<String>())
@@ -1577,11 +1842,31 @@ impl Studio {
         let jobs = self.queue.jobs();
         let done = jobs.iter().filter(|j| j.status == Status::Done);
         let count = done.clone().count();
-        let pane = col()
-            .child(title(tr!("ui.gallery")))
-            .child(label(cx, tr!("ui.gallery_summary", count)));
+        let pane = col().gap(px(PAGE_GAP)).child(page_header(
+            cx,
+            tr!("ui.gallery"),
+            tr!("ui.gallery_summary", count),
+        ));
         if count == 0 {
-            return pane.child(card(cx).child(label(cx, tr!("ui.gallery_empty"))));
+            return pane.child(
+                empty_state(
+                    cx,
+                    IconName::Image,
+                    tr!("studio.gallery_empty"),
+                    tr!("studio.gallery_hint"),
+                )
+                .child(btn(
+                    "start-creating",
+                    tr!("studio.start"),
+                    true,
+                    cx,
+                    |u, _, cx| {
+                        u.page = Page::Create;
+                        u.notice.clear();
+                        cx.notify();
+                    },
+                )),
+            );
         }
         let mut grid = div()
             .grid()
@@ -1589,11 +1874,7 @@ impl Studio {
             .gap(px(GALLERY_GAP))
             .w_full();
         for j in done.take(120) {
-            let poster = j
-                .settings
-                .outputs
-                .join(".metis-previews")
-                .join(format!("{}.jpg", j.id));
+            let poster = j.poster_path();
             let mut cover = div()
                 .w_full()
                 .aspect_ratio(16. / 9.)
@@ -1607,21 +1888,78 @@ impl Studio {
             if poster.is_file() {
                 cover = cover.child(img(poster).size_full().object_fit(ObjectFit::Contain));
             } else {
-                cover = cover.child(label(
-                    cx,
-                    if j.request.mode == Mode::RefModBake {
-                        tr!("ui.refmod_cover")
-                    } else {
-                        tr!("ui.no_preview")
-                    },
-                ));
+                cover = cover.child(
+                    col()
+                        .gap_1()
+                        .items_center()
+                        .child(glyph(
+                            if j.request.mode == Mode::RefModBake {
+                                IconName::Layers
+                            } else {
+                                IconName::ImageOff
+                            },
+                            23.,
+                            cx.theme().muted_foreground,
+                        ))
+                        .child(label(
+                            cx,
+                            if j.request.mode == Mode::RefModBake {
+                                tr!("ui.refmod_cover")
+                            } else {
+                                tr!("ui.no_preview")
+                            },
+                        )),
+                );
             }
+            let cover = if let Some(path) = j
+                .output
+                .as_ref()
+                .filter(|_| j.request.mode != Mode::RefModBake)
+            {
+                let path = path.clone();
+                let image = backend::image_output(&j.request);
+                cover
+                    .id(format!("preview-{}", j.id))
+                    .relative()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |u, _, _, cx| u.open(&path, image, cx)))
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_2()
+                            .right_2()
+                            .size(px(26.))
+                            .rounded_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(cx.theme().background)
+                            .child(glyph(
+                                if image {
+                                    IconName::Image
+                                } else {
+                                    IconName::CirclePlay
+                                },
+                                17.,
+                                cx.theme().foreground,
+                            )),
+                    )
+                    .into_any_element()
+            } else {
+                cover.into_any_element()
+            };
             let tile = card(cx)
                 .min_w_0()
-                .p_2()
+                .p_3()
                 .gap_2()
                 .child(cover)
-                .child(label(cx, j.request.mode.name()).truncate())
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .truncate()
+                        .child(j.request.mode.name()),
+                )
                 .child(label(cx, Self::job_specs(j)).truncate())
                 .child(
                     div()
@@ -1631,7 +1969,8 @@ impl Studio {
                 )
                 .child(label(cx, j.message.lines().last().unwrap_or("").to_owned()).truncate())
                 .child(div().flex_1())
-                .child(self.job_actions(j, true, cx));
+                .child(self.job_actions(j, true, cx))
+                .child(self.delete_work_button(j, cx));
             grid = grid.child(tile);
         }
         pane.child(grid).when(count > 120, |p| {
@@ -1641,68 +1980,109 @@ impl Studio {
 }
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav_button = |p, t: &'static str| {
-            btn(
-                format!("nav-{p:?}"),
-                t,
-                self.page == p,
-                cx,
-                move |u, _, cx| {
+        let theme = cx.theme();
+        let nav_button = |p, t: &'static str, icon| {
+            let active = self.page == p;
+            let fg = if active {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            };
+            row()
+                .id(format!("nav-{p:?}"))
+                .h(px(36.))
+                .px_2()
+                .rounded_md()
+                .bg(if active {
+                    theme.button_secondary
+                } else {
+                    theme.background
+                })
+                .text_sm()
+                .text_color(fg)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.button_secondary_hover))
+                .on_click(cx.listener(move |u, _, _, cx| {
                     u.page = p;
                     u.notice.clear();
-                    cx.notify()
-                },
-            )
+                    cx.notify();
+                }))
+                .child(div().w(px(3.)).h(px(15.)).rounded_full().bg(if active {
+                    theme.link
+                } else {
+                    theme.background
+                }))
+                .child(glyph(icon, 16., if active { theme.link } else { fg }))
+                .child(div().truncate().child(t))
         };
-        let nav = col().gap_2().children(
-            [
-                (Page::Create, tr!("ui.workspace")),
-                (Page::Board, tr!("ui.storyboard")),
-                (Page::Jobs, tr!("ui.jobs")),
-                (Page::Library, tr!("ui.gallery")),
-                (Page::Setup, tr!("ui.engine_models")),
-            ]
-            .into_iter()
-            .map(|(p, t)| nav_button(p, t)),
-        );
+        let nav = col()
+            .gap_1()
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("studio.rail")),
+            )
+            .children(
+                [
+                    (Page::Create, tr!("ui.workspace"), IconName::Clapperboard),
+                    (Page::Board, tr!("ui.storyboard"), IconName::Layers),
+                    (Page::Jobs, tr!("ui.jobs"), IconName::ListVideo),
+                    (Page::Library, tr!("ui.gallery"), IconName::Image),
+                    (Page::Setup, tr!("ui.engine_models"), IconName::Cpu),
+                ]
+                .into_iter()
+                .map(|(p, t, icon)| nav_button(p, t, icon)),
+            );
         let utilities = col()
-            .gap_2()
+            .gap_1()
             .pt_2()
             .border_t_1()
-            .border_color(cx.theme().border)
-            .child(nav_button(Page::Guide, tr!("ui.guide")))
-            .child(nav_button(Page::Preferences, tr!("ui.settings")));
+            .border_color(theme.border)
+            .child(nav_button(Page::Guide, tr!("ui.guide"), IconName::BookOpen))
+            .child(nav_button(
+                Page::Preferences,
+                tr!("ui.settings"),
+                IconName::Settings2,
+            ));
         let content = match self.page {
             Page::Preferences => self.preferences(cx),
             Page::Guide => self.guide(cx),
-            Page::Create => self.create(cx),
+            Page::Create => self.create(window.viewport_size().width.into(), cx),
             Page::Setup => self.setup(cx),
             Page::Board => self.board(cx),
             Page::Jobs => self.jobs_view(cx),
             Page::Library => self.gallery(window.viewport_size().width.into(), cx),
         };
-        let mut body = col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .p(px(BODY_PADDING))
-            .child(
-                div()
-                    .id("studio-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(content),
-            );
+        let mut body = div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
+            div()
+                .id("studio-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(px(BODY_PADDING))
+                .pt(px(BODY_TOP))
+                .pb(px(BODY_PADDING))
+                .child(content),
+        );
         if !self.notice.is_empty() {
             body = body.child(
                 div()
-                    .bg(cx.theme().muted)
-                    .p_3()
-                    .rounded_md()
+                    .px(px(BODY_PADDING))
+                    .py_2()
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .bg(theme.muted)
                     .text_sm()
+                    .line_clamp(3)
                     .child(self.notice.clone()),
             );
+        }
+        if self.page == Page::Create {
+            body = body.child(self.create_toolbar(cx));
         }
         div()
             .size_full()
@@ -1711,9 +2091,26 @@ impl Render for Studio {
             .child(
                 TitleBar::new()
                     .bg(cx.theme().background)
-                    .border_color(cx.theme().background)
+                    .border_color(cx.theme().border)
                     .text_color(cx.theme().foreground)
-                    .child(div().text_sm().child("Metis H3 Studio")),
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_between()
+                            .pr_4()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Metis H3 Studio"),
+                            )
+                            .child(
+                                row()
+                                    .gap_1()
+                                    .child(glyph(IconName::Cpu, 13., theme.link))
+                                    .child(label(cx, tr!("studio.local"))),
+                            ),
+                    ),
             )
             .child(
                 div()
@@ -1727,16 +2124,48 @@ impl Render for Studio {
                             .w(px(SIDEBAR_WIDTH))
                             .flex_shrink_0()
                             .h_full()
-                            .bg(cx.theme().sidebar)
-                            .p_4()
+                            .bg(theme.background)
+                            .border_r_1()
+                            .border_color(theme.border)
+                            .p_3()
                             .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().link)
-                                    .child(tr!("ui.tagline")),
+                                row()
+                                    .px_2()
+                                    .py_2()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .size(px(31.))
+                                            .rounded_md()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .bg(theme.button_primary)
+                                            .child(glyph(
+                                                IconName::Film,
+                                                17.,
+                                                theme.button_primary_foreground,
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child("Metis"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child("H3 Studio"),
+                                            ),
+                                    ),
                             )
-                            .child(title("H3 Studio"))
-                            .child(label(cx, tr!("ui.subtitle")))
                             .child(nav)
                             .child(div().flex_1())
                             .child(utilities),

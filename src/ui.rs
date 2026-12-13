@@ -37,6 +37,7 @@ enum Slot {
     Modules,
 }
 struct Studio {
+    deleting_work: bool,
     verifying_weights: bool,
     downloads: crate::download::Downloads,
     download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
@@ -48,6 +49,7 @@ struct Studio {
     appearance: Appearance,
     guide_index: usize,
     advanced: bool,
+    custom_duration: bool,
     mode: Mode,
     workflow: crate::advanced::Options,
     window_frames: Entity<InputState>,
@@ -98,15 +100,38 @@ use appearance::Appearance;
 mod guide;
 mod state;
 mod view;
-gpui_kit::assets::icon_assets!(SettingsIcons, [Languages, Sun, Moon, Monitor, Check]);
+gpui_kit::assets::icon_assets!(
+    StudioIcons,
+    [
+        Languages,
+        Sun,
+        Moon,
+        Monitor,
+        Check,
+        Trash,
+        Clapperboard,
+        Layers,
+        ListVideo,
+        Image,
+        Cpu,
+        BookOpen,
+        Settings2,
+        Sparkles,
+        ImageOff,
+        SlidersHorizontal,
+        CirclePlay,
+        Film,
+        ArrowUpRight
+    ]
+);
 
 pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
     let exit = queue.clone();
     gpui_kit::application()
-        .with_assets(SettingsIcons)
+        .with_assets(StudioIcons)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let bounds = Bounds::centered(None, size(px(1120.), px(780.)), cx);
+            let bounds = Bounds::centered(None, size(px(1240.), px(780.)), cx);
             let opts = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {

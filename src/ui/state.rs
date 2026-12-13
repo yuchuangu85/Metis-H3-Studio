@@ -50,6 +50,7 @@ impl Studio {
         })
         .detach();
         Self {
+            deleting_work: false,
             appearance,
             guide_index: 0,
             verifying_weights: false,
@@ -61,6 +62,7 @@ impl Studio {
             state_dir,
             page: Page::Create,
             advanced: false,
+            custom_duration: false,
             mode: r.mode,
             workflow: crate::advanced::Options {
                 duration_seconds: Some(5),
@@ -275,6 +277,54 @@ impl Studio {
             lora: self.lora.clone(),
         })
     }
+    pub(super) fn confirm_delete_work(
+        &mut self,
+        id: String,
+        file: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.deleting_work {
+            return;
+        }
+        self.deleting_work = true;
+        let detail = tr!("ui.delete_work_detail", file.as_str());
+        let choice = w.prompt(
+            PromptLevel::Warning,
+            tr!("ui.delete_work_title"),
+            Some(&detail),
+            &[
+                PromptButton::cancel(tr!("common.cancel")),
+                PromptButton::new(tr!("ui.delete_work")),
+            ],
+            cx,
+        );
+        let queue = self.queue.clone();
+        cx.spawn(async move |this, cx| {
+            let result = if choice.await == Ok(1) {
+                Some(
+                    cx.background_executor()
+                        .spawn(async move { queue.delete_work(&id) })
+                        .await,
+                )
+            } else {
+                None
+            };
+            let _ = this.update(cx, |u, cx| {
+                u.deleting_work = false;
+                if let Some(result) = result {
+                    u.notice = match result {
+                        Ok(()) => tr!("ui.work_deleted").into(),
+                        Err(e) => tr!("ui.delete_work_error", @e = e),
+                    };
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
         match self
             .request(cx)
@@ -353,6 +403,7 @@ impl Studio {
     ) {
         let (_, (width, height)) = crate::timed::sizes(height).expect("known resolution preset");
         self.workflow.duration_seconds = Some(seconds);
+        self.custom_duration = false;
         self.seconds = field(seconds, w, cx);
         self.width = field(width, w, cx);
         self.height = field(height, w, cx);
@@ -383,6 +434,10 @@ impl Studio {
         self.mode = r.mode;
         self.workflow = r.advanced.clone();
         self.seconds = field(r.advanced.duration_seconds.unwrap_or(5), w, cx);
+        self.custom_duration = r
+            .advanced
+            .duration_seconds
+            .is_some_and(|s| !crate::timed::DURATIONS.contains(&s));
         self.pins = field(&r.advanced.pins, w, cx);
         if r.mode == Mode::RefModBake {
             self.workflow.source = None;

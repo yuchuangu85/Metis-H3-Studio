@@ -213,6 +213,10 @@ fn validate(r: &Request) -> Result<(), String> {
     let timed = r.advanced.duration_seconds.is_some();
     if timed {
         crate::timed::check(r)?;
+    } else if matches!(r.mode, Mode::TextVideo | Mode::FirstLast | Mode::LongClip)
+        && !crate::timeline::parse(&r.prompt)?.is_empty()
+    {
+        return Err(tr!("timeline.timed_mode").into());
     }
     if r.mode == Mode::RefModBake {
         if r.advanced.ref_strength > 100 {

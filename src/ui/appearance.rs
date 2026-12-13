@@ -54,15 +54,35 @@ impl Appearance {
                 c.group_box_foreground = c.foreground;
                 c.muted = rgb(0x2e4149).into();
                 c.muted_foreground = rgb(0xb2c4d3).into();
-                c.border = rgb(0x344658).into();
+                c.border = rgb(0x34465a).into();
                 c.input = c.border;
                 c.link = rgb(0x9ce8d5).into();
                 c.button_primary = rgb(0x22675d).into();
-                c.button_secondary = rgb(0x2a3a4d).into();
+                c.button_secondary = rgb(0x25364a).into();
                 c.button_primary_hover = rgb(0x39675f).into();
-                c.button_secondary_hover = c.button_primary_hover;
+                c.button_secondary_hover = rgb(0x334b63).into();
                 c.button_primary_foreground = rgb(0xf2faf8).into();
                 c.button_secondary_foreground = c.button_primary_foreground;
+            });
+        } else {
+            Theme::update(cx, |theme| {
+                let c = &mut theme.colors;
+                c.background = rgb(0xf3f6fa).into();
+                c.title_bar = c.background;
+                c.sidebar = rgb(0xeaf0f6).into();
+                c.foreground = rgb(0x16253a).into();
+                c.group_box = rgb(0xffffff).into();
+                c.group_box_foreground = c.foreground;
+                c.muted = rgb(0xeaedf4).into();
+                c.muted_foreground = rgb(0x50617a).into();
+                c.border = rgb(0xd5deea).into();
+                c.link = rgb(0x17685b).into();
+                c.button_primary = rgb(0x19675a).into();
+                c.button_primary_hover = rgb(0x12574e).into();
+                c.button_primary_foreground = rgb(0xffffff).into();
+                c.button_secondary = rgb(0xe8eef5).into();
+                c.button_secondary_hover = rgb(0xdce6f0).into();
+                c.button_secondary_foreground = c.foreground;
             });
         }
     }

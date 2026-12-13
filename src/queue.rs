@@ -1,6 +1,6 @@
 use crate::backend::{self, Request, Settings};
 use serde::{Deserialize, Serialize};
-use std::os::unix::process::CommandExt;
+use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
     collections::VecDeque,
     fs::{self, File},
@@ -29,6 +29,144 @@ pub struct Job {
     pub message: String,
     pub output: Option<PathBuf>,
 }
+impl Job {
+    fn published_path(&self) -> PathBuf {
+        self.settings.outputs.join(format!(
+            "metis-{}.{}",
+            self.id,
+            backend::extension(&self.request)
+        ))
+    }
+
+    pub fn poster_path(&self) -> PathBuf {
+        self.settings
+            .outputs
+            .join(".metis-previews")
+            .join(format!("{}.jpg", self.id))
+    }
+}
+
+// A single durable intent, protected by the queue lock. The presence of the
+// job in queue.json is the commit decision when recovering an interrupted delete.
+const DELETION: &str = "pending-delete";
+
+struct WorkFiles {
+    root: PathBuf,
+    output: PathBuf,
+    poster: PathBuf,
+    stage: PathBuf,
+}
+impl WorkFiles {
+    fn from_job(j: &Job) -> Result<Self, String> {
+        if j.status != Status::Done
+            || !j.settings.outputs.is_absolute()
+            || j.output.as_ref() != Some(&j.published_path())
+            || j.id.is_empty()
+            || !j.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err(tr!("queue.delete_invalid").into());
+        }
+        Ok(Self {
+            root: j.settings.outputs.clone(),
+            output: j.published_path(),
+            poster: j.poster_path(),
+            stage: j.settings.outputs.join(format!(".metis-delete-{}", j.id)),
+        })
+    }
+
+    fn reversible_paths(&self) -> [(PathBuf, &Path); 2] {
+        [
+            (self.stage.join("output"), &self.output),
+            (self.stage.join("poster"), &self.poster),
+        ]
+    }
+
+    fn check(&self) -> Result<(), String> {
+        directory(&self.root, false)?;
+        directory(self.poster.parent().unwrap(), true)?;
+        regular(&self.output)?;
+        regular(&self.poster)?;
+        Ok(())
+    }
+
+    fn stage(&self) -> Result<(), String> {
+        for (staged, original) in self.reversible_paths() {
+            if regular(original)? {
+                fs::rename(original, staged).map_err(err)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&self, restore: bool) -> Result<(), String> {
+        // If files have moved, never operate through a symlink or missing volume.
+        directory(&self.root, false)?;
+        if !directory(&self.stage, true)? {
+            return Ok(());
+        }
+        directory(self.poster.parent().unwrap(), true)?;
+        for (staged, original) in self.reversible_paths() {
+            if !regular(&staged)? {
+                continue;
+            }
+            if restore {
+                // A work saved externally since staging must not be overwritten.
+                match fs::hard_link(&staged, original) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        let a = fs::symlink_metadata(&staged).map_err(err)?;
+                        let b = fs::symlink_metadata(original).map_err(err)?;
+                        if !b.is_file() || (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+                            return Err(tr!("queue.delete_unsafe_path", original.display()));
+                        }
+                    }
+                    Err(e) => return Err(err(e)),
+                }
+            }
+            fs::remove_file(staged).map_err(err)?;
+        }
+        fs::remove_dir(&self.stage).map_err(err)
+    }
+}
+
+fn matches_type(path: &Path, valid: impl FnOnce(&fs::Metadata) -> bool) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if valid(&meta) => Ok(true),
+        Ok(_) => Err(tr!("queue.delete_unsafe_path", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(err(e)),
+    }
+}
+
+fn regular(path: &Path) -> Result<bool, String> {
+    matches_type(path, fs::Metadata::is_file)
+}
+
+fn directory(path: &Path, optional: bool) -> Result<bool, String> {
+    let exists = matches_type(path, fs::Metadata::is_dir)?;
+    if !exists && !optional {
+        return Err(tr!("queue.delete_unsafe_path", path.display()));
+    }
+    Ok(exists)
+}
+
+fn finish_delete(dir: &Path, files: &WorkFiles, restore: bool) -> Result<(), String> {
+    files.finish(restore)?;
+    fs::remove_file(dir.join(format!("{DELETION}.json"))).map_err(err)
+}
+
+fn recover_delete(dir: &Path, jobs: &[Job]) -> Result<(), String> {
+    if let Some(job) = crate::read_json::<Job>(&dir.join(format!("{DELETION}.json")))? {
+        let files = WorkFiles::from_job(&job)?;
+        let existing = jobs.iter().find(|j| j.id == job.id);
+        if existing.is_some_and(|j| j.status != Status::Done || j.output != job.output) {
+            return Err(tr!("queue.delete_invalid").into());
+        }
+        finish_delete(dir, &files, existing.is_some())?;
+    }
+    Ok(())
+}
+
 type Build = fn(&Settings, &Request, &Path) -> Result<Command, String>;
 struct State {
     jobs: Vec<Job>,
@@ -95,6 +233,7 @@ impl Queue {
             .map_err(err)?;
         guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
         let mut jobs: Vec<Job> = crate::read_json(&dir.join("queue.json"))?.unwrap_or_default();
+        recover_delete(&dir, &jobs)?;
         for j in &mut jobs {
             if j.status == Status::Running {
                 j.status = Status::Interrupted;
@@ -215,6 +354,74 @@ impl Queue {
         sh.wake.notify_all();
         Ok(())
     }
+    pub fn delete_work(&self, id: &str) -> Result<(), String> {
+        let sh = &self.0.shared;
+        let mut s = lock(&sh.state);
+        if s.stop {
+            return Err(tr!("queue.exiting").into());
+        }
+        if let Some(e) = &s.fault {
+            return Err(e.clone());
+        }
+        recover_delete(&sh.dir, &s.jobs)?;
+        let index = s
+            .jobs
+            .iter()
+            .position(|j| j.id == id)
+            .ok_or(tr!("queue.missing"))?;
+        let job = &s.jobs[index];
+        let files = WorkFiles::from_job(job)?;
+        files.check()?;
+        // Do not delete source material from a job that is still active.
+        let canonical = fs::canonicalize(&files.output).ok();
+        if s.jobs
+            .iter()
+            .filter(|j| matches!(j.status, Status::Queued | Status::Running))
+            .any(|j| {
+                let r = &j.request;
+                r.advanced
+                    .source
+                    .iter()
+                    .chain(r.advanced.mask.iter())
+                    .chain(r.first.iter())
+                    .chain(r.last.iter())
+                    .chain(&r.references)
+                    .chain(r.lora.iter())
+                    .chain(r.advanced.extra_modules.iter().map(|(p, _)| p))
+                    .any(|p| {
+                        p == &files.output
+                            || canonical
+                                .as_ref()
+                                .is_some_and(|out| fs::canonicalize(p).is_ok_and(|p| &p == out))
+                    })
+            })
+        {
+            return Err(tr!("queue.delete_in_use").into());
+        }
+        // Refuse to use an existing staging directory rather than overwrite its contents.
+        if directory(&files.stage, true)? {
+            return Err(tr!("queue.delete_unsafe_path", files.stage.display()));
+        }
+        crate::write_json(&sh.dir, DELETION, job)?;
+        if let Err(e) = fs::create_dir(&files.stage) {
+            fs::remove_file(sh.dir.join(format!("{DELETION}.json"))).map_err(err)?;
+            return Err(err(e));
+        }
+        let result = files.stage().and_then(|()| {
+            let job = s.jobs.remove(index);
+            if let Err(e) = save(sh, &s.jobs) {
+                s.jobs.insert(index, job);
+                return Err(e);
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            finish_delete(&sh.dir, &files, true)
+                .map_err(|restore| tr!("queue.delete_restore_error", e, restore))?;
+            return Err(e);
+        }
+        finish_delete(&sh.dir, &files, false).map_err(|e| tr!("queue.delete_cleanup_error", @e = e))
+    }
     pub fn shutdown(&self) {
         self.0.stop()
     }
@@ -292,18 +499,12 @@ impl Temp {
         Ok(Self { dir, path })
     }
     fn publish(&self, j: &Job) -> Result<PathBuf, String> {
-        let out =
-            j.settings
-                .outputs
-                .join(format!("metis-{}.{}", j.id, backend::extension(&j.request)));
+        let out = j.published_path();
         fs::hard_link(&self.path, &out).map_err(|e| tr!("queue.publish_error", @e = e))?;
         if let Some(previews) = out.parent().map(|p| p.join(".metis-previews"))
             && fs::create_dir_all(&previews).is_ok()
         {
-            let _ = fs::hard_link(
-                self.dir.join("poster.jpg"),
-                previews.join(format!("{}.jpg", j.id)),
-            );
+            let _ = fs::hard_link(self.dir.join("poster.jpg"), j.poster_path());
         }
         Ok(out)
     }
@@ -557,6 +758,104 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert!(gone, "workflow descendant survived cancellation");
+    }
+    #[test]
+    fn deleting_finished_video_removes_only_its_files_and_record() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let first = until(&q, &insert(&q, &s.0, "first"), Status::Done);
+        let other = until(&q, &insert(&q, &s.0, "other"), Status::Done);
+        let files = WorkFiles::from_job(&first).unwrap();
+        assert!(files.output.is_file() && files.poster.is_file());
+        q.delete_work(&first.id).unwrap();
+        assert!(!files.output.exists() && !files.poster.exists() && !files.stage.exists());
+        assert!(!s.0.join("pending-delete.json").exists());
+        assert!(other.published_path().is_file() && other.poster_path().is_file());
+        drop(q);
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        assert_eq!(
+            q.jobs().iter().map(|j| &j.id).collect::<Vec<_>>(),
+            [&other.id]
+        );
+    }
+
+    #[test]
+    fn deletion_refuses_live_inputs_and_unsafe_paths() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+        let files = WorkFiles::from_job(&job).unwrap();
+        let active = q
+            .insert(
+                job.settings.clone(),
+                Request {
+                    prompt: "wait".into(),
+                    advanced: crate::advanced::Options {
+                        source: Some(files.output.clone()),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        until(&q, &active, Status::Running);
+        assert_eq!(
+            q.delete_work(&active).unwrap_err(),
+            tr!("queue.delete_invalid")
+        );
+        assert_eq!(
+            q.delete_work(&job.id).unwrap_err(),
+            tr!("queue.delete_in_use")
+        );
+        q.cancel(&active).unwrap();
+        until(&q, &active, Status::Cancelled);
+
+        fs::remove_file(&files.poster).unwrap();
+        let external = s.0.join("unrelated.jpg");
+        fs::write(&external, "keep").unwrap();
+        std::os::unix::fs::symlink(&external, &files.poster).unwrap();
+        assert!(q.delete_work(&job.id).is_err());
+        assert!(files.output.is_file());
+        assert_eq!(fs::read(&external).unwrap(), b"keep");
+        assert!(q.jobs().iter().any(|j| j.id == job.id));
+        let mut invalid = job;
+        invalid.output = Some(external);
+        assert!(WorkFiles::from_job(&invalid).is_err());
+    }
+
+    #[test]
+    fn failed_queue_save_puts_both_files_back() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+        let files = WorkFiles::from_job(&job).unwrap();
+        fs::create_dir(s.0.join("queue.new")).unwrap();
+        assert!(q.delete_work(&job.id).is_err());
+        assert!(files.output.is_file() && files.poster.is_file());
+        assert!(!files.stage.exists() && !s.0.join("pending-delete.json").exists());
+        assert_eq!(q.jobs()[0].id, job.id);
+    }
+
+    #[test]
+    fn recovers_interrupted_delete_before_and_after_queue_commit() {
+        for committed in [false, true] {
+            let s = Sandbox::new();
+            let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+            let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+            let files = WorkFiles::from_job(&job).unwrap();
+            drop(q);
+            crate::write_json(&s.0, DELETION, &job).unwrap();
+            fs::create_dir(&files.stage).unwrap();
+            files.stage().unwrap();
+            if committed {
+                crate::write_json(&s.0, "queue", &Vec::<Job>::new()).unwrap();
+            }
+            let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+            assert_eq!(q.jobs().is_empty(), committed);
+            assert_eq!(files.output.is_file(), !committed);
+            assert_eq!(files.poster.is_file(), !committed);
+            assert!(!files.stage.exists() && !s.0.join("pending-delete.json").exists());
+        }
     }
     #[test]
     fn corrupt_history_not_overwritten() {

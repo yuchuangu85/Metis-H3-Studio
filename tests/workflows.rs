@@ -111,6 +111,9 @@ while [[ $# -gt 0 ]]; do case "$1" in
 --reference) pic=$2;; --prompt) prompt=$2;; --dit) dit=$2;;
 esac; shift 2; done
 case "$prompt" in
+timeline-red) [[ "$out" == */shot-0/part-*.mp4 && "$dit" == *fl2va* && "$steps" == 20 ]];;
+timeline-blue) [[ "$out" == */shot-1/grid.mp4 && -z "$tail_in" && -z "$tail_out" && "$n" == 56 ]];;
+timeline-group) [[ "$out" == */grid.mp4 && "$n" == 39 ]];;
 textvideo) [[ -z "$ref" && -z "$pic" && "$dit" == *fl2va* && "$steps" == 20 ]];;
 edit) [[ -s "$ref" && -s "$pic" && "$dit" == *viggle_remake_edit* && "$schedule" == metis-viggle-edit && "$steps" == 6 ]];;
 replace) [[ -s "$ref" && -s "$pic" && "$dit" == *ref2va* ]];;
@@ -123,7 +126,7 @@ beat2) [[ "$out" != */part-0.mp4 && -s "$tail_in" && -z "$first" ]];;
 *) exit 81;;
 esac
 if [[ -n "$tail_out" ]]; then echo fixture > "$tail_out"; fi
-color=blue; if [[ $out == */part-0.mp4 ]]; then color=red; fi
+color=blue; if [[ "$prompt" == timeline-red || ( "$prompt" != timeline-group && $out == */part-0.mp4 ) ]]; then color=red; fi
 duration=$(awk -v n="$n" 'BEGIN {{printf "%.9f",n/24}}')
 exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i sine=frequency=880 -t "$duration" -c:v h264_videotoolbox -c:a aac "$out"
 "#
@@ -196,6 +199,66 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
     text["prompt"] = json!("textvideo");
     text["steps"] = json!(20);
     launch(json!([settings, text]), &d.join("h3"), true);
+    // A long first shot exercises real carry/overlap, then the next shot starts
+    // fresh and is trimmed/placed at its exact script boundary.
+    let mut timeline = text.clone();
+    timeline["advanced"] = json!({"duration_seconds":8});
+    timeline["width"] = json!(854);
+    timeline["height"] = json!(480);
+    timeline["frames"] = json!(192);
+    timeline["prompt"] = json!(
+        "### Shot 1 [0–6s | Exterior]\ntimeline-red\n### Shot 2 [6–8s | Interior]\ntimeline-blue"
+    );
+    let timed = launch(
+        json!([settings, timeline]),
+        &d.join("script-timeline"),
+        true,
+    );
+    let color = |frame: u32| {
+        let output = Command::new(f)
+            .args(["-v", "error", "-i"])
+            .arg(&timed)
+            .args([
+                "-vf",
+                &format!("select=eq(n\\,{frame}),scale=1:1,format=rgb24"),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), 3);
+        output.stdout
+    };
+    for frame in [0, 118, 119, 143] {
+        let rgb = color(frame);
+        assert!(rgb[0] > 200 && rgb[2] < 50, "{frame}: {rgb:?}");
+    }
+    for frame in [144, 191] {
+        let rgb = color(frame);
+        assert!(rgb[2] > 200 && rgb[0] < 50, "{frame}: {rgb:?}");
+    }
+    timeline["prompt"] = json!("0–6s: timeline-red\n6–9s: timeline-blue");
+    let bad_dir = d.join("script-wrong-duration");
+    let missing = launch(json!([settings, timeline]), &bad_dir, false);
+    assert!(!missing.exists() && !bad_dir.join("parts").exists());
+
+    timeline["advanced"] = json!({"duration_seconds":9});
+    timeline["frames"] = json!(216);
+    timeline["prompt"] = json!(
+        (0..9)
+            .map(|n| format!("{n}–{}s: timeline-group", n + 1))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    launch(
+        json!([settings, timeline]),
+        &d.join("script-multi-batch"),
+        true,
+    );
     // Exercise exact A/V delivery (including multi-batch overlap, the 720p/1080p
     // 32-pixel canvas mismatch, and a non-preset integer duration) with a fake DiT only.
     for (sec, width, height) in [

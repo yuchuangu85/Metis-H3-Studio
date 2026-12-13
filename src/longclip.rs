@@ -90,7 +90,7 @@ pub fn run_to(
             Mode::TextVideo
         };
         let p = work.join(format!("part-{i}.mp4"));
-        let mut cmd = backend::command(s, &part, &p)?;
+        let mut cmd = backend::engine_command(s, &part, &p)?;
         cmd.arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
         if i > 0 {
