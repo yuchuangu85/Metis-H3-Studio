@@ -29,6 +29,10 @@
 
 ## 构建与检查
 
+对比单条视频推理性能可运行 `python3 scripts/benchmark-single-video.py STUDIO SPEC BASELINE_MMH3 CANDIDATE_MMH3 EVIDENCE_DIR`。脚本使用同一份 5 秒定时文生视频请求，交替运行两个本地引擎，记录采样、加载、解码提交、总耗时和最大 RSS，并核对完整解码的音视频哈希。哈希相同仅证明该样本输出相同；单机计时不代表所有设备的性能。
+
+本机 Apple M5 Pro 的 5 秒 480p FastH3（4 步）样本中，单块 VAE 解码和帧提交分别用时 17.0、19.1 秒，双块批处理用时 17.1、19.4 秒，且两组对照的最大 RSS 都更高。四次输出的解码音视频哈希一致，但未观察到稳定的总耗时改善，因此保留逐块解码。
+
 Apple Silicon，建议 macOS 26+、完整 Xcode 和支持 Edition 2024、标准库文件锁的 Rust（本机使用 Rust 1.100）。从项目根目录运行：
 
 ```sh
