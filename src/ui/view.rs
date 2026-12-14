@@ -4,9 +4,9 @@ use super::*;
 use crate::queue::Job;
 
 const SIDEBAR_WIDTH: f32 = 184.;
-const BODY_PADDING: f32 = 16.;
-const BODY_TOP: f32 = 12.;
-const PAGE_GAP: f32 = 10.;
+const BODY_PADDING: f32 = 12.;
+const BODY_TOP: f32 = 8.;
+const PAGE_GAP: f32 = 8.;
 const BUTTON_HEIGHT: f32 = 28.;
 const INSPECTOR_WIDTH: f32 = 362.;
 const SPLIT_AT: f32 = 1140.;
@@ -18,14 +18,14 @@ fn gallery_columns(window_width: f32) -> u16 {
     (((available + GALLERY_GAP) / (GALLERY_TARGET_WIDTH + GALLERY_GAP)).floor() as u16).max(3)
 }
 fn col() -> Div {
-    div().flex().flex_col().gap_3()
+    div().flex().flex_col().gap_2()
 }
 fn row() -> Div {
-    div().flex().items_center().gap_2()
+    div().flex().items_center().gap_1()
 }
 fn card(cx: &Context<Studio>) -> Div {
     col()
-        .p_4()
+        .p_3()
         .rounded_lg()
         .bg(cx.theme().group_box)
         .border_1()
@@ -545,8 +545,8 @@ impl Studio {
         };
         panel
     }
-    fn create(&self, width: f32, cx: &Context<Self>) -> Div {
-        let modes = card(cx)
+    fn workflow_modes(&self, width: f32, cx: &Context<Self>) -> Div {
+        card(cx)
             .gap_3()
             .child(section_heading(
                 cx,
@@ -609,77 +609,12 @@ impl Studio {
                             }),
                         ))
                 }),
-            );
-        let mut prompt = card(cx)
-            .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| {
-                let paths = drag.paths();
-                match u.mode {
-                    Mode::FirstLast | Mode::LongClip => {
-                        if let Some(p) = paths.first() {
-                            u.first = Some(p.clone())
-                        }
-                        if let Some(p) = paths.get(1) {
-                            u.last = Some(p.clone())
-                        }
-                        u.notice = tr!("ui.dropped_keyframes").into();
-                    }
-                    Mode::Image | Mode::Reference => {
-                        u.refs.extend_from_slice(paths);
-                        u.notice = tr!("ui.dropped_refs", paths.len());
-                    }
-                    Mode::Repaint
-                    | Mode::ViggleSwap
-                    | Mode::Replace
-                    | Mode::SeedVR2
-                    | Mode::RelayVSR => {
-                        for p in paths {
-                            let ext = p
-                                .extension()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or("")
-                                .to_ascii_lowercase();
-                            match ext.as_str() {
-                                "mp4" | "m4v" | "mov"
-                                    if u.mode == Mode::Repaint && u.workflow.source.is_some() =>
-                                {
-                                    if u.workflow.mask.is_none() {
-                                        u.workflow.mask = Some(p.clone())
-                                    } else {
-                                        u.notice = tr!("ui.drop_full").into()
-                                    }
-                                }
-                                "mp4" | "m4v" | "mov" => u.workflow.source = Some(p.clone()),
-                                "png" | "jpg" | "jpeg" if u.mode.upscale() => {
-                                    u.workflow.source = Some(p.clone())
-                                }
-                                "png" | "jpg" | "jpeg" if u.mode == Mode::Repaint => {
-                                    u.workflow.mask = Some(p.clone())
-                                }
-                                "png" | "jpg" | "jpeg"
-                                    if matches!(u.mode, Mode::ViggleSwap | Mode::Replace) =>
-                                {
-                                    if u.mode == Mode::ViggleSwap {
-                                        u.refs.push(p.clone())
-                                    } else {
-                                        u.refs = vec![p.clone()]
-                                    }
-                                }
-                                _ => {
-                                    u.notice = tr!("ui.drop_media_bad").into();
-                                }
-                            }
-                        }
-                    }
-                    Mode::RefModBake => u.refs.extend_from_slice(paths),
-                    Mode::RefModVideo => {
-                        u.workflow.source = paths.first().cloned();
-                    }
-                    Mode::TextVideo => {
-                        u.notice = tr!("ui.drop_switch_mode").into();
-                    }
-                }
-                cx.notify()
-            }))
+            )
+    }
+
+    fn input_card(&self, cx: &Context<Self>) -> Div {
+        let prompt = card(cx)
+            .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| u.drop_media(drag.paths(), cx)))
             .child(section_heading(
                 cx,
                 IconName::Clapperboard,
@@ -692,6 +627,50 @@ impl Studio {
                 !(self.mode.upscale() || self.mode == Mode::RefModBake),
                 |p| p.child(Textarea::new(&self.prompt)),
             );
+        let prompt = self.source_controls(prompt, cx);
+        let prompt = self.post_upscale_controls(prompt, cx);
+        let prompt = self.sr_device_controls(prompt, cx);
+        let prompt = self.refmod_controls(prompt, cx);
+        let prompt = self.repaint_controls(prompt, cx);
+        let prompt = self.longclip_controls(prompt, cx);
+        let prompt = self.viggle_controls(prompt, cx);
+        let prompt = self.sr_params_controls(prompt, cx);
+        self.reference_controls(prompt, cx)
+    }
+
+    fn sr_mode(&self) -> Option<Mode> {
+        if self.mode.upscale() {
+            Some(self.mode)
+        } else {
+            self.workflow.post_upscale
+        }
+    }
+
+    fn create(&self, width: f32, cx: &Context<Self>) -> Div {
+        let modes = self.workflow_modes(width, cx);
+        let prompt = self.input_card(cx);
+        let spec = self.output_card(cx);
+        let inspector = !(self.mode.upscale() || self.mode == Mode::RefModBake);
+        let side_by_side = inspector && width >= SPLIT_AT;
+        let mut panels = div().flex().items_start().gap(px(PAGE_GAP));
+        if side_by_side {
+            panels = panels
+                .child(div().flex_1().min_w_0().child(prompt))
+                .child(div().w(px(INSPECTOR_WIDTH)).flex_shrink_0().child(spec));
+        } else {
+            panels = panels.flex_col().child(div().w_full().child(prompt));
+            if inspector {
+                panels = panels.child(div().w_full().child(spec));
+            }
+        }
+        col()
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.workspace_intro")))
+            .child(modes)
+            .child(panels)
+    }
+
+    fn source_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if matches!(self.mode, Mode::FirstLast | Mode::LongClip) {
             prompt = prompt
                 .child(self.choose_row(
@@ -783,6 +762,10 @@ impl Studio {
             }
             _ => {}
         }
+        prompt
+    }
+
+    fn post_upscale_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if !self.mode.upscale() && self.mode != Mode::RefModBake {
             let mut controls = row().flex_wrap().child(label(cx, tr!("ui.post_upscale")));
             for (i, m) in [None, Some(Mode::RelayVSR), Some(Mode::SeedVR2)]
@@ -806,11 +789,11 @@ impl Studio {
             }
             prompt = prompt.child(controls);
         }
-        let sr_mode = if self.mode.upscale() {
-            Some(self.mode)
-        } else {
-            self.workflow.post_upscale
-        };
+        prompt
+    }
+
+    fn sr_device_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
+        let sr_mode = self.sr_mode();
         if let Some(m) = sr_mode {
             prompt = prompt
                 .child(label(
@@ -858,6 +841,10 @@ impl Studio {
                         )),
                 );
         }
+        prompt
+    }
+
+    fn refmod_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if matches!(self.mode, Mode::RefModVideo | Mode::RefModBake) {
             let mut weights = row().child(label(
                 cx,
@@ -919,6 +906,10 @@ impl Studio {
                 }
             }
         }
+        prompt
+    }
+
+    fn repaint_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if self.mode == Mode::Repaint {
             prompt = prompt.child(btn(
                 "facefix",
@@ -957,6 +948,10 @@ impl Studio {
                 ));
             }
         }
+        prompt
+    }
+
+    fn longclip_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if self.mode == Mode::LongClip {
             prompt = prompt.child(
                 row()
@@ -982,6 +977,10 @@ impl Studio {
                     )),
             );
         }
+        prompt
+    }
+
+    fn viggle_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if self.mode == Mode::ViggleSwap {
             prompt = prompt.child(
                 row()
@@ -1051,6 +1050,11 @@ impl Studio {
             }
             prompt = prompt.child(opts);
         }
+        prompt
+    }
+
+    fn sr_params_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
+        let sr_mode = self.sr_mode();
         if sr_mode == Some(Mode::RelayVSR) {
             let mut presets = row()
                 .flex_wrap()
@@ -1150,6 +1154,10 @@ impl Studio {
                     )),
             );
         }
+        prompt
+    }
+
+    fn reference_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if matches!(
             self.mode,
             Mode::Reference | Mode::Image | Mode::RefModBake | Mode::ViggleSwap | Mode::Repaint
@@ -1224,7 +1232,11 @@ impl Studio {
                 );
             }
         }
-        let mut spec = card(cx).child(
+        prompt
+    }
+
+    fn output_card(&self, cx: &Context<Self>) -> Div {
+        let spec = card(cx).child(
             row()
                 .justify_between()
                 .flex_wrap()
@@ -1248,6 +1260,12 @@ impl Studio {
                     },
                 )),
         );
+        let spec = self.duration_controls(spec, cx);
+        let spec = self.sampling_controls(spec, cx);
+        self.recipe_controls(spec, cx)
+    }
+
+    fn duration_controls(&self, mut spec: Div, cx: &Context<Self>) -> Div {
         let timed = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
         if self.mode == Mode::TextVideo {
             if timed {
@@ -1256,6 +1274,8 @@ impl Studio {
                     || selected.is_some_and(|s| !crate::timed::DURATIONS.contains(&s));
                 let times = row()
                     .flex_wrap()
+                    .justify_between()
+                    .w_full()
                     .child(label(cx, tr!("ui.duration")))
                     .child(
                         Select::new(&self.duration_select)
@@ -1264,6 +1284,8 @@ impl Studio {
                     );
                 let sizes = row()
                     .flex_wrap()
+                    .justify_between()
+                    .w_full()
                     .child(label(cx, tr!("ui.landscape_resolution")))
                     .child(
                         Select::new(&self.resolution_select)
@@ -1306,6 +1328,11 @@ impl Studio {
                 ));
             }
         }
+        spec
+    }
+
+    fn sampling_controls(&self, mut spec: Div, cx: &Context<Self>) -> Div {
+        let timed = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
         if self.advanced {
             let mut fields = row().flex_wrap();
             if !timed {
@@ -1319,20 +1346,22 @@ impl Studio {
             spec = spec.child(
                 fields
                     .when(self.mode != Mode::ViggleSwap, |p| {
-                        if !self.fast
-                            && matches!(
-                                self.mode,
-                                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-                            )
-                        {
+                        if matches!(
+                            self.mode,
+                            Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+                        ) {
                             p.child(
-                                col()
-                                    .w(px(106.))
-                                    .gap_1()
-                                    .child(label(cx, tr!("ui.sampling_steps")))
-                                    .child(
-                                        Select::new(&self.base_steps).id("base-steps").w(px(106.)),
-                                    ),
+                                col().w(px(180.)).gap_1().child(
+                                    row()
+                                        .justify_between()
+                                        .w_full()
+                                        .child(label(cx, tr!("ui.sampling_steps")))
+                                        .child(
+                                            Select::new(&self.step_select)
+                                                .id("steps-select")
+                                                .w(px(106.)),
+                                        ),
+                                ),
                             )
                         } else {
                             p.child(num(cx, tr!("ui.sampling_steps"), &self.steps))
@@ -1361,12 +1390,11 @@ impl Studio {
                 }
             }
         } else {
-            let display_steps = if !self.fast
-                && matches!(
-                    self.mode,
-                    Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-                ) {
-                self.base_steps
+            let display_steps = if matches!(
+                self.mode,
+                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+            ) {
+                self.step_select
                     .read(cx)
                     .selected_value()
                     .and_then(|value| value.parse::<u32>().ok())
@@ -1391,6 +1419,10 @@ impl Studio {
                 ),
             ));
         }
+        spec
+    }
+
+    fn recipe_controls(&self, mut spec: Div, cx: &Context<Self>) -> Div {
         if matches!(
             self.mode,
             Mode::TextVideo | Mode::FirstLast | Mode::LongClip
@@ -1399,23 +1431,12 @@ impl Studio {
             spec = spec.child(
                 row()
                     .flex_wrap()
-                    .child(btn(
-                        "recipe",
-                        if self.fast {
-                            tr!("ui.base_recipe")
-                        } else {
-                            tr!("ui.fast_recipe")
-                        },
-                        self.fast,
-                        cx,
-                        |u, w, cx| {
-                            u.download_review = None;
-                            u.fast = !u.fast;
-                            u.steps = field(if u.fast { 4 } else { 20 }, w, cx);
-                            u.lora = None;
-                            cx.notify()
-                        },
-                    ))
+                    .child(label(cx, tr!("ui.recipe")))
+                    .child(
+                        Select::new(&self.recipe_select)
+                            .id("recipe-select")
+                            .w(px(168.)),
+                    )
                     .child(label(
                         cx,
                         if self.fast && patch_present {
@@ -1440,24 +1461,7 @@ impl Studio {
                     }),
             );
         }
-        let inspector = !(self.mode.upscale() || self.mode == Mode::RefModBake);
-        let side_by_side = inspector && width >= SPLIT_AT;
-        let mut panels = div().flex().items_start().gap(px(PAGE_GAP));
-        if side_by_side {
-            panels = panels
-                .child(div().flex_1().min_w_0().child(prompt))
-                .child(div().w(px(INSPECTOR_WIDTH)).flex_shrink_0().child(spec));
-        } else {
-            panels = panels.flex_col().child(div().w_full().child(prompt));
-            if inspector {
-                panels = panels.child(div().w_full().child(spec));
-            }
-        }
-        col()
-            .gap(px(PAGE_GAP))
-            .child(page_header(cx, tr!("ui.workspace_intro")))
-            .child(modes)
-            .child(panels)
+        spec
     }
 
     fn create_toolbar(&self, cx: &Context<Self>) -> Div {
@@ -1704,6 +1708,9 @@ impl Studio {
                 ));
             }
         }
+        if !gallery && j.status == Status::Done {
+            actions = actions.child(self.delete_work_button(j, cx));
+        }
         actions
     }
 
@@ -1731,6 +1738,21 @@ impl Studio {
                 }))
                 .child(glyph(IconName::Trash, 14., color))
                 .child(tr!("ui.delete_work")),
+        )
+    }
+
+    fn copy_prompt_button(&self, j: &Job, cx: &Context<Self>) -> impl IntoElement {
+        let prompt = j.request.prompt.clone();
+        btn(
+            format!("copy-prompt-{}", j.id),
+            tr!("ui.copy_prompt"),
+            false,
+            cx,
+            move |u, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(prompt.clone()));
+                u.notice = tr!("ui.prompt_copied").into();
+                cx.notify();
+            },
         )
     }
 
@@ -1929,10 +1951,16 @@ impl Studio {
                 )
                 .child(label(cx, Self::job_specs(j)).truncate())
                 .child(
-                    div()
-                        .text_sm()
-                        .line_clamp(2)
-                        .child(j.request.prompt.chars().take(400).collect::<String>()),
+                    row()
+                        .items_start()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .line_clamp(2)
+                                .child(j.request.prompt.chars().take(400).collect::<String>()),
+                        )
+                        .child(self.copy_prompt_button(j, cx)),
                 )
                 .child(label(cx, j.message.lines().last().unwrap_or("").to_owned()).truncate())
                 .child(div().flex_1())

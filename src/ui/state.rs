@@ -1,31 +1,66 @@
 use super::*;
 impl Studio {
-    pub(super) fn base_step_options() -> SearchableVec<String> {
+    pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
         SearchableVec::new(
-            vec!["8", "12", "16", "20"]
+            [4, 8, 12, 16, 20]
                 .into_iter()
-                .map(str::to_owned)
+                .map(|value| StepChoice {
+                    value: value.to_string(),
+                    title: value.to_string().into(),
+                    disabled: if fast { value != 4 } else { value == 4 },
+                })
                 .collect::<Vec<_>>(),
         )
     }
 
-    pub(super) fn duration_options() -> SearchableVec<String> {
+    pub(super) fn duration_options() -> SearchableVec<DurationChoice> {
         SearchableVec::new(
-            [5, 10, 20, 30, 45, 60, 120, 300]
+            crate::timed::DURATIONS
                 .into_iter()
-                .map(|value| value.to_string())
-                .chain(std::iter::once("custom".to_owned()))
+                .map(|seconds| DurationChoice {
+                    value: seconds.to_string(),
+                    title: if seconds >= 120 {
+                        tr!("ui.minutes", seconds / 60).into()
+                    } else {
+                        tr!("ui.seconds", @sec = seconds).into()
+                    },
+                    disabled: false,
+                })
+                .chain(std::iter::once(DurationChoice {
+                    value: "custom".to_owned(),
+                    title: tr!("ui.custom_duration").into(),
+                    disabled: false,
+                }))
                 .collect::<Vec<_>>(),
         )
     }
 
-    pub(super) fn resolution_options() -> SearchableVec<String> {
+    pub(super) fn resolution_options() -> SearchableVec<ResolutionChoice> {
         SearchableVec::new(
             crate::timed::HEIGHTS
                 .into_iter()
-                .map(|value| value.to_string())
+                .map(|height| ResolutionChoice {
+                    value: height.to_string(),
+                    title: format!("{height}p").into(),
+                    disabled: false,
+                })
                 .collect::<Vec<_>>(),
         )
+    }
+
+    pub(super) fn recipe_options(patch_present: bool) -> SearchableVec<RecipeChoice> {
+        SearchableVec::new(vec![
+            RecipeChoice {
+                value: "base",
+                title: tr!("ui.base_recipe").into(),
+                disabled: false,
+            },
+            RecipeChoice {
+                value: "fasth3",
+                title: tr!("ui.fast_recipe").into(),
+                disabled: !patch_present,
+            },
+        ])
     }
 
     pub(super) fn new(
@@ -82,10 +117,18 @@ impl Studio {
             }
         })
         .detach();
-        let base_steps = cx.new(|cx| {
+        let step_select = cx.new(|cx| {
             SelectState::new(
-                Self::base_step_options(),
-                Some(gpui_kit::component::IndexPath::new(3)),
+                Self::step_options(false),
+                Some(gpui_kit::component::IndexPath::new(4)),
+                w,
+                cx,
+            )
+        });
+        let recipe_select = cx.new(|cx| {
+            SelectState::new(
+                Self::recipe_options(backend::file(&settings.models.join(backend::FAST))),
+                Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
             )
@@ -109,7 +152,7 @@ impl Studio {
         let duration_subscription = cx.subscribe_in(
             &duration_select,
             w,
-            |this, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+            |this, _, event: &SelectEvent<SearchableVec<DurationChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     if value == "custom" {
                         this.custom_duration = true;
@@ -124,13 +167,35 @@ impl Studio {
         let resolution_subscription = cx.subscribe_in(
             &resolution_select,
             w,
-            |this, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+            |this, _, event: &SelectEvent<SearchableVec<ResolutionChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event
                     && let Ok(height) = value.parse::<u32>()
                     && let Ok((_, (width, _))) = crate::timed::sizes(height)
                 {
                     this.width = field(width, window, cx);
                     this.height = field(height, window, cx);
+                    cx.notify();
+                }
+            },
+        );
+        let recipe_subscription = cx.subscribe_in(
+            &recipe_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<RecipeChoice>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.fast = *value == "fasth3";
+                    this.step_select.update(cx, |state, cx| {
+                        state.set_items(Self::step_options(this.fast), window, cx);
+                        state.set_selected_value(
+                            &(if this.fast { "4" } else { "20" }).to_owned(),
+                            window,
+                            cx,
+                        );
+                    });
+                    this.steps = field(if this.fast { 4 } else { 20 }, window, cx);
+                    if this.fast {
+                        this.lora = None;
+                    }
                     cx.notify();
                 }
             },
@@ -164,7 +229,8 @@ impl Studio {
             frames: field(120, w, cx),
             seconds: field(5, w, cx),
             steps: field(r.steps, w, cx),
-            base_steps,
+            step_select,
+            recipe_select,
             duration_select,
             resolution_select,
             seed: field(r.seed, w, cx),
@@ -174,7 +240,11 @@ impl Studio {
             fast: false,
             lora: None,
             notice: warning,
-            _subscriptions: vec![duration_subscription, resolution_subscription],
+            _subscriptions: vec![
+                duration_subscription,
+                resolution_subscription,
+                recipe_subscription,
+            ],
         }
     }
     pub(super) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -282,6 +352,70 @@ impl Studio {
         })
         .detach();
     }
+    pub(super) fn drop_media(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::FirstLast | Mode::LongClip => {
+                if let Some(p) = paths.first() {
+                    self.first = Some(p.clone())
+                }
+                if let Some(p) = paths.get(1) {
+                    self.last = Some(p.clone())
+                }
+                self.notice = tr!("ui.dropped_keyframes").into();
+            }
+            Mode::Image | Mode::Reference => {
+                self.refs.extend_from_slice(paths);
+                self.notice = tr!("ui.dropped_refs", paths.len());
+            }
+            Mode::Repaint | Mode::ViggleSwap | Mode::Replace | Mode::SeedVR2 | Mode::RelayVSR => {
+                for p in paths {
+                    let ext = p
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    match ext.as_str() {
+                        "mp4" | "m4v" | "mov"
+                            if self.mode == Mode::Repaint && self.workflow.source.is_some() =>
+                        {
+                            if self.workflow.mask.is_none() {
+                                self.workflow.mask = Some(p.clone())
+                            } else {
+                                self.notice = tr!("ui.drop_full").into()
+                            }
+                        }
+                        "mp4" | "m4v" | "mov" => self.workflow.source = Some(p.clone()),
+                        "png" | "jpg" | "jpeg" if self.mode.upscale() => {
+                            self.workflow.source = Some(p.clone())
+                        }
+                        "png" | "jpg" | "jpeg" if self.mode == Mode::Repaint => {
+                            self.workflow.mask = Some(p.clone())
+                        }
+                        "png" | "jpg" | "jpeg"
+                            if matches!(self.mode, Mode::ViggleSwap | Mode::Replace) =>
+                        {
+                            if self.mode == Mode::ViggleSwap {
+                                self.refs.push(p.clone())
+                            } else {
+                                self.refs = vec![p.clone()]
+                            }
+                        }
+                        _ => {
+                            self.notice = tr!("ui.drop_media_bad").into();
+                        }
+                    }
+                }
+            }
+            Mode::RefModBake => self.refs.extend_from_slice(paths),
+            Mode::RefModVideo => {
+                self.workflow.source = paths.first().cloned();
+            }
+            Mode::TextVideo => {
+                self.notice = tr!("ui.drop_switch_mode").into();
+            }
+        }
+        cx.notify()
+    }
     pub(super) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::ViggleSwap && !self.pins.read(cx).value().is_empty() {
             self.pins = field("", w, cx);
@@ -362,15 +496,15 @@ impl Studio {
             options.window = number(&self.window_frames, tr!("state.window"))?;
             options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
-        let steps = if !self.fast
-            && matches!(
-                self.mode,
-                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-            ) {
-            self.base_steps
+        let steps = if matches!(
+            self.mode,
+            Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+        ) {
+            self.step_select
                 .read(cx)
                 .selected_value()
                 .and_then(|value| value.parse().ok())
+                .filter(|value| *value != 4 || self.fast)
                 .unwrap_or(20)
         } else {
             number(&self.steps, tr!("state.steps"))?
@@ -498,8 +632,12 @@ impl Studio {
             w,
             cx,
         );
-        self.base_steps.update(cx, |state, cx| {
+        self.step_select.update(cx, |state, cx| {
+            state.set_items(Self::step_options(false), w, cx);
             state.set_selected_value(&"20".to_owned(), w, cx);
+        });
+        self.recipe_select.update(cx, |state, cx| {
+            state.set_selected_value(&"base", w, cx);
         });
         self.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&"5".to_owned(), w, cx);
@@ -602,6 +740,9 @@ impl Studio {
         self.overlap = field(r.advanced.overlap, w, cx);
         self.download_review = None;
         self.fast = r.fast;
+        self.recipe_select.update(cx, |state, cx| {
+            state.set_selected_value(if r.fast { &"fasth3" } else { &"base" }, w, cx);
+        });
         self.lora = r.lora.clone();
         self.prompt = prompt(r.prompt.clone(), w, cx);
         self.width = field(r.width, w, cx);
@@ -614,12 +755,15 @@ impl Studio {
             state.set_selected_value(&value.to_string(), w, cx);
         });
         self.steps = field(r.steps, w, cx);
-        self.base_steps.update(cx, |state, cx| {
-            let value = if [8, 12, 16, 20].contains(&r.steps) {
+        self.step_select.update(cx, |state, cx| {
+            let value = if r.fast && r.steps == 4 {
+                4
+            } else if [8, 12, 16, 20].contains(&r.steps) {
                 r.steps
             } else {
                 20
             };
+            state.set_items(Self::step_options(r.fast), w, cx);
             state.set_selected_value(&value.to_string(), w, cx);
         });
         self.seed = field(r.seed, w, cx);

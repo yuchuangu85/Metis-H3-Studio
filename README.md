@@ -49,6 +49,8 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
+CI 在 `.github/workflows/ci.yml` 中对 `main` 推送和 PR 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行，可在 Actions 手动触发 `Local media integration`（`workflow_dispatch`，文件内注释说明如何开启 nightly 定时）。
+
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在设置页指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
 
 ## 对标范围与证据

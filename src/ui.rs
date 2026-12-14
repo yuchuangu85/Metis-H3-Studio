@@ -4,6 +4,7 @@ use crate::{
 };
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::*;
 use std::{
@@ -62,9 +63,10 @@ struct Studio {
     frames: Entity<InputState>,
     seconds: Entity<InputState>,
     steps: Entity<InputState>,
-    base_steps: Entity<SelectState<SearchableVec<String>>>,
-    duration_select: Entity<SelectState<SearchableVec<String>>>,
-    resolution_select: Entity<SelectState<SearchableVec<String>>>,
+    step_select: Entity<SelectState<SearchableVec<StepChoice>>>,
+    recipe_select: Entity<SelectState<SearchableVec<RecipeChoice>>>,
+    duration_select: Entity<SelectState<SearchableVec<DurationChoice>>>,
+    resolution_select: Entity<SelectState<SearchableVec<ResolutionChoice>>>,
     seed: Entity<InputState>,
     first: Option<PathBuf>,
     last: Option<PathBuf>,
@@ -73,6 +75,35 @@ struct Studio {
     lora: Option<PathBuf>,
     notice: String,
     _subscriptions: Vec<Subscription>,
+}
+
+/// One entry for the Studio dropdowns: a stable value plus its localized label.
+#[derive(Clone)]
+struct SelectChoice<V> {
+    value: V,
+    title: SharedString,
+    disabled: bool,
+}
+
+type StepChoice = SelectChoice<String>;
+type RecipeChoice = SelectChoice<&'static str>;
+type DurationChoice = SelectChoice<String>;
+type ResolutionChoice = SelectChoice<String>;
+
+impl<V: Clone + PartialEq> SearchableListItem for SelectChoice<V> {
+    type Value = V;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.value
+    }
+
+    fn disabled(&self) -> bool {
+        self.disabled
+    }
 }
 fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<InputState> {
     cx.new(|cx| InputState::new(w, cx).default_value(v.to_string()))
