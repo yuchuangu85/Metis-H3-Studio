@@ -6,6 +6,8 @@
 
 **生产权重：** [H3 / Viggle Swap / Edit 的离线校验、按需安装和真实权重短片验收](docs/production_weights.md)。
 
+**视频提示词：** [写法、4 条可复制范例与案例网站](docs/video_prompt_guide.md)。
+
 ## 启动与第一次生成
 
 1. 双击 `dist/Metis H3 Studio.app`，或在仓库运行 `open "dist/Metis H3 Studio.app"`。构建产物已包含 mmh3；模型未随包分发。

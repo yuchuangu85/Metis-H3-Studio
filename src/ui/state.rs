@@ -1,5 +1,33 @@
 use super::*;
 impl Studio {
+    pub(super) fn base_step_options() -> SearchableVec<String> {
+        SearchableVec::new(
+            vec!["8", "12", "16", "20"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    pub(super) fn duration_options() -> SearchableVec<String> {
+        SearchableVec::new(
+            [5, 10, 20, 30, 45, 60, 120, 300]
+                .into_iter()
+                .map(|value| value.to_string())
+                .chain(std::iter::once("custom".to_owned()))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    pub(super) fn resolution_options() -> SearchableVec<String> {
+        SearchableVec::new(
+            crate::timed::HEIGHTS
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>(),
+        )
+    }
+
     pub(super) fn new(
         queue: Queue,
         settings: Settings,
@@ -54,6 +82,59 @@ impl Studio {
             }
         })
         .detach();
+        let base_steps = cx.new(|cx| {
+            SelectState::new(
+                Self::base_step_options(),
+                Some(gpui_kit::component::IndexPath::new(3)),
+                w,
+                cx,
+            )
+        });
+        let duration_select = cx.new(|cx| {
+            SelectState::new(
+                Self::duration_options(),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                w,
+                cx,
+            )
+        });
+        let resolution_select = cx.new(|cx| {
+            SelectState::new(
+                Self::resolution_options(),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                w,
+                cx,
+            )
+        });
+        let duration_subscription = cx.subscribe_in(
+            &duration_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    if value == "custom" {
+                        this.custom_duration = true;
+                    } else if let Ok(seconds) = value.parse::<u32>() {
+                        this.custom_duration = false;
+                        this.seconds = field(seconds, window, cx);
+                    }
+                    cx.notify();
+                }
+            },
+        );
+        let resolution_subscription = cx.subscribe_in(
+            &resolution_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<String>>, window, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event
+                    && let Ok(height) = value.parse::<u32>()
+                    && let Ok((_, (width, _))) = crate::timed::sizes(height)
+                {
+                    this.width = field(width, window, cx);
+                    this.height = field(height, window, cx);
+                    cx.notify();
+                }
+            },
+        );
         Self {
             _refresh_task: refresh_task,
             deleting_work: false,
@@ -83,6 +164,9 @@ impl Studio {
             frames: field(120, w, cx),
             seconds: field(5, w, cx),
             steps: field(r.steps, w, cx),
+            base_steps,
+            duration_select,
+            resolution_select,
             seed: field(r.seed, w, cx),
             first: None,
             last: None,
@@ -90,6 +174,7 @@ impl Studio {
             fast: false,
             lora: None,
             notice: warning,
+            _subscriptions: vec![duration_subscription, resolution_subscription],
         }
     }
     pub(super) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -236,11 +321,40 @@ impl Studio {
         }
         let mut options = self.workflow.clone();
         if options.duration_seconds.is_some() {
-            let seconds = number(&self.seconds, tr!("state.duration"))?;
+            let seconds = if self.custom_duration
+                || self
+                    .duration_select
+                    .read(cx)
+                    .selected_value()
+                    .is_some_and(|v| v == "custom")
+            {
+                number(&self.seconds, tr!("state.duration"))?
+            } else {
+                self.duration_select
+                    .read(cx)
+                    .selected_value()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or_else(|| self.seconds.read(cx).value().parse().unwrap_or(5))
+            };
             crate::timed::grid_frames(seconds)?;
             options.duration_seconds = Some(seconds);
         }
         let duration = options.duration_seconds;
+        let (width, height) = if duration.is_some() {
+            let selected = self
+                .resolution_select
+                .read(cx)
+                .selected_value()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(480);
+            let (_, output) = crate::timed::sizes(selected)?;
+            output
+        } else {
+            (
+                number(&self.width, tr!("state.width"))?,
+                number(&self.height, tr!("state.height"))?,
+            )
+        };
         if self.mode == Mode::ViggleSwap {
             options.pins = self.pins.read(cx).value().trim().to_owned();
         }
@@ -248,12 +362,25 @@ impl Studio {
             options.window = number(&self.window_frames, tr!("state.window"))?;
             options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
+        let steps = if !self.fast
+            && matches!(
+                self.mode,
+                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+            ) {
+            self.base_steps
+                .read(cx)
+                .selected_value()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(20)
+        } else {
+            number(&self.steps, tr!("state.steps"))?
+        };
         Ok(Request {
             mode: self.mode,
             advanced: options,
             prompt: self.prompt.read(cx).value().trim().to_string(),
-            width: number(&self.width, tr!("state.width"))?,
-            height: number(&self.height, tr!("state.height"))?,
+            width,
+            height,
             frames: if let Some(seconds) = duration {
                 seconds * 24
             } else if self.mode == Mode::Image {
@@ -261,7 +388,7 @@ impl Studio {
             } else {
                 number(&self.frames, tr!("state.frames"))?
             },
-            steps: number(&self.steps, tr!("state.steps"))?,
+            steps,
             seed: self
                 .seed
                 .read(cx)
@@ -371,6 +498,15 @@ impl Studio {
             w,
             cx,
         );
+        self.base_steps.update(cx, |state, cx| {
+            state.set_selected_value(&"20".to_owned(), w, cx);
+        });
+        self.duration_select.update(cx, |state, cx| {
+            state.set_selected_value(&"5".to_owned(), w, cx);
+        });
+        self.resolution_select.update(cx, |state, cx| {
+            state.set_selected_value(&"480".to_owned(), w, cx);
+        });
         if m == Mode::ViggleSwap {
             self.width = field(1024, w, cx);
             self.height = field(576, w, cx);
@@ -411,8 +547,14 @@ impl Studio {
         self.workflow.duration_seconds = Some(seconds);
         self.custom_duration = false;
         self.seconds = field(seconds, w, cx);
+        self.duration_select.update(cx, |state, cx| {
+            state.set_selected_value(&seconds.to_string(), w, cx);
+        });
         self.width = field(width, w, cx);
         self.height = field(height, w, cx);
+        self.resolution_select.update(cx, |state, cx| {
+            state.set_selected_value(&height.to_string(), w, cx);
+        });
         self.frames = field(seconds * 24, w, cx);
     }
     pub(super) fn manual_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -444,6 +586,14 @@ impl Studio {
             .advanced
             .duration_seconds
             .is_some_and(|s| !crate::timed::DURATIONS.contains(&s));
+        self.duration_select.update(cx, |state, cx| {
+            let value = r
+                .advanced
+                .duration_seconds
+                .filter(|seconds| crate::timed::DURATIONS.contains(seconds))
+                .map_or_else(|| "custom".to_owned(), |seconds| seconds.to_string());
+            state.set_selected_value(&value, w, cx);
+        });
         self.pins = field(&r.advanced.pins, w, cx);
         if r.mode == Mode::RefModBake {
             self.workflow.source = None;
@@ -456,7 +606,22 @@ impl Studio {
         self.prompt = prompt(r.prompt.clone(), w, cx);
         self.width = field(r.width, w, cx);
         self.height = field(r.height, w, cx);
+        self.resolution_select.update(cx, |state, cx| {
+            let value = crate::timed::HEIGHTS
+                .into_iter()
+                .find(|height| *height == r.height)
+                .unwrap_or(480);
+            state.set_selected_value(&value.to_string(), w, cx);
+        });
         self.steps = field(r.steps, w, cx);
+        self.base_steps.update(cx, |state, cx| {
+            let value = if [8, 12, 16, 20].contains(&r.steps) {
+                r.steps
+            } else {
+                20
+            };
+            state.set_selected_value(&value.to_string(), w, cx);
+        });
         self.seed = field(r.seed, w, cx);
         self.frames = field(r.frames, w, cx);
         self.first = r.first.clone();

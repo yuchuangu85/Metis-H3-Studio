@@ -1254,52 +1254,22 @@ impl Studio {
                 let selected = self.seconds.read(cx).value().trim().parse::<u32>().ok();
                 let custom = self.custom_duration
                     || selected.is_some_and(|s| !crate::timed::DURATIONS.contains(&s));
-                let mut times = row().flex_wrap().child(label(cx, tr!("ui.duration")));
-                for sec in crate::timed::DURATIONS {
-                    let name = if sec >= 120 {
-                        tr!("ui.minutes", sec / 60)
-                    } else {
-                        tr!("ui.seconds", @sec = sec)
-                    };
-                    times = times.child(btn(
-                        format!("duration-{sec}"),
-                        name,
-                        !self.custom_duration && selected == Some(sec),
-                        cx,
-                        move |u, w, cx| {
-                            u.custom_duration = false;
-                            u.seconds = field(sec, w, cx);
-                            cx.notify()
-                        },
-                    ));
-                }
-                times = times.child(btn(
-                    "duration-custom",
-                    tr!("ui.custom_duration"),
-                    custom,
-                    cx,
-                    |u, _, cx| {
-                        u.custom_duration = true;
-                        cx.notify()
-                    },
-                ));
-                let mut sizes = row()
+                let times = row()
                     .flex_wrap()
-                    .child(label(cx, tr!("ui.landscape_resolution")));
-                for h in crate::timed::HEIGHTS {
-                    let (_, (width, _)) = crate::timed::sizes(h).unwrap();
-                    sizes = sizes.child(btn(
-                        format!("height-{h}"),
-                        format!("{h}p"),
-                        self.height.read(cx).value().as_ref() == h.to_string(),
-                        cx,
-                        move |u, w, cx| {
-                            u.width = field(width, w, cx);
-                            u.height = field(h, w, cx);
-                            cx.notify()
-                        },
-                    ));
-                }
+                    .child(label(cx, tr!("ui.duration")))
+                    .child(
+                        Select::new(&self.duration_select)
+                            .id("duration-select")
+                            .w(px(132.)),
+                    );
+                let sizes = row()
+                    .flex_wrap()
+                    .child(label(cx, tr!("ui.landscape_resolution")))
+                    .child(
+                        Select::new(&self.resolution_select)
+                            .id("resolution-select")
+                            .w(px(132.)),
+                    );
                 spec = spec
                     .child(times)
                     .child(sizes)
@@ -1349,7 +1319,24 @@ impl Studio {
             spec = spec.child(
                 fields
                     .when(self.mode != Mode::ViggleSwap, |p| {
-                        p.child(num(cx, tr!("ui.sampling_steps"), &self.steps))
+                        if !self.fast
+                            && matches!(
+                                self.mode,
+                                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+                            )
+                        {
+                            p.child(
+                                col()
+                                    .w(px(106.))
+                                    .gap_1()
+                                    .child(label(cx, tr!("ui.sampling_steps")))
+                                    .child(
+                                        Select::new(&self.base_steps).id("base-steps").w(px(106.)),
+                                    ),
+                            )
+                        } else {
+                            p.child(num(cx, tr!("ui.sampling_steps"), &self.steps))
+                        }
                     })
                     .child(num(cx, tr!("ui.seed"), &self.seed)),
             );
@@ -1374,13 +1361,26 @@ impl Studio {
                 }
             }
         } else {
+            let display_steps = if !self.fast
+                && matches!(
+                    self.mode,
+                    Mode::TextVideo | Mode::FirstLast | Mode::LongClip
+                ) {
+                self.base_steps
+                    .read(cx)
+                    .selected_value()
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .unwrap_or(20)
+            } else {
+                self.steps.read(cx).value().parse::<u32>().unwrap_or(20)
+            };
             spec = spec.child(label(
                 cx,
                 tr!(
                     "ui.canvas_summary",
                     self.width.read(cx).value(),
                     self.height.read(cx).value(),
-                    self.steps.read(cx).value(),
+                    display_steps,
                     if self.mode == Mode::Image {
                         tr!("ui.still").to_string()
                     } else if timed {

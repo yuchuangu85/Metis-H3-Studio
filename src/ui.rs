@@ -4,6 +4,7 @@ use crate::{
 };
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::*;
 use std::{
     path::{Path, PathBuf},
@@ -61,6 +62,9 @@ struct Studio {
     frames: Entity<InputState>,
     seconds: Entity<InputState>,
     steps: Entity<InputState>,
+    base_steps: Entity<SelectState<SearchableVec<String>>>,
+    duration_select: Entity<SelectState<SearchableVec<String>>>,
+    resolution_select: Entity<SelectState<SearchableVec<String>>>,
     seed: Entity<InputState>,
     first: Option<PathBuf>,
     last: Option<PathBuf>,
@@ -68,6 +72,7 @@ struct Studio {
     fast: bool,
     lora: Option<PathBuf>,
     notice: String,
+    _subscriptions: Vec<Subscription>,
 }
 fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<InputState> {
     cx.new(|cx| InputState::new(w, cx).default_value(v.to_string()))
