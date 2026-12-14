@@ -35,9 +35,10 @@ pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
     let mut needs = vec![];
     for name in components(&s, r) {
         let p = root.join(name);
-        if p.is_file() && p.metadata().is_ok_and(|m| m.len() > 0) {
+        if crate::backend::file(&p) {
             continue;
         }
+        require_missing(&p)?;
         let entry = all
             .iter()
             .find(|e| e.path == name)
@@ -45,6 +46,26 @@ pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
         needs.push(entry.clone());
     }
     Ok(needs)
+}
+fn require_missing(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && m.len() == 0 => {
+            Err(tr!("download.empty_destination", path.display()))
+        }
+        Ok(_) => Err(tr!("download.10", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn resume_size(path: &Path, expected: u64) -> Result<u64, String> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && m.len() <= expected => Ok(m.len()),
+        Ok(m) if m.is_file() => fs::remove_file(path).map(|()| 0).map_err(|e| e.to_string()),
+        Ok(_) => Err(tr!("download.10", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e.to_string()),
+    }
 }
 #[derive(Default, Clone)]
 struct View {
@@ -185,22 +206,20 @@ pub(crate) fn transfer(
         .map_err(io)?;
     lock.try_lock().map_err(|_| tr!("download.08"))?;
     let part = |e: &Entry| staging.join(format!("{}.part", e.sha256));
-    let need = items
-        .iter()
-        .map(|e| {
-            e.bytes
-                .saturating_sub(part(e).metadata().map(|m| m.len()).unwrap_or(0))
-        })
-        .sum::<u64>();
+    let mut need = 0u64;
+    for e in items {
+        require_missing(&root.join(&e.path))?;
+    }
+    for e in items {
+        need = need.saturating_add(e.bytes - resume_size(&part(e), e.bytes)?);
+    }
     if free_bytes(root).is_some_and(|free| free < need.saturating_add(1024 * 1024 * 1024)) {
         return Err(tr!("download.09", format!("{:.2}", need as f64 / 1e9)));
     }
     for (i, e) in items.iter().enumerate() {
         let p = part(e);
         let dest = root.join(&e.path);
-        if dest.exists() {
-            return Err(tr!("download.10", dest.display()));
-        }
+        require_missing(&dest)?;
         fs::create_dir_all(dest.parent().unwrap()).map_err(io)?;
         let size = || p.metadata().map(|m| m.len()).unwrap_or(0);
         if size() < e.bytes {
@@ -244,7 +263,7 @@ pub(crate) fn transfer(
                 false,
             )?;
         }
-        if size() != e.bytes {
+        if resume_size(&p, e.bytes)? != e.bytes {
             return Err(tr!("download.11", p.display()));
         }
         update(tr!("download.12", e.path.as_str()));
@@ -339,6 +358,26 @@ mod tests {
         assert_eq!(fs::read(root.join(&e.path)).unwrap(), b"abc");
         e.url = "not used".into();
         assert!(transfer(&root, &[e], &c, &|_| {}).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn plan_reports_empty_destination_without_removing_it() {
+        let root = std::env::temp_dir().join(format!("metis-download-dest-{}", std::process::id()));
+        let dest = root.join(crate::backend::FL);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(&dest, b"").unwrap();
+        assert_eq!(
+            plan(&root, &Request::default()).unwrap_err(),
+            tr!("download.empty_destination", dest.display())
+        );
+        assert_eq!(fs::metadata(&dest).unwrap().len(), 0);
+        let part = root.join("test.part");
+        fs::write(&part, b"abcd").unwrap();
+        assert_eq!(resume_size(&part, 3).unwrap(), 0);
+        assert!(!part.exists());
+        fs::write(&part, b"ab").unwrap();
+        assert_eq!(resume_size(&part, 3).unwrap(), 2);
         fs::remove_dir_all(root).unwrap();
     }
 }

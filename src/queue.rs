@@ -167,6 +167,32 @@ fn recover_delete(dir: &Path, jobs: &[Job]) -> Result<(), String> {
     Ok(())
 }
 
+fn recover_published(jobs: &mut [Job]) {
+    for job in jobs.iter_mut() {
+        if job.status != Status::Running || job.output.is_some() {
+            continue;
+        }
+        if !job.settings.outputs.is_absolute()
+            || job.id.is_empty()
+            || !job
+                .id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            continue;
+        }
+        let output = job.published_path();
+        // The result is published first; a poster is optional (including for RefMod).
+        if fs::symlink_metadata(&output).is_ok_and(|m| m.is_file() && m.len() > 0)
+            && validate_output(&job.request, &output, None, false).is_ok()
+        {
+            job.status = Status::Done;
+            job.output = Some(output);
+            job.message = tr!("queue.recovered").into();
+        }
+    }
+}
+
 type Build = fn(&Settings, &Request, &Path) -> Result<Command, String>;
 struct State {
     jobs: Vec<Job>,
@@ -234,6 +260,7 @@ impl Queue {
         guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
         let mut jobs: Vec<Job> = crate::read_json(&dir.join("queue.json"))?.unwrap_or_default();
         recover_delete(&dir, &jobs)?;
+        recover_published(&mut jobs);
         for j in &mut jobs {
             if j.status == Status::Running {
                 j.status = Status::Interrupted;
@@ -277,6 +304,9 @@ impl Queue {
         }
         for (i, r) in requests.iter().enumerate() {
             backend::preflight(&settings, r).map_err(|e| tr!("queue.shot_error", @e = e, i + 1))?;
+            if generated_video(r) {
+                crate::advanced::local_tool("ffprobe")?;
+            }
         }
         self.insert_batch(settings, requests)
     }
@@ -550,6 +580,10 @@ fn kill_job(c: &mut std::process::Child) {
     }
     let _ = c.wait();
 }
+fn generated_video(r: &Request) -> bool {
+    !r.mode.upscale() && r.mode != backend::Mode::RefModBake && !backend::image_output(r)
+}
+
 fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
     let temp = Temp::new(j)?;
     let mut cmd = (sh.build)(&j.settings, &j.request, &temp.path)?;
@@ -595,27 +629,48 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
     if !rc.success() {
         return Err(tr!("queue.exit_error", @rc = rc, tail(&b)));
     }
-    if j.request.mode == backend::Mode::RefModBake {
-        crate::refmod::check(&temp.path)?;
-        return Ok(temp);
-    }
-    let sr = j.request.mode.upscale();
-    let (w, h) = if sr {
-        crate::upscale::dimensions(&j.request)?
-    } else if j.request.advanced.post_upscale.is_some() {
-        crate::upscale::scaled_size(j.request.width, j.request.height, j.request.advanced.scale)?
-    } else {
-        (j.request.width, j.request.height)
-    };
-    crate::media::validate(
+    validate_output(
+        &j.request,
         &temp.path,
-        backend::image_output(&j.request),
-        !sr,
-        w,
-        h,
-        &temp.dir.join("poster.jpg"),
+        Some(&temp.dir.join("poster.jpg")),
+        true,
     )?;
     Ok(temp)
+}
+
+fn validate_output(
+    r: &Request,
+    path: &Path,
+    poster: Option<&Path>,
+    fresh: bool,
+) -> Result<(), String> {
+    if r.mode == backend::Mode::RefModBake {
+        return crate::refmod::check(path);
+    }
+    let sr = r.mode.upscale();
+    // Already-published upscales may outlive their inputs. Their original
+    // dimensions were checked by the workflow before publication.
+    let (w, h) = if sr {
+        if fresh {
+            crate::upscale::dimensions(r)?
+        } else {
+            (0, 0)
+        }
+    } else if r.advanced.post_upscale.is_some() {
+        crate::upscale::scaled_size(r.width, r.height, r.advanced.scale)?
+    } else {
+        (r.width, r.height)
+    };
+    let image = backend::image_output(r);
+    crate::media::validate(path, image, !sr && !image, w, h, poster)?;
+    // Older installations can recover previously published files without ffprobe.
+    if generated_video(r) && (fresh || crate::advanced::local_tool("ffprobe").is_ok()) {
+        let mut expected = r.clone();
+        expected.width = w;
+        expected.height = h;
+        crate::advanced::inspect(path, &expected, true)?;
+    }
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -659,6 +714,7 @@ mod tests {
                 mode: Mode::TextVideo,
                 width: 64,
                 height: 64,
+                frames: 10,
                 ..Default::default()
             },
         )
@@ -698,6 +754,38 @@ mod tests {
         drop(q);
         let q = Queue::open_with(s.0.clone(), fixture).unwrap();
         assert_eq!(q.jobs().len(), 3);
+    }
+
+    #[test]
+    fn refuses_playable_output_with_wrong_frame_count() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let id = q
+            .insert(
+                Settings {
+                    outputs: s.0.join("out"),
+                    ..Default::default()
+                },
+                Request {
+                    width: 64,
+                    height: 64,
+                    frames: 22,
+                    prompt: "ok".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let job = until(&q, &id, Status::Failed);
+        assert_eq!(
+            job.message,
+            tr!(
+                "advanced.20",
+                s.0.join("out")
+                    .join(format!(".metis-{id}.partial/result.mp4"))
+                    .display()
+            )
+        );
+        assert!(!job.published_path().exists());
     }
     #[test]
     fn cancels_serial_jobs_recovers_and_excludes_second_instance() {
@@ -878,6 +966,7 @@ mod tests {
             request: Request {
                 width: 64,
                 height: 64,
+                frames: 10,
                 prompt: "ok".into(),
                 ..Default::default()
             },
@@ -901,5 +990,48 @@ mod tests {
                 .join(".metis-previews/next.jpg")
                 .is_file()
         );
+    }
+
+    #[test]
+    fn recovers_published_output_when_history_was_not_saved() {
+        let s = Sandbox::new();
+        let out = s.0.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let job = Job {
+            id: "published".into(),
+            request: Request {
+                width: 64,
+                height: 64,
+                frames: 10,
+                prompt: "ok".into(),
+                ..Default::default()
+            },
+            settings: Settings {
+                outputs: out.clone(),
+                ..Default::default()
+            },
+            status: Status::Running,
+            message: String::new(),
+            output: None,
+        };
+        fs::write(
+            job.published_path(),
+            include_bytes!("../tests/fixtures/av64.mp4"),
+        )
+        .unwrap();
+        let invalid = Job {
+            id: "invalid-output".into(),
+            ..job.clone()
+        };
+        fs::write(invalid.published_path(), b"not a video").unwrap();
+        crate::write_json(&s.0, "queue", &[job, invalid]).unwrap();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let recovered = q.jobs().into_iter().find(|j| j.id == "published").unwrap();
+        assert_eq!(recovered.status, Status::Done);
+        assert_eq!(recovered.output, Some(recovered.published_path()));
+        drop(q);
+        let saved: Vec<Job> = crate::read_json(&s.0.join("queue.json")).unwrap().unwrap();
+        assert_eq!(saved[0].status, Status::Done);
+        assert_eq!(saved[1].status, Status::Interrupted);
     }
 }

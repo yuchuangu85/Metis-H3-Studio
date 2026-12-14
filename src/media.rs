@@ -24,10 +24,10 @@ pub fn validate(
     require_audio: bool,
     width: u32,
     height: u32,
-    preview: &Path,
+    preview: Option<&Path>,
 ) -> Result<(), String> {
     let path = path_arg(p)?;
-    let preview = path_arg(preview)?;
+    let preview = preview.map(path_arg).transpose()?;
     let rc = unsafe {
         metis_check_media(
             path.as_ptr(),
@@ -35,7 +35,7 @@ pub fn validate(
             i32::from(require_audio),
             width,
             height,
-            preview.as_ptr(),
+            preview.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
         )
     };
     match rc {

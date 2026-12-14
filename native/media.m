@@ -58,8 +58,8 @@ int metis_check_media(const char *path, int image, int requireAudio, unsigned wi
     }
     if (!frame)
       return 4;
-    BOOL correct =
-        CGImageGetWidth(frame) == width && CGImageGetHeight(frame) == height;
+    BOOL correct = (width == 0 || CGImageGetWidth(frame) == width) &&
+                   (height == 0 || CGImageGetHeight(frame) == height);
     if (correct && previewPath) {
       size_t w = CGImageGetWidth(frame), h = CGImageGetHeight(frame);
       double scale = MIN(1., 320. / MAX(w, h));

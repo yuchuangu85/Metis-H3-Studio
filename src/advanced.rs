@@ -197,7 +197,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
             !backend::image_output(&base),
             base.width,
             base.height,
-            &scratch.join("source-preview.jpg"),
+            Some(&scratch.join("source-preview.jpg")),
         )?;
         let post = post_request(&base, mode, input)?;
         return crate::upscale::run(&post, &scratch, out);

@@ -51,9 +51,19 @@ fn range(s: &str) -> Option<(u32, u32)> {
 
 fn looks_timed(field: &str) -> bool {
     let field = field.trim();
-    field.as_bytes().first().is_some_and(u8::is_ascii_digit)
-        && field.contains(['-', '‐', '‑', '‒', '–', '—', '−', '～', '~', '至'])
-        && (field.ends_with(['s', 'S', '秒']) || field.matches(':').count() == 2)
+    let Some((start, end)) = field.split_once(['-', '‐', '‑', '‒', '–', '—', '−', '～', '~', '至'])
+    else {
+        return false;
+    };
+    let start = start.trim();
+    let end = end.trim();
+    clock(start).is_some()
+        && (end.ends_with('秒')
+            || end.strip_suffix(['s', 'S']).is_some_and(|v| {
+                v.ends_with(char::is_whitespace)
+                    || (!v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
+            })
+            || (start.contains(':') && end.contains(':')))
 }
 
 fn marker(line: &str) -> Marker<'_> {
@@ -330,6 +340,7 @@ mod tests {
         assert_eq!(shots[1].start, 5);
         assert!(parse("Shot of a lake (close-up)").unwrap().is_empty());
         assert!(parse("0–2s: A\n2–oops s\tB").is_err());
+        assert!(parse("35-mm lens: slow push-in").unwrap().is_empty());
     }
 
     #[test]
