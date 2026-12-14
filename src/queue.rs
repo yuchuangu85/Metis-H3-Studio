@@ -1,4 +1,5 @@
 use crate::backend::{self, Request, Settings};
+use crate::changes::{Changes, GALLERY, JOBS};
 use serde::{Deserialize, Serialize};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
@@ -204,6 +205,7 @@ struct Shared {
     dir: PathBuf,
     state: Mutex<State>,
     wake: Condvar,
+    changes: Changes,
     _lock: File,
     build: Build,
 }
@@ -279,6 +281,7 @@ impl Queue {
             _lock: guard,
             build,
             wake: Condvar::new(),
+            changes: Changes::default(),
         });
         save(&sh, &lock(&sh.state).jobs)?;
         let w = sh.clone();
@@ -350,15 +353,29 @@ impl Queue {
             return Err(e);
         }
         sh.wake.notify_one();
+        sh.changes.mark(JOBS);
         Ok(ids)
     }
-    pub fn jobs(&self) -> Vec<Job> {
-        lock(&self.0.shared.state)
+    pub fn changes(&self) -> Changes {
+        self.0.shared.changes.clone()
+    }
+    pub fn recent_jobs(&self, limit: usize, completed_only: bool) -> (usize, Vec<Job>) {
+        let state = lock(&self.0.shared.state);
+        let matching = state
             .jobs
             .iter()
             .rev()
-            .cloned()
-            .collect()
+            .filter(|job| !completed_only || job.status == Status::Done);
+        let total = if completed_only {
+            matching.clone().count()
+        } else {
+            state.jobs.len()
+        };
+        (total, matching.take(limit).cloned().collect())
+    }
+    #[cfg(test)]
+    fn jobs(&self) -> Vec<Job> {
+        self.recent_jobs(usize::MAX, false).1
     }
     pub fn cancel(&self, id: &str) -> Result<(), String> {
         let sh = &self.0.shared;
@@ -377,6 +394,7 @@ impl Queue {
                     s.jobs[idx] = old;
                     return Err(e);
                 }
+                sh.changes.mark(JOBS);
             }
             Status::Running => s.cancel = Some(id.to_owned()),
             _ => return Err(tr!("queue.already_finished").into()),
@@ -450,6 +468,7 @@ impl Queue {
                 .map_err(|restore| tr!("queue.delete_restore_error", e, restore))?;
             return Err(e);
         }
+        sh.changes.mark(JOBS | GALLERY);
         finish_delete(&sh.dir, &files, false).map_err(|e| tr!("queue.delete_cleanup_error", @e = e))
     }
     pub fn shutdown(&self) {
@@ -471,8 +490,10 @@ fn worker(sh: &Shared) {
                         s.jobs[i].status = Status::Failed;
                         s.jobs[i].message = e.clone();
                         s.fault = Some(e);
+                        sh.changes.mark(JOBS);
                         return;
                     }
+                    sh.changes.mark(JOBS);
                     break s.jobs[i].clone();
                 }
                 s = sh.wake.wait(s).unwrap_or_else(|e| e.into_inner());
@@ -507,12 +528,15 @@ fn worker(sh: &Shared) {
                 }
             }
         }
+        let pages = JOBS | if j.status == Status::Done { GALLERY } else { 0 };
         if let Err(e) = save(sh, &s.jobs) {
             s.jobs.iter_mut().find(|j| j.id == job.id).unwrap().message =
                 tr!("queue.history_error", @e = e);
             s.fault = Some(e);
+            sh.changes.mark(pages);
             return;
         }
+        sh.changes.mark(pages);
     }
 }
 struct Temp {
@@ -608,7 +632,10 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
             let msg = tail(&b);
             if !msg.is_empty() {
                 let it = s.jobs.iter_mut().find(|it| it.id == j.id).unwrap();
-                it.message = msg;
+                if it.message != msg {
+                    it.message = msg;
+                    sh.changes.mark(JOBS);
+                }
             }
         }
         match c.try_wait() {
@@ -731,6 +758,29 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
     }
+    #[test]
+    fn publication_and_deletion_notify_gallery() {
+        use std::{
+            future::Future,
+            task::{Context, Poll, Waker},
+        };
+
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let changes = q.changes();
+        let mut cx = Context::from_waker(Waker::noop());
+        let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+        assert_eq!(
+            std::pin::pin!(changes.next()).poll(&mut cx),
+            Poll::Ready(JOBS | GALLERY)
+        );
+        q.delete_work(&job.id).unwrap();
+        assert_eq!(
+            std::pin::pin!(changes.next()).poll(&mut cx),
+            Poll::Ready(JOBS | GALLERY)
+        );
+    }
+
     #[test]
     fn successful_decodable_artifact_only() {
         let s = Sandbox::new();

@@ -14,14 +14,15 @@ if [[ ! -d "$engine/.git" ]]; then
 fi
 [[ "$(git -C "$engine" rev-parse HEAD)" == "$sha" ]] || { echo "Unexpected mmh3 checkout, leaving it untouched" >&2; exit 1; }
 # Rebuild the small adapter in an isolated generated source tree, never patch a user's engine.
-key="$(cat engine/mmh3-refmod.patch engine/*.rs | shasum -a 256 | cut -d' ' -f1)"
+key="$(cat engine/mmh3-refmod.patch engine/dit-profile.patch engine/*.rs | shasum -a 256 | cut -d' ' -f1)"
 variant=".build/metis-mmh3-$sha-$key"
 if [[ ! -f "$variant/.ready" ]]; then
     mkdir -p "$variant"
     git -C "$engine" diff --quiet HEAD -- src crates Cargo.toml Cargo.lock || { echo "Unexpected tracked mmh3 source edits" >&2; exit 1; }
     (cd "$engine"; git ls-files -z -- src crates Cargo.toml Cargo.lock | tar --null -T - -cf -) | tar -xf - -C "$variant"
     (cd "$variant"; patch -s -p1 < "../../engine/mmh3-refmod.patch")
-    for module in refmod conditioning remake window refstrength; do cp "engine/$module.rs" "$variant/src/metis_$module.rs"; done
+    (cd "$variant"; patch -s -p1 < "../../engine/dit-profile.patch")
+    for module in refmod conditioning remake window refstrength session; do cp "engine/$module.rs" "$variant/src/metis_$module.rs"; done
     touch "$variant/.ready"
 fi
 export CARGO_TARGET_DIR="$PWD/.build/metis-engine-target"

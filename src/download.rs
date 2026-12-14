@@ -1,5 +1,6 @@
 // Opt-in, pinned releases only. Never replace a pre-existing user weight.
 use crate::backend::{Request, Settings, components};
+use crate::changes::{Changes, MODELS};
 use serde::Deserialize;
 use std::{
     fs::{self, File},
@@ -72,13 +73,21 @@ struct View {
     active: bool,
     text: String,
 }
-#[derive(Default)]
 pub struct Downloads {
+    changes: Changes,
     view: Arc<Mutex<View>>,
     cancel: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
 impl Downloads {
+    pub fn new(changes: Changes) -> Self {
+        Self {
+            changes,
+            view: Default::default(),
+            cancel: Default::default(),
+            worker: None,
+        }
+    }
     pub fn snapshot(&self) -> (bool, String) {
         let v = self.view.lock().unwrap();
         (v.active, v.text.clone())
@@ -103,13 +112,23 @@ impl Downloads {
         };
         let cancel = self.cancel.clone();
         let view = self.view.clone();
+        let changes = self.changes.clone();
+        changes.mark(MODELS);
         self.worker = Some(thread::spawn(move || {
-            let update = |text: String| view.lock().unwrap().text = text;
+            let update = |text: String| {
+                let mut view = view.lock().unwrap();
+                if view.text != text {
+                    view.text = text;
+                    drop(view);
+                    changes.mark(MODELS);
+                }
+            };
             let result = transfer(&root, &items, &cancel, &update);
             *view.lock().unwrap() = View {
                 active: false,
                 text: result.unwrap_or_else(|e| e),
             };
+            changes.mark(MODELS);
         }));
         Ok(())
     }
@@ -339,6 +358,10 @@ mod tests {
     }
     #[test]
     fn publish_only_matching_checksum_offline() {
+        use std::{
+            future::Future,
+            task::{Context, Poll, Waker},
+        };
         let root = std::env::temp_dir().join(format!("metis-download-test-{}", std::process::id()));
         let stage = root.join(".metis-downloads");
         fs::create_dir_all(&stage).unwrap();
@@ -354,7 +377,16 @@ mod tests {
         assert!(transfer(&root, &[e.clone()], &c, &|_| {}).is_err());
         assert!(!root.join(&e.path).exists());
         fs::write(&p, b"abc").unwrap();
-        assert!(transfer(&root, &[e.clone()], &c, &|_| {}).is_ok());
+        let changes = Changes::default();
+        let mut downloads = Downloads::new(changes.clone());
+        downloads.start(root.clone(), vec![e.clone()]).unwrap();
+        downloads.worker.take().unwrap().join().unwrap();
+        assert!(!downloads.snapshot().0);
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(
+            std::pin::pin!(changes.next()).poll(&mut cx),
+            Poll::Ready(MODELS)
+        );
         assert_eq!(fs::read(root.join(&e.path)).unwrap(), b"abc");
         e.url = "not used".into();
         assert!(transfer(&root, &[e], &c, &|_| {}).is_err());

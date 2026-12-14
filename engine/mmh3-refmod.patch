@@ -1,6 +1,6 @@
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -5,6 +5,16 @@
+@@ -5,6 +5,18 @@
  #[cfg(all(feature = "metal", not(target_os = "macos")))]
  compile_error!("the metal feature requires macOS");
  
@@ -14,20 +14,35 @@
 +pub mod metis_window;
 +#[cfg(feature="metal")]
 +pub mod metis_refstrength;
++#[cfg(feature = "metal")]
++pub mod metis_session;
  pub mod audio;
  pub mod cli;
  pub mod output;
 --- a/src/bin/mmh3/main.rs
 +++ b/src/bin/mmh3/main.rs
-@@ -74,6 +74,8 @@
+@@ -74,6 +74,10 @@
  fn main() -> ExitCode {
      let arguments: Vec<String> = std::env::args().skip(1).collect();
      let result: Result<(), Box<dyn Error>> = match arguments.first().map(String::as_str) {
 +        #[cfg(feature = "metal")]
 +        Some("metis-refmod") => mmh3::metis_refmod::cli(&arguments[1..]),
++        #[cfg(feature = "metal")]
++        Some("metis-local-session-v1") => mmh3::metis_session::run(USAGE),
          Some("generate") => mmh3::generate::run(&arguments[1..], USAGE),
          Some("image") => mmh3::image::run(&arguments[1..]),
          #[cfg(any(feature = "cuda", feature = "metal"))]
+--- a/src/generate.rs
++++ b/src/generate.rs
+@@ -84,5 +84,8 @@
+         crate::output::prepare(ffmpeg_arguments, spec, &video_path)
+     })?;
++    #[cfg(feature = "metal")]
++    let (video, audio) = crate::metis_session::sample(|| sample_video(&options, &settings))?;
++    #[cfg(not(feature = "metal"))]
+     let (video, audio) = sample_video(&options, &settings)?;
+ 
+     // The audio goes to a worker on a connection of its own, since a worker finishes its share of
 --- a/src/generation.rs
 +++ b/src/generation.rs
 @@ -38,6 +38,24 @@
@@ -263,7 +278,7 @@
      #[cfg(not(any(feature = "cuda", feature = "metal")))]
      let clip_latents: Vec<Tensor> = Vec::new();
      #[cfg(any(feature = "cuda", feature = "metal"))]
-@@ -845,17 +958,40 @@
+@@ -845,17 +958,47 @@
      #[cfg(not(any(feature = "cuda", feature = "metal")))]
      let sound_latents: Vec<Tensor> = Vec::new();
      #[cfg(any(feature = "cuda", feature = "metal"))]
@@ -302,7 +317,14 @@
 +        .zip(&settings.pinned).map(|(z,p)|Keyframe{frame_index:p.frame_index,video:Some(z),audio:None}).collect::<Vec<_>>();
 +    #[cfg(not(feature="metal"))]
 +    let pinned=Vec::new();
-+    #[cfg(any(feature="cuda",feature="metal"))]
++    #[cfg(feature="metal")]
++    let (cache_key, mut dit) = if hands_out {
++        (None, None)
++    } else {
++        let (key, model) = crate::metis_session::take(options, dit_file)?;
++        (key, Some(model))
++    };
++    #[cfg(feature="cuda")]
      let mut dit = match hands_out {
          true => None,
          false => Some(load_dit(options, "dit", dit_file)?),
@@ -434,12 +456,14 @@
              // NOTE: the fresh noise of the re-noise rule continues the stream of the initial noise,
              // video before audio. The last step lands on the clean latent, which the Euler step
              // reaches too, so it draws no noise.
-@@ -1160,6 +1337,8 @@
+@@ -1160,6 +1337,10 @@
      if let Some(features) = video_features {
          return Ok((SampledVideo::Dwd(features), audio));
      }
 +    #[cfg(feature="metal")]
 +    crate::metis_conditioning::save_tail(options,&settings.shape,&video,&audio)?;
++    #[cfg(feature="metal")]
++    if let Some(dit) = dit { crate::metis_session::keep(cache_key, dit); }
      Ok((SampledVideo::Latent(video), audio))
  }
  

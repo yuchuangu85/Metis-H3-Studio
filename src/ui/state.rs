@@ -8,14 +8,20 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> Self {
         let r = Request::default();
-        cx.spawn(async move |this, cx| {
+        let changes = queue.changes();
+        let downloads = crate::download::Downloads::new(changes.clone());
+        let refresh_task = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(750))
-                    .await;
+                let changed = changes.next().await;
                 if this
                     .update(cx, |ui, cx| {
-                        if matches!(ui.page, Page::Jobs | Page::Library | Page::Setup) {
+                        let page = match ui.page {
+                            Page::Jobs => crate::changes::JOBS,
+                            Page::Library => crate::changes::GALLERY,
+                            Page::Setup => crate::changes::MODELS,
+                            _ => 0,
+                        };
+                        if changed & page != 0 {
                             cx.notify()
                         }
                     })
@@ -24,8 +30,7 @@ impl Studio {
                     break;
                 }
             }
-        })
-        .detach();
+        });
         let (shots, warning) = match crate::board::load(&state_dir) {
             Ok(v) => (v, String::new()),
             Err(e) => (Vec::new(), e),
@@ -50,12 +55,13 @@ impl Studio {
         })
         .detach();
         Self {
+            _refresh_task: refresh_task,
             deleting_work: false,
             appearance,
             guide_index: 0,
             verifying_weights: false,
             shots,
-            downloads: Default::default(),
+            downloads,
             download_review: None,
             queue,
             settings,

@@ -8,7 +8,6 @@ use gpui_kit::*;
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Page {
@@ -37,6 +36,7 @@ enum Slot {
     Modules,
 }
 struct Studio {
+    _refresh_task: Task<()>,
     deleting_work: bool,
     verifying_weights: bool,
     downloads: crate::download::Downloads,

@@ -49,7 +49,14 @@ pub fn check(r: &Request) -> Result<(), String> {
     Ok(())
 }
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
-    run_to(s, r, work, out, None)
+    run_to(
+        s,
+        r,
+        work,
+        out,
+        None,
+        &mut crate::engine_session::EngineSession::new(!r.advanced.joint_window),
+    )
 }
 /// Apply the requested delivery crop and trim in the last encode, not in every sampling window.
 pub fn run_to(
@@ -58,6 +65,7 @@ pub fn run_to(
     work: &Path,
     out: &Path,
     delivery: Option<&Request>,
+    session: &mut crate::engine_session::EngineSession,
 ) -> Result<(), String> {
     if r.advanced.joint_window {
         let mut c = backend::engine_command(s, r, out)?;
@@ -101,7 +109,7 @@ pub fn run_to(
             cmd.arg("--metis-tail-out")
                 .arg(work.join(format!("carry-{i}.safetensors")));
         }
-        execute(&mut cmd, tr!("longclip.08"))?;
+        session.execute(s, cmd, tr!("longclip.08"))?;
         if i > 0 {
             std::fs::remove_file(work.join(format!("carry-{}.safetensors", i - 1)))
                 .map_err(|e| e.to_string())?;

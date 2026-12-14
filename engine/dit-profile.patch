@@ -1,0 +1,61 @@
+--- a/crates/mmh3-metal/src/dit.rs
++++ b/crates/mmh3-metal/src/dit.rs
+@@ -883,3 +883,19 @@
+         let d = &w.device;
++        let profile = shard.is_none()
++            && std::env::var_os("METIS_DIT_PROFILE").is_some_and(|v| v == "1");
++        let mut timings = [0.0_f64; 5];
++        if profile {
++            d.synchronize()?;
++        }
++        let mut boundary = profile.then(std::time::Instant::now);
++        let mut mark = |phase: usize| -> Result<()> {
++            if let Some(start) = boundary {
++                d.synchronize()?;
++                let now = std::time::Instant::now();
++                timings[phase] += (now - start).as_secs_f64();
++                boundary = Some(now);
++            }
++            Ok(())
++        };
+         let upload = |values: &[f32], cols| Array::from_f32(d, values.len() / cols, cols, values);
+         let layout = PackedLayout::for_inputs(inputs);
+@@ -1080,3 +1097,4 @@
+         let mut pending: Option<(Array, Array)> = None;
++        mark(0)?;
+         for layer in 0..c.layers {
+             let p = format!("blocks.{layer}");
+@@ -1085,3 +1103,4 @@
+             }
+             let m = modulation(&format!("{p}.adaln_proj.linear"), 6)?;
++            mark(1)?;
+             if fused {
+@@ -1108,3 +1127,4 @@
+                     block_sparse(layer),
+                 )?;
++                mark(2)?;
+                 let (updated, normed, packed) = hidden.add_norm_pack(
+@@ -1139,3 +1159,4 @@
+                 };
++                mark(2)?;
+                 hidden = hidden.add_gated(&attended, &m, &rows, 2)?;
+                 let norm = w.norm_modulate(
+@@ -1160,4 +1181,5 @@
+                 }
+                 blocks.push((layer, states));
+             }
++            mark(3)?;
+         }
+@@ -1250,3 +1272,12 @@
+         };
++        mark(4)?;
++        if profile {
++            eprintln!(
++                "metis-dit-profile sigma={:.4} tokens={} layers={} streaming={} fused={} attention={method:?} setup_ms={:.1} layer_setup_ms={:.1} attention_ms={:.1} mlp_ms={:.1} output_ms={:.1}",
++                inputs.sigma, layout.len(), c.layers, self.stream.is_some(), fused,
++                timings[0] * 1000.0, timings[1] * 1000.0, timings[2] * 1000.0,
++                timings[3] * 1000.0, timings[4] * 1000.0,
++            );
++        }
+         Ok((
+             DitOutput {

@@ -214,6 +214,7 @@ pub(crate) fn run(
     shots: &[Shot],
 ) -> Result<(), String> {
     let mut clips = Vec::with_capacity(shots.len());
+    let mut session = crate::engine_session::EngineSession::new(shots.len() > 1 || r.frames > 124);
     for (index, shot) in shots.iter().enumerate() {
         let seconds = shot.end - shot.start;
         leprintln!(
@@ -231,10 +232,18 @@ pub(crate) fn run(
         delivery.advanced.post_upscale = None;
         let dir = work.join(format!("shot-{index}"));
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
-        let clip = dir.join("result.mp4");
-        timed::render_clip(s, &delivery, &dir, &clip, seconds)?;
+        let clip = timed::render_clip(
+            s,
+            &delivery,
+            &dir,
+            &dir.join("result.mp4"),
+            seconds,
+            shots.len() > 1,
+            &mut session,
+        )?;
         clips.push((clip, delivery.frames));
     }
+    drop(session);
     if clips.len() == 1 {
         return fs::rename(&clips[0].0, out).map_err(|e| e.to_string());
     }
@@ -267,7 +276,8 @@ fn concat(
         video_input(&mut cmd, path);
         let samples = n * 2000;
         graph += &format!(
-            "[{i}:v:0]settb=1/24,setpts=N,format=yuv420p[v{i}];[{i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=N/SR/TB[a{i}];"
+            "[{i}:v:0]trim=end_frame={n},crop={}:{},setsar=1,settb=1/24,setpts=N,format=yuv420p[v{i}];[{i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=N/SR/TB[a{i}];",
+            r.width, r.height
         );
         pads += &format!("[v{i}][a{i}]");
         frames += n;

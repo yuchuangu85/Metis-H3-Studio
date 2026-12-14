@@ -56,6 +56,7 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="metis-single-ab-", dir=args.evidence)).resolve()
     env = dict(os.environ, HF_HUB_OFFLINE="1", LC_ALL="C")
     env.pop("METIS_MODEL_REUSE", None)
+    env.pop("METIS_DIT_PROFILE", None)
     engines = dict(baseline=args.baseline_engine.resolve(), candidate=args.candidate_engine.resolve())
     report = {"engines": {k: str(v) for k, v in engines.items()}, "request": request, "runs": []}
     try:

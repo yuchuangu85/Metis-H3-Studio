@@ -1758,7 +1758,7 @@ impl Studio {
     }
 
     fn jobs_view(&self, cx: &Context<Self>) -> Div {
-        let jobs = self.queue.jobs();
+        let (total, jobs) = self.queue.recent_jobs(120, false);
         let mut list = col()
             .gap(px(PAGE_GAP))
             .child(page_header(cx, tr!("ui.jobs_help")));
@@ -1770,7 +1770,7 @@ impl Studio {
                 tr!("studio.tasks_hint"),
             ));
         }
-        for j in jobs.iter().take(120) {
+        for j in &jobs {
             list = list.child(
                 card(cx)
                     .child(
@@ -1803,16 +1803,14 @@ impl Studio {
                     .child(self.job_actions(j, false, cx)),
             );
         }
-        if jobs.len() > 120 {
-            list = list.child(label(cx, tr!("ui.recent_count", jobs.len())));
+        if total > 120 {
+            list = list.child(label(cx, tr!("ui.recent_count", total)));
         }
         list
     }
 
     fn gallery(&self, window_width: f32, cx: &Context<Self>) -> Div {
-        let jobs = self.queue.jobs();
-        let done = jobs.iter().filter(|j| j.status == Status::Done);
-        let count = done.clone().count();
+        let (count, done) = self.queue.recent_jobs(120, true);
         let pane = col()
             .gap(px(PAGE_GAP))
             .child(page_header(cx, tr!("ui.gallery_summary", count)));
@@ -1842,7 +1840,7 @@ impl Studio {
             .grid_cols(gallery_columns(window_width))
             .gap(px(GALLERY_GAP))
             .w_full();
-        for j in done.take(120) {
+        for j in &done {
             let poster = j.poster_path();
             let mut cover = div()
                 .w_full()

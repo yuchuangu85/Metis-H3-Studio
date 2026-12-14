@@ -158,6 +158,22 @@ with tempfile.TemporaryDirectory(prefix="metis-metal-") as work:
         write(path,list(entries.values()))
     merged(models/"vae/minimax_h3_video_vae_fp16.safetensors",vae,vdec)
     merged(models/"vae/minimax_h3_audio_vae_fp32.safetensors",models/"vae/minimax_h3_audio_vae_fp32.safetensors",adec)
+    # Same local sampler and carry through a single persistent engine process.
+    session_args = [
+        [*common[2:], "--seed", 2, "--metis-overlap", 5, "--metis-tail-out", d/"session-carry", "--out", d/"session-first.mp4"],
+        [*common[2:], "--seed", 3, "--metis-overlap", 5, "--metis-tail-in", d/"session-carry", "--out", d/"session-second.mp4"],
+    ]
+    def packet(args):
+        encoded = [str(arg).encode() for arg in args]
+        return struct.pack("<I", len(encoded)) + b"".join(struct.pack("<I", len(arg)) + arg for arg in encoded)
+    log = subprocess.check_output([engine/"mmh3", "metis-local-session-v1"], input=b"".join(map(packet, session_args)))
+    assert log.startswith(b"METIS_LOCAL_SESSION_V1\n") and log.count(b"METIS_LOCAL_OK_V1\n") == 2
+    assert (d/"session-carry").read_bytes() == (d/"carry").read_bytes()
+    for name in ["session-first.mp4", "session-second.mp4"]:
+        run("ffmpeg", "-v", "error", "-xerror", "-i", d/name, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+    failed = subprocess.run([engine/"mmh3", "metis-local-session-v1"], input=packet(["--frames", "invalid"]), capture_output=True)
+    assert failed.returncode != 0 and b"METIS_LOCAL_ERROR_V1 " in failed.stdout
+    print("PASS · local Metal session spans two carry windows and reports request errors")
     joint=common.copy();joint[joint.index("--frames")+1]=39
     for label,cmd,extra,frames in [
         ("joint-clip",joint,["--metis-joint-window",22,"--metis-overlap",5],39),

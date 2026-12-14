@@ -73,16 +73,22 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         work,
         out,
         r.advanced.duration_seconds.ok_or(tr!("timed.03"))?,
+        false,
+        &mut crate::engine_session::EngineSession::new(r.frames > 124),
     )
+    .map(|_| ())
 }
 
+/// Short shots can keep their native canvas until the timeline's final crop.
 pub(crate) fn render_clip(
     s: &Settings,
     r: &Request,
     work: &Path,
     out: &Path,
     seconds: u32,
-) -> Result<(), String> {
+    defer_crop: bool,
+    session: &mut crate::engine_session::EngineSession,
+) -> Result<std::path::PathBuf, String> {
     let base = engine_request(r, seconds)?;
     leprintln!(
         "timed.05",
@@ -94,14 +100,19 @@ pub(crate) fn render_clip(
         base.frames
     );
     if base.mode == Mode::LongClip {
-        return longclip::run_to(s, &base, work, out, Some(r));
+        longclip::run_to(s, &base, work, out, Some(r), session)?;
+        return Ok(out.into());
     }
     let path = work.join("grid.mp4");
-    execute(
-        &mut backend::engine_command(s, &base, &path)?,
+    session.execute(
+        s,
+        backend::engine_command(s, &base, &path)?,
         tr!("timed.06"),
     )?;
     inspect(&path, &base, true)?;
+    if defer_crop {
+        return Ok(path);
+    }
     let mut c = ffmpeg()?;
     video_input(&mut c, &path);
     c.args([
@@ -122,7 +133,8 @@ pub(crate) fn render_clip(
     ])
     .arg(out);
     execute(&mut c, tr!("timed.07"))?;
-    inspect(out, r, true)
+    inspect(out, r, true)?;
+    Ok(out.into())
 }
 pub fn video_filter(r: &Request) -> String {
     format!(

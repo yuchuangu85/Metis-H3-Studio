@@ -241,6 +241,14 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
         let rgb = color(frame);
         assert!(rgb[2] > 200 && rgb[0] < 50, "{frame}: {rgb:?}");
     }
+    let parts = timed.parent().unwrap().join("parts");
+    assert!(parts.join("shot-0/result.mp4").is_file());
+    assert!(parts.join("shot-1/grid.mp4").is_file());
+    assert!(!parts.join("shot-1/result.mp4").exists());
+    run(Command::new(f)
+        .args(["-v", "error", "-xerror", "-i"])
+        .arg(&timed)
+        .args(["-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"]));
     timeline["prompt"] = json!("0–6s: timeline-red\n6–9s: timeline-blue");
     let bad_dir = d.join("script-wrong-duration");
     let missing = launch(json!([settings, timeline]), &bad_dir, false);
