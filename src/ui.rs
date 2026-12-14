@@ -41,6 +41,8 @@ struct Studio {
     _refresh_task: Task<()>,
     deleting_work: bool,
     verifying_weights: bool,
+    submitting: bool,
+    board_busy: bool,
     downloads: crate::download::Downloads,
     download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
     shots: Vec<Request>,

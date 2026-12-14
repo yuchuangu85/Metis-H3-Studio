@@ -15,7 +15,7 @@ pub struct Changes(Arc<Mutex<(u8, Option<Waker>)>>);
 impl Changes {
     pub fn mark(&self, pages: u8) {
         let waker = {
-            let mut state = self.0.lock().unwrap();
+            let mut state = crate::lock(&self.0);
             state.0 |= pages;
             state.1.take()
         };
@@ -29,13 +29,13 @@ impl Changes {
         impl Drop for ClearWaker<'_> {
             fn drop(&mut self) {
                 let Changes(state) = self.0;
-                let waker = state.lock().unwrap().1.take();
+                let waker = crate::lock(state).1.take();
                 drop(waker);
             }
         }
         let _clear = ClearWaker(self);
         poll_fn(|cx| {
-            let mut state = self.0.lock().unwrap();
+            let mut state = crate::lock(&self.0);
             match std::mem::take(&mut state.0) {
                 0 => {
                     state.1 = Some(cx.waker().clone());

@@ -118,7 +118,8 @@ fn marker(line: &str) -> Marker<'_> {
     for (idx, _) in folded.match_indices([':', '：']) {
         let time = folded[..idx].trim_end();
         if looks_timed(time) {
-            let content = folded[idx + folded[idx..].chars().next().unwrap().len_utf8()..].trim();
+            let step = folded[idx..].chars().next().map_or(0, char::len_utf8);
+            let content = folded[idx + step..].trim();
             return range(time).map_or(Marker::Invalid, |(a, b)| Marker::Row(a, b, content));
         }
     }
@@ -162,8 +163,11 @@ pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
                 continue;
             }
         };
-        if block && !body.is_empty() {
-            shots.last_mut().unwrap().prompt = std::mem::take(&mut body);
+        if block
+            && !body.is_empty()
+            && let Some(last) = shots.last_mut()
+        {
+            last.prompt = std::mem::take(&mut body);
         }
         if end <= start
             || end > MAX_SECONDS
@@ -179,8 +183,11 @@ pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
         });
         block = new_block;
     }
-    if block && !body.is_empty() {
-        shots.last_mut().unwrap().prompt = body;
+    if block
+        && !body.is_empty()
+        && let Some(last) = shots.last_mut()
+    {
+        last.prompt = body;
     }
     if invalid
         || shots

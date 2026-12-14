@@ -71,14 +71,14 @@ pub fn check(r: &Request) -> Result<(), String> {
             ],
         )
     };
-    if r.advanced
+    let Some(helper) = r
+        .advanced
         .helper
         .as_deref()
-        .is_none_or(|p| !backend::executable(p) || p.file_name().is_none_or(|n| n != name))
-    {
+        .filter(|p| backend::executable(p) && p.file_name().is_some_and(|n| n == name))
+    else {
         return Err(tr!("upscale.05", @name = name));
-    }
-    let helper = r.advanced.helper.as_ref().unwrap();
+    };
     if std::fs::read_to_string(helper.with_extension("metis"))
         .ok()
         .as_deref()
@@ -140,8 +140,18 @@ pub fn scaled_size(w: u32, h: u32, scale: u32) -> Result<(u32, u32), String> {
 }
 fn command(r: &Request, out: &Path) -> Result<Command, String> {
     check(r)?;
-    let mut c = Command::new(r.advanced.helper.as_ref().unwrap());
-    let weights = r.advanced.weights.as_ref().unwrap();
+    let name = if r.mode == Mode::SeedVR2 {
+        "seedvr2-package-smoke"
+    } else {
+        "relayvsr-smoke"
+    };
+    let helper = r
+        .advanced
+        .helper
+        .as_deref()
+        .ok_or_else(|| tr!("upscale.05", @name = name))?;
+    let weights = r.advanced.weights.as_deref().ok_or(tr!("upscale.07"))?;
+    let mut c = Command::new(helper);
     match r.mode {
         Mode::SeedVR2 => {
             c.arg("--snapshot")

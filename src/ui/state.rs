@@ -206,6 +206,8 @@ impl Studio {
             appearance,
             guide_index: 0,
             verifying_weights: false,
+            submitting: false,
+            board_busy: false,
             shots,
             downloads,
             download_review: None,
@@ -310,6 +312,7 @@ impl Studio {
         });
         cx.spawn(async move |this, cx| {
             let result = pick.await;
+            let mut save: Option<(PathBuf, Settings)> = None;
             let _ = this.update(cx, |u, cx| {
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
@@ -334,14 +337,10 @@ impl Studio {
                             Slot::Lora => u.lora = Some(p),
                         }
                         if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
-                            match crate::save_settings(&u.state_dir, &s) {
-                                Ok(()) => {
-                                    u.download_review = None;
-                                    u.settings = s;
-                                    u.notice = tr!("state.config_saved").into()
-                                }
-                                Err(e) => u.notice = e,
-                            }
+                            u.download_review = None;
+                            u.settings = s;
+                            u.notice.clear();
+                            save = Some((u.state_dir.clone(), u.settings.clone()));
                         }
                     }
                     Ok(Ok(_)) => {}
@@ -349,6 +348,19 @@ impl Studio {
                 }
                 cx.notify()
             });
+            if let Some((dir, settings)) = save {
+                let job = cx
+                    .background_executor()
+                    .spawn(async move { crate::save_settings(&dir, &settings) });
+                let result = job.await;
+                let _ = this.update(cx, |u, cx| {
+                    u.notice = match result {
+                        Ok(()) => tr!("state.config_saved").into(),
+                        Err(e) => e,
+                    };
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }
@@ -593,17 +605,123 @@ impl Studio {
     }
 
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
-        match self
-            .request(cx)
-            .and_then(|r| self.queue.submit(self.settings.clone(), r))
-        {
-            Ok(_) => {
-                self.page = Page::Jobs;
-                self.notice = tr!("state.queued").into()
-            }
-            Err(e) => self.notice = e,
+        if self.submitting {
+            return;
         }
-        cx.notify()
+        let request = match self.request(cx) {
+            Ok(request) => request,
+            Err(e) => {
+                self.notice = e;
+                cx.notify();
+                return;
+            }
+        };
+        self.submitting = true;
+        self.notice = tr!("state.queueing").into();
+        let queue = self.queue.clone();
+        let settings = self.settings.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { queue.submit(settings, request) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                u.submitting = false;
+                match result {
+                    Ok(_) => {
+                        u.page = Page::Jobs;
+                        u.notice = tr!("state.queued").into();
+                    }
+                    Err(e) => u.notice = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub(super) fn submit_board(&mut self, cx: &mut Context<Self>) {
+        if self.submitting || self.shots.is_empty() {
+            return;
+        }
+        self.submitting = true;
+        self.notice = tr!("state.queueing").into();
+        let queue = self.queue.clone();
+        let settings = self.settings.clone();
+        let shots = self.shots.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { queue.submit_batch(settings, shots) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                u.submitting = false;
+                match result {
+                    Ok(ids) => {
+                        u.notice = tr!("ui.queued_shots", ids.len());
+                        u.page = Page::Jobs;
+                    }
+                    Err(e) => u.notice = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub(super) fn edit_board(
+        &mut self,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut Vec<Request>) + Send + 'static,
+        saved: Option<&'static str>,
+    ) {
+        if self.board_busy {
+            return;
+        }
+        self.board_busy = true;
+        let dir = self.state_dir.clone();
+        let shots = self.shots.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { crate::board::apply(&dir, &shots, edit) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                u.board_busy = false;
+                match result {
+                    Ok(next) => {
+                        u.shots = next;
+                        if let Some(message) = saved {
+                            u.notice = message.into();
+                        } else {
+                            u.notice.clear();
+                        }
+                    }
+                    Err(e) => u.notice = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub(super) fn cancel_job(&mut self, id: String, cx: &mut Context<Self>) {
+        self.notice = tr!("ui.cancel_requested").into();
+        let queue = self.queue.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { queue.cancel(&id) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                if let Err(e) = result {
+                    u.notice = e;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(super) fn mode(&mut self, m: Mode, w: &mut Window, cx: &mut Context<Self>) {
         if m == self.mode {
@@ -681,7 +799,9 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (_, (width, height)) = crate::timed::sizes(height).expect("known resolution preset");
+        let Ok((_, (width, height))) = crate::timed::sizes(height) else {
+            return;
+        };
         self.workflow.duration_seconds = Some(seconds);
         self.custom_duration = false;
         self.seconds = field(seconds, w, cx);

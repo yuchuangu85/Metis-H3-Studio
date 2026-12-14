@@ -1,5 +1,6 @@
 use crate::backend::{self, Request, Settings};
 use crate::changes::{Changes, GALLERY, JOBS};
+use crate::lock;
 use serde::{Deserialize, Serialize};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
@@ -8,7 +9,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -215,9 +216,6 @@ struct Owner {
 }
 #[derive(Clone)]
 pub struct Queue(Arc<Owner>);
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -967,7 +965,8 @@ mod tests {
         let q = Queue::open_with(s.0.clone(), fixture).unwrap();
         let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
         let files = WorkFiles::from_job(&job).unwrap();
-        fs::create_dir(s.0.join("queue.new")).unwrap();
+        fs::remove_file(s.0.join("queue.json")).unwrap();
+        fs::create_dir(s.0.join("queue.json")).unwrap();
         assert!(q.delete_work(&job.id).is_err());
         assert!(files.output.is_file() && files.poster.is_file());
         assert!(!files.stage.exists() && !s.0.join("pending-delete.json").exists());

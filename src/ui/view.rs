@@ -1528,16 +1528,22 @@ impl Studio {
             true,
             cx,
             |u, _, cx| {
-                let res = u.request(cx).and_then(|r| {
-                    if !(r.mode.upscale() || r.mode == Mode::RefModBake)
-                        && r.prompt.trim().is_empty()
-                    {
-                        return Err(tr!("ui.prompt_needed").into());
+                let request = match u.request(cx) {
+                    Ok(request) => request,
+                    Err(e) => {
+                        u.notice = e;
+                        cx.notify();
+                        return;
                     }
-                    crate::board::edit(&u.state_dir, &mut u.shots, |v| v.push(r))
-                });
-                u.notice = res.err().unwrap_or_else(|| tr!("ui.shot_saved").into());
-                cx.notify();
+                };
+                if !(request.mode.upscale() || request.mode == Mode::RefModBake)
+                    && request.prompt.trim().is_empty()
+                {
+                    u.notice = tr!("ui.prompt_needed").into();
+                    cx.notify();
+                    return;
+                }
+                u.edit_board(cx, move |v| v.push(request), Some(tr!("ui.shot_saved")));
             },
         ));
         if !self.shots.is_empty() {
@@ -1546,16 +1552,7 @@ impl Studio {
                 tr!("ui.queue_board"),
                 false,
                 cx,
-                |u, _, cx| {
-                    match u.queue.submit_batch(u.settings.clone(), u.shots.clone()) {
-                        Ok(ids) => {
-                            u.notice = tr!("ui.queued_shots", ids.len());
-                            u.page = Page::Jobs
-                        }
-                        Err(e) => u.notice = e,
-                    };
-                    cx.notify()
-                },
+                |u, _, cx| u.submit_board(cx),
             ));
         }
         pane = pane.child(actions);
@@ -1591,15 +1588,17 @@ impl Studio {
                     false,
                     cx,
                     move |u, _, cx| {
-                        let res = crate::board::edit(&u.state_dir, &mut u.shots, |v| {
-                            if diff == 0 {
-                                v.remove(i);
-                            } else {
-                                v.swap(i, dest as usize)
-                            }
-                        });
-                        u.notice = res.err().unwrap_or_default();
-                        cx.notify()
+                        u.edit_board(
+                            cx,
+                            move |v| {
+                                if diff == 0 {
+                                    v.remove(i);
+                                } else {
+                                    v.swap(i, dest as usize)
+                                }
+                            },
+                            None,
+                        );
                     },
                 ));
             }
@@ -1642,14 +1641,7 @@ impl Studio {
                 tr!("ui.cancel_task"),
                 false,
                 cx,
-                move |u, _, cx| {
-                    u.notice = u
-                        .queue
-                        .cancel(&id)
-                        .err()
-                        .unwrap_or_else(|| tr!("ui.cancel_requested").into());
-                    cx.notify()
-                },
+                move |u, _, cx| u.cancel_job(id.clone(), cx),
             ));
         }
         if let Some(p) = j

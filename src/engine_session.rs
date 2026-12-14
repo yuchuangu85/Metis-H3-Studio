@@ -58,9 +58,11 @@ impl EngineSession {
                 return execute(&mut cmd, stage);
             }
         }
-        self.child
-            .as_mut()
-            .unwrap()
+        let Some(session) = self.child.as_mut() else {
+            self.enabled = false;
+            return execute(&mut cmd, stage);
+        };
+        session
             .request(&args)
             .map_err(|e| tr!("common.stage_error", @stage = stage, @detail = e))
     }
@@ -75,7 +77,7 @@ impl Session {
             .stderr(Stdio::null())
             .spawn()
             .ok()?;
-        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut output = BufReader::new(child.stdout.take()?);
         let (send, recv) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let mut hello = String::new();
@@ -95,7 +97,11 @@ impl Session {
     }
 
     fn request(&mut self, args: &[&str]) -> std::io::Result<()> {
-        let input = self.child.stdin.as_mut().unwrap();
+        let Some(input) = self.child.stdin.as_mut() else {
+            return Err(std::io::Error::other(
+                "local engine session stdin is closed",
+            ));
+        };
         input.write_all(&(args.len() as u32).to_le_bytes())?;
         for arg in args {
             input.write_all(&(arg.len() as u32).to_le_bytes())?;
