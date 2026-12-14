@@ -7,6 +7,7 @@ const SIDEBAR_WIDTH: f32 = 184.;
 const BODY_PADDING: f32 = 16.;
 const BODY_TOP: f32 = 12.;
 const PAGE_GAP: f32 = 10.;
+const BUTTON_HEIGHT: f32 = 28.;
 const INSPECTOR_WIDTH: f32 = 362.;
 const SPLIT_AT: f32 = 1140.;
 const GALLERY_GAP: f32 = 10.;
@@ -40,18 +41,11 @@ fn title(t: &'static str) -> Div {
     div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(t)
 }
 
-fn page_header(cx: &Context<Studio>, name: &'static str, detail: impl Into<SharedString>) -> Div {
-    col()
-        .gap_1()
+fn page_header(cx: &Context<Studio>, detail: impl Into<SharedString>) -> Div {
+    div()
         .pb_3()
         .border_b_1()
         .border_color(cx.theme().border)
-        .child(
-            div()
-                .text_3xl()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
-        )
         .child(label(cx, detail))
 }
 
@@ -117,9 +111,12 @@ fn btn(
     };
     div()
         .id(id.into())
+        .h(px(BUTTON_HEIGHT))
         .px_3()
-        .py_2()
         .rounded_md()
+        .flex()
+        .items_center()
+        .justify_center()
         .cursor_pointer()
         .text_sm()
         .bg(if on {
@@ -278,7 +275,7 @@ impl Studio {
         );
         col()
             .gap(px(PAGE_GAP))
-            .child(page_header(cx, tr!("ui.settings"), tr!("studio.settings")))
+            .child(page_header(cx, tr!("studio.settings")))
             .child(
                 card(cx)
                     .child(tr!("ui.appearance"))
@@ -325,7 +322,7 @@ impl Studio {
         let section = &sections[self.guide_index];
         col()
             .gap(px(PAGE_GAP))
-            .child(page_header(cx, tr!("ui.guide"), tr!("ui.guide_help")))
+            .child(page_header(cx, tr!("ui.guide_help")))
             .child(tabs)
             .child(
                 card(cx)
@@ -376,11 +373,7 @@ impl Studio {
         }
         col()
             .gap(px(PAGE_GAP))
-            .child(page_header(
-                cx,
-                tr!("ui.engine_models"),
-                tr!("ui.local_weights"),
-            ))
+            .child(page_header(cx, tr!("ui.local_weights")))
             .child(
                 card(cx)
                     .child(section_heading(cx, IconName::Cpu, tr!("studio.paths")))
@@ -606,29 +599,13 @@ impl Studio {
                         )
                         .child(row().flex_1().min_w_0().flex_wrap().children(
                             modes.iter().copied().map(|m| {
-                                let active = m == self.mode;
-                                div()
-                                    .id(format!("mode-{m:?}"))
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(if active { theme.link } else { theme.border })
-                                    .bg(if active {
-                                        theme.button_primary
-                                    } else {
-                                        theme.background
-                                    })
-                                    .text_sm()
-                                    .text_color(if active {
-                                        theme.button_primary_foreground
-                                    } else {
-                                        theme.foreground
-                                    })
-                                    .cursor_pointer()
-                                    .hover(|s| s.border_color(theme.link))
-                                    .on_click(cx.listener(move |u, _, w, cx| u.mode(m, w, cx)))
-                                    .child(m.name())
+                                btn(
+                                    format!("mode-{m:?}"),
+                                    m.name(),
+                                    m == self.mode,
+                                    cx,
+                                    move |u, w, cx| u.mode(m, w, cx),
+                                )
                             }),
                         ))
                 }),
@@ -1326,7 +1303,8 @@ impl Studio {
                 spec = spec
                     .child(times)
                     .child(sizes)
-                    .child(label(cx, tr!("ui.duration_help")));
+                    .child(label(cx, tr!("ui.duration_help")))
+                    .child(label(cx, tr!("timeline.hint")));
                 if custom || self.advanced {
                     let mut entry = row()
                         .child(num(cx, tr!("ui.custom_seconds"), &self.seconds))
@@ -1477,11 +1455,7 @@ impl Studio {
         }
         col()
             .gap(px(PAGE_GAP))
-            .child(page_header(
-                cx,
-                tr!("ui.workspace"),
-                tr!("ui.workspace_intro"),
-            ))
+            .child(page_header(cx, tr!("ui.workspace_intro")))
             .child(modes)
             .child(panels)
     }
@@ -1490,8 +1464,8 @@ impl Studio {
         let theme = cx.theme();
         let action = row()
             .id("submit")
-            .px_4()
-            .py_2()
+            .h(px(BUTTON_HEIGHT))
+            .px_3()
             .rounded_md()
             .cursor_pointer()
             .bg(theme.button_primary)
@@ -1541,11 +1515,9 @@ impl Studio {
             )
     }
     fn board(&self, cx: &Context<Self>) -> Div {
-        let mut pane = col().gap(px(PAGE_GAP)).child(page_header(
-            cx,
-            tr!("ui.storyboard"),
-            tr!("ui.storyboard_help"),
-        ));
+        let mut pane = col()
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.storyboard_help")));
         let mut actions = row().child(btn(
             "shot-add",
             tr!("ui.save_shot"),
@@ -1747,8 +1719,8 @@ impl Studio {
         div().child(
             row()
                 .id(format!("delete-work-{id}"))
+                .h(px(BUTTON_HEIGHT))
                 .px_3()
-                .py_2()
                 .rounded_md()
                 .cursor_pointer()
                 .text_sm()
@@ -1787,10 +1759,9 @@ impl Studio {
 
     fn jobs_view(&self, cx: &Context<Self>) -> Div {
         let jobs = self.queue.jobs();
-        let mut list =
-            col()
-                .gap(px(PAGE_GAP))
-                .child(page_header(cx, tr!("ui.jobs"), tr!("ui.jobs_help")));
+        let mut list = col()
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.jobs_help")));
         if jobs.is_empty() {
             return list.child(empty_state(
                 cx,
@@ -1842,11 +1813,9 @@ impl Studio {
         let jobs = self.queue.jobs();
         let done = jobs.iter().filter(|j| j.status == Status::Done);
         let count = done.clone().count();
-        let pane = col().gap(px(PAGE_GAP)).child(page_header(
-            cx,
-            tr!("ui.gallery"),
-            tr!("ui.gallery_summary", count),
-        ));
+        let pane = col()
+            .gap(px(PAGE_GAP))
+            .child(page_header(cx, tr!("ui.gallery_summary", count)));
         if count == 0 {
             return pane.child(
                 empty_state(
@@ -1978,6 +1947,19 @@ impl Studio {
         })
     }
 }
+impl Studio {
+    fn page_title(&self) -> &'static str {
+        match self.page {
+            Page::Create => tr!("ui.workspace"),
+            Page::Board => tr!("ui.storyboard"),
+            Page::Jobs => tr!("ui.jobs"),
+            Page::Library => tr!("ui.gallery"),
+            Page::Setup => tr!("ui.engine_models"),
+            Page::Guide => tr!("ui.guide"),
+            Page::Preferences => tr!("ui.settings"),
+        }
+    }
+}
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
@@ -2093,22 +2075,47 @@ impl Render for Studio {
                     .bg(cx.theme().background)
                     .border_color(cx.theme().border)
                     .text_color(cx.theme().foreground)
+                    .pl(px(0.))
                     .child(
-                        row()
+                        div()
+                            .relative()
                             .w_full()
-                            .justify_between()
-                            .pr_4()
+                            .h_full()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Metis H3 Studio"),
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(self.page_title()),
+                                    ),
                             )
                             .child(
                                 row()
-                                    .gap_1()
-                                    .child(glyph(IconName::Cpu, 13., theme.link))
-                                    .child(label(cx, tr!("studio.local"))),
+                                    .w_full()
+                                    .h_full()
+                                    .justify_between()
+                                    .pl(px(80.))
+                                    .pr_4()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Metis H3 Studio"),
+                                    )
+                                    .child(
+                                        row()
+                                            .gap_1()
+                                            .child(glyph(IconName::Cpu, 13., theme.link))
+                                            .child(label(cx, tr!("studio.local"))),
+                                    ),
                             ),
                     ),
             )

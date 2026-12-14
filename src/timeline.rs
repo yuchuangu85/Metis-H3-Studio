@@ -49,35 +49,67 @@ fn range(s: &str) -> Option<(u32, u32)> {
     Some((clock(start)?, clock(end)?))
 }
 
+fn looks_timed(field: &str) -> bool {
+    let field = field.trim();
+    field.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && field.contains(['-', '‐', '‑', '‒', '–', '—', '−', '～', '~', '至'])
+        && (field.ends_with(['s', 'S', '秒']) || field.matches(':').count() == 2)
+}
+
 fn marker(line: &str) -> Marker<'_> {
     let folded = line.trim_start_matches('#').trim().trim_start_matches("**");
-    let shot = ["镜头", "鏡頭", "shot ", "scene "].iter().any(|prefix| {
-        folded
-            .get(..prefix.len())
-            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
-    });
-    if shot && let Some((_, field)) = folded.split_once(['【', '[', '（', '(']) {
-        let Some((value, _)) = field.split_once(['】', ']', '）', ')']) else {
+    let shot_header = ["镜头", "鏡頭", "shot ", "scene "]
+        .iter()
+        .find_map(|prefix| {
+            folded
+                .get(..prefix.len())
+                .filter(|s| s.eq_ignore_ascii_case(prefix))
+                .and_then(|_| {
+                    let rest = folded[prefix.len()..].trim_start();
+                    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+                    (after.len() < rest.len()).then_some(after.trim_start())
+                })
+        });
+    if let Some(rest) = shot_header {
+        if let Some(field) = rest.strip_prefix(['【', '[', '（', '(']) {
+            let Some((value, _)) = field.split_once(['】', ']', '）', ')']) else {
+                return Marker::Invalid;
+            };
+            let (time, name) = value.split_once(['｜', '|']).unwrap_or((value, ""));
+            return range(time).map_or(Marker::Invalid, |(a, b)| Marker::Header(a, b, name.trim()));
+        }
+        if let Some(field) = rest.strip_prefix(['｜', '|']) {
+            let field = field.trim().trim_end_matches("**");
+            for (at, c) in field.char_indices() {
+                if matches!(c, 's' | 'S' | '秒')
+                    && let Some((a, b)) = range(&field[..at + c.len_utf8()])
+                {
+                    let name = field[at + c.len_utf8()..]
+                        .trim()
+                        .trim_start_matches(['｜', '|', ':', '：'])
+                        .trim();
+                    return Marker::Header(a, b, name);
+                }
+            }
             return Marker::Invalid;
-        };
-        let (time, name) = value.split_once(['｜', '|']).unwrap_or((value, ""));
-        return range(time).map_or(Marker::Invalid, |(a, b)| Marker::Header(a, b, name.trim()));
+        }
     }
     let row = folded.strip_prefix('|').unwrap_or(folded).trim_start();
-    if let Some((first, rest)) = row.split_once(['\t', '|', '｜'])
-        && let Some((a, b)) = range(first)
-    {
-        return Marker::Row(a, b, rest.trim().trim_end_matches(['|', '｜']).trim_end());
+    if let Some((first, rest)) = row.split_once(['\t', '|', '｜']) {
+        if let Some((a, b)) = range(first) {
+            return Marker::Row(a, b, rest.trim().trim_end_matches(['|', '｜']).trim_end());
+        }
+        if looks_timed(first) {
+            return Marker::Invalid;
+        }
     }
     // Compact inline headers: "0–4s: prompt" or "00:00–00:04: prompt".
     // Require the units or clock form so aspect ratios and counts aren't temporal cues.
     for (idx, _) in folded.match_indices([':', '：']) {
         let time = folded[..idx].trim_end();
-        if (time.ends_with(['s', 'S', '秒']) || time.matches(':').count() == 2)
-            && let Some((a, b)) = range(time)
-        {
+        if looks_timed(time) {
             let content = folded[idx + folded[idx..].chars().next().unwrap().len_utf8()..].trim();
-            return Marker::Row(a, b, content);
+            return range(time).map_or(Marker::Invalid, |(a, b)| Marker::Row(a, b, content));
         }
     }
     Marker::None
@@ -288,6 +320,16 @@ mod tests {
             parse("| 00:00–00:04 | First |\n00:04–00:08: Second").unwrap()[1].prompt,
             "Second"
         );
+    }
+
+    #[test]
+    fn supports_bold_numbered_headings_but_not_prose() {
+        let shots =
+            parse("**镜头 1｜0–5 秒 落花（远景）**\n> Begin\n**鏡頭 2 | 5–8 秒**\n> End").unwrap();
+        assert_eq!(shots[0].prompt, "Begin");
+        assert_eq!(shots[1].start, 5);
+        assert!(parse("Shot of a lake (close-up)").unwrap().is_empty());
+        assert!(parse("0–2s: A\n2–oops s\tB").is_err());
     }
 
     #[test]

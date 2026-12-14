@@ -314,6 +314,7 @@
   "timed.06": "Metal text to video",
   "timed.07": "Exporting at the requested duration and size",
   "timeline.duration": "The script ends at {0} s, but the output is set to {1} s. Edit the script or choose a matching duration.",
+  "timeline.hint": "For multiple shots, use one line per range, e.g. 0–5s: exterior. Start at zero, and match the last timestamp to the output duration.",
   "timeline.invalid": "Invalid timeline. Use nonempty, contiguous shots from 0 with whole-second timestamps (maximum 64 shots, ending by 300 seconds). Do not mix timed shots and ||.",
   "timeline.join": "Assembling shots in timeline order",
   "timeline.render": "Shot {0}/{1} · {2}–{3} s",
