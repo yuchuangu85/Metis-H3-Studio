@@ -312,7 +312,6 @@ impl Studio {
         });
         cx.spawn(async move |this, cx| {
             let result = pick.await;
-            let mut save: Option<(PathBuf, Settings)> = None;
             let _ = this.update(cx, |u, cx| {
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
@@ -340,7 +339,7 @@ impl Studio {
                             u.download_review = None;
                             u.settings = s;
                             u.notice.clear();
-                            save = Some((u.state_dir.clone(), u.settings.clone()));
+                            u.persist_settings(cx);
                         }
                     }
                     Ok(Ok(_)) => {}
@@ -348,19 +347,25 @@ impl Studio {
                 }
                 cx.notify()
             });
-            if let Some((dir, settings)) = save {
-                let job = cx
-                    .background_executor()
-                    .spawn(async move { crate::save_settings(&dir, &settings) });
-                let result = job.await;
-                let _ = this.update(cx, |u, cx| {
-                    u.notice = match result {
-                        Ok(()) => tr!("state.config_saved").into(),
-                        Err(e) => e,
-                    };
-                    cx.notify();
-                });
-            }
+        })
+        .detach();
+    }
+    /// Persist settings without blocking the UI thread on fsync.
+    pub(super) fn persist_settings(&mut self, cx: &mut Context<Self>) {
+        let dir = self.state_dir.clone();
+        let settings = self.settings.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { crate::save_settings(&dir, &settings) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                u.notice = match result {
+                    Ok(()) => tr!("state.config_saved").into(),
+                    Err(e) => e,
+                };
+                cx.notify();
+            });
         })
         .detach();
     }

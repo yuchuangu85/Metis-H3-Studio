@@ -100,6 +100,7 @@ fn defaults(home: &Path, state: &Path) -> Settings {
             .map(PathBuf::from)
             .unwrap_or_else(|| state.join("models")),
         outputs: home.join("Movies/Metis H3 Studio"),
+        reuse_model: false,
     }
 }
 fn main() {

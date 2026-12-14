@@ -74,7 +74,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         out,
         r.advanced.duration_seconds.ok_or(tr!("timed.03"))?,
         false,
-        &mut crate::engine_session::EngineSession::new(r.frames > 124),
+        &mut crate::engine_session::EngineSession::new(r.frames > 124, s),
     )
     .map(|_| ())
 }

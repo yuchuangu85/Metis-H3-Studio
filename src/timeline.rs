@@ -221,7 +221,8 @@ pub(crate) fn run(
     shots: &[Shot],
 ) -> Result<(), String> {
     let mut clips = Vec::with_capacity(shots.len());
-    let mut session = crate::engine_session::EngineSession::new(shots.len() > 1 || r.frames > 124);
+    let mut session =
+        crate::engine_session::EngineSession::new(shots.len() > 1 || r.frames > 124, s);
     for (index, shot) in shots.iter().enumerate() {
         let seconds = shot.end - shot.start;
         leprintln!(

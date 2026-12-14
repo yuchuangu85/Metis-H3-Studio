@@ -18,10 +18,11 @@ struct Session {
 }
 
 impl EngineSession {
-    pub fn new(enabled: bool) -> Self {
+    pub fn new(enabled: bool, settings: &Settings) -> Self {
+        let env_enabled = std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1");
         Self {
             child: None,
-            enabled: enabled && std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1"),
+            enabled: enabled && (settings.reuse_model || env_enabled),
         }
     }
 
@@ -139,6 +140,19 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuse_requires_the_setting_or_environment() {
+        let enabled = Settings {
+            reuse_model: true,
+            ..Default::default()
+        };
+        assert!(EngineSession::new(true, &enabled).enabled);
+        assert!(!EngineSession::new(false, &enabled).enabled);
+        if std::env::var_os("METIS_MODEL_REUSE").is_none() {
+            assert!(!EngineSession::new(true, &Settings::default()).enabled);
+        }
+    }
 
     #[test]
     fn one_child_accepts_multiple_requests_and_reports_errors() {

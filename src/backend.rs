@@ -10,6 +10,9 @@ pub struct Settings {
     pub engine: PathBuf,
     pub models: PathBuf,
     pub outputs: PathBuf,
+    /// Reuse the loaded DiT across shots/windows of one job (opt-in).
+    #[serde(default)]
+    pub reuse_model: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
@@ -504,6 +507,13 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
 }
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn settings_without_reuse_flag_default_off() {
+        let s: Settings =
+            serde_json::from_str(r#"{"engine":"/e","models":"/m","outputs":"/o"}"#).unwrap();
+        assert!(!s.reuse_model);
+    }
     use super::*;
     fn req() -> Request {
         Request {

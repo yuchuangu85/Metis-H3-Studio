@@ -25,7 +25,7 @@ pub enum Status {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
     pub id: String,
-    pub request: Request,
+    pub request: Arc<Request>,
     pub settings: Settings,
     pub status: Status,
     pub message: String,
@@ -340,7 +340,7 @@ impl Queue {
             s.jobs.push(Job {
                 id,
                 settings: settings.clone(),
-                request,
+                request: Arc::new(request),
                 status: Status::Queued,
                 message: tr!("queue.waiting").into(),
                 output: None,
@@ -1012,13 +1012,13 @@ mod tests {
                 outputs: s.0.join("out"),
                 ..Default::default()
             },
-            request: Request {
+            request: Arc::new(Request {
                 width: 64,
                 height: 64,
                 frames: 10,
                 prompt: "ok".into(),
                 ..Default::default()
-            },
+            }),
             message: String::new(),
             output: None,
         };
@@ -1048,13 +1048,13 @@ mod tests {
         fs::create_dir_all(&out).unwrap();
         let job = Job {
             id: "published".into(),
-            request: Request {
+            request: Arc::new(Request {
                 width: 64,
                 height: 64,
                 frames: 10,
                 prompt: "ok".into(),
                 ..Default::default()
-            },
+            }),
             settings: Settings {
                 outputs: out.clone(),
                 ..Default::default()

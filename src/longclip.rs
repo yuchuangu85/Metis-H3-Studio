@@ -55,7 +55,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         work,
         out,
         None,
-        &mut crate::engine_session::EngineSession::new(!r.advanced.joint_window),
+        &mut crate::engine_session::EngineSession::new(!r.advanced.joint_window, s),
     )
 }
 /// Apply the requested delivery crop and trim in the last encode, not in every sampling window.

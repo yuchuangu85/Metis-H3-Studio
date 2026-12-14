@@ -394,7 +394,29 @@ impl Studio {
                         tr!("ui.output_dir"),
                         Some(&self.settings.outputs),
                         cx,
-                    )),
+                    ))
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(label(cx, tr!("studio.model_reuse")))
+                            .child(btn(
+                                "reuse-model",
+                                if self.settings.reuse_model {
+                                    tr!("ui.on")
+                                } else {
+                                    tr!("ui.off")
+                                },
+                                self.settings.reuse_model,
+                                cx,
+                                |u, _, cx| {
+                                    u.settings.reuse_model = !u.settings.reuse_model;
+                                    u.notice.clear();
+                                    u.persist_settings(cx);
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                    .child(label(cx, tr!("studio.model_reuse_help"))),
             )
             .when(!self.mode.upscale(), |p| p.child(self.download_panel(cx)))
             .child(inventory)
@@ -1734,14 +1756,14 @@ impl Studio {
     }
 
     fn copy_prompt_button(&self, j: &Job, cx: &Context<Self>) -> impl IntoElement {
-        let prompt = j.request.prompt.clone();
+        let request = j.request.clone();
         btn(
             format!("copy-prompt-{}", j.id),
             tr!("ui.copy_prompt"),
             false,
             cx,
             move |u, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(prompt.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(request.prompt.clone()));
                 u.notice = tr!("ui.prompt_copied").into();
                 cx.notify();
             },
