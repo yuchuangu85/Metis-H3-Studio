@@ -1,0 +1,190 @@
+use super::store::save;
+use super::validate::validate_output;
+use super::*;
+
+pub(super) fn worker(sh: &Shared) {
+    loop {
+        let job = {
+            let mut s = lock(&sh.state);
+            loop {
+                if s.stop || s.fault.is_some() {
+                    return;
+                }
+                if let Some(i) = s.jobs.iter().position(|j| j.status == Status::Queued) {
+                    s.jobs[i].status = Status::Running;
+                    s.jobs[i].message = tr!("queue.loading").into();
+                    if let Err(e) = save(sh, &s.jobs) {
+                        s.jobs[i].status = Status::Failed;
+                        s.jobs[i].message = e.clone();
+                        s.fault = Some(e);
+                        sh.changes.mark(JOBS);
+                        return;
+                    }
+                    sh.changes.mark(JOBS);
+                    break s.jobs[i].clone();
+                }
+                s = sh.wake.wait(s).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let timer = std::time::Instant::now();
+        let result = render(sh, &job);
+        let mut s = lock(&sh.state);
+        let cancelled = s.cancel.take().as_deref() == Some(&job.id);
+        let stop = s.stop;
+        let j = s.jobs.iter_mut().find(|j| j.id == job.id).unwrap();
+        if cancelled || stop {
+            j.status = if cancelled {
+                Status::Cancelled
+            } else {
+                Status::Interrupted
+            };
+            j.message = tr!("queue.stopped").into()
+        } else {
+            match result.and_then(|t| t.publish(j)) {
+                Ok(p) => {
+                    j.status = Status::Done;
+                    j.output = Some(p);
+                    j.message = tr!(
+                        "queue.completed",
+                        format!("{:.1}", timer.elapsed().as_secs_f64())
+                    )
+                }
+                Err(e) => {
+                    j.status = Status::Failed;
+                    j.message = e
+                }
+            }
+        }
+        let pages = JOBS | if j.status == Status::Done { GALLERY } else { 0 };
+        if let Err(e) = save(sh, &s.jobs) {
+            s.jobs.iter_mut().find(|j| j.id == job.id).unwrap().message =
+                tr!("queue.history_error", @e = e);
+            s.fault = Some(e);
+            sh.changes.mark(pages);
+            return;
+        }
+        sh.changes.mark(pages);
+    }
+}
+struct Temp {
+    dir: PathBuf,
+    path: PathBuf,
+}
+impl Temp {
+    fn new(j: &Job) -> Result<Self, String> {
+        let root = &j.settings.outputs;
+        fs::create_dir_all(root).map_err(err)?;
+        let dir = root.join(format!(".metis-{}.partial", j.id));
+        fs::create_dir(&dir).map_err(err)?;
+        let path = dir.join(format!("result.{}", backend::extension(&j.request)));
+        Ok(Self { dir, path })
+    }
+    fn publish(&self, j: &Job) -> Result<PathBuf, String> {
+        let out = j.published_path();
+        fs::hard_link(&self.path, &out).map_err(|e| tr!("queue.publish_error", @e = e))?;
+        if let Some(previews) = out.parent().map(|p| p.join(".metis-previews"))
+            && fs::create_dir_all(&previews).is_ok()
+        {
+            let _ = fs::hard_link(self.dir.join("poster.jpg"), j.poster_path());
+        }
+        Ok(out)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(self.dir.join("parts"));
+        let _ = fs::remove_file(self.dir.join("workflow.json"));
+        let _ = fs::remove_file(self.dir.join("poster.jpg"));
+        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_dir(&self.dir);
+    }
+}
+fn capture(
+    mut r: impl Read + Send + 'static,
+    buf: Arc<Mutex<VecDeque<u8>>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut chunk = [0u8; 1024];
+        while let Ok(n) = r.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            let mut b = lock(&buf);
+            b.extend(&chunk[..n]);
+            let cut = b.len().saturating_sub(4096);
+            b.drain(..cut);
+        }
+    })
+}
+fn tail(b: &Mutex<VecDeque<u8>>) -> String {
+    String::from_utf8_lossy(lock(b).make_contiguous())
+        .trim()
+        .to_owned()
+}
+fn kill_job(c: &mut std::process::Child) {
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    // Child is still ours and unreaped; PGID was set atomically at spawn.
+    unsafe {
+        kill(-(c.id() as i32), 9);
+    }
+    let _ = c.wait();
+}
+
+fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
+    let temp = Temp::new(j)?;
+    let mut cmd = (sh.build)(&j.settings, &j.request, &temp.path)?;
+    let mut c = cmd
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| tr!("queue.spawn_error", @e = e))?;
+    let b = Arc::new(Mutex::new(VecDeque::new()));
+    let a = capture(c.stdout.take().unwrap(), b.clone());
+    let d = capture(c.stderr.take().unwrap(), b.clone());
+    let rc = loop {
+        {
+            let mut s = lock(&sh.state);
+            if s.stop || s.cancel.as_deref() == Some(&j.id) {
+                drop(s);
+                kill_job(&mut c);
+                return Err(tr!("queue.cancelled").into());
+            }
+            let msg = tail(&b);
+            if !msg.is_empty() {
+                let it = s.jobs.iter_mut().find(|it| it.id == j.id).unwrap();
+                if it.message != msg {
+                    it.message = msg;
+                    sh.changes.mark(JOBS);
+                }
+            }
+        }
+        match c.try_wait() {
+            Ok(Some(rc)) => break rc,
+            Ok(None) => thread::sleep(Duration::from_millis(120)),
+            Err(e) => {
+                kill_job(&mut c);
+                return Err(err(e));
+            }
+        }
+    };
+    // Native mmh3 writes/encodes in-process. Never block a GUI shutdown on a foreign pipe owner.
+    for h in [a, d] {
+        if h.is_finished() {
+            let _ = h.join();
+        }
+    }
+    if !rc.success() {
+        return Err(tr!("queue.exit_error", @rc = rc, tail(&b)));
+    }
+    validate_output(
+        &j.request,
+        &temp.path,
+        Some(&temp.dir.join("poster.jpg")),
+        true,
+    )?;
+    Ok(temp)
+}

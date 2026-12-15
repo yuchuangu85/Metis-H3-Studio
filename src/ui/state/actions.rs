@@ -163,7 +163,7 @@ impl Studio {
         let settings = self.settings.clone();
         let job = cx
             .background_executor()
-            .spawn(async move { crate::save_settings(&dir, &settings) });
+            .spawn(async move { crate::storage::save_settings(&dir, &settings) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {

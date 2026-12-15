@@ -2,7 +2,7 @@
 use crate::model::Request;
 use std::path::Path;
 pub fn load(dir: &Path) -> Result<Vec<Request>, String> {
-    Ok(crate::read_json(&dir.join("storyboard.json"))?.unwrap_or_default())
+    Ok(crate::storage::read_json(&dir.join("storyboard.json"))?.unwrap_or_default())
 }
 /// Derive the next storyboard from a snapshot, validate it and persist it.
 pub fn apply(
@@ -19,7 +19,7 @@ pub fn apply(
     if next.len() > 64 {
         return Err(tr!("board.01").into());
     }
-    crate::write_json(dir, "storyboard", &next)?;
+    crate::storage::write_json(dir, "storyboard", &next)?;
     Ok(next)
 }
 

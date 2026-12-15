@@ -22,10 +22,10 @@ pub(super) const DARK_SIDEBAR: u32 = 0x141618;
 
 impl Appearance {
     pub fn load(state: &Path) -> Result<Self, String> {
-        Ok(crate::read_json(&state.join("appearance.json"))?.unwrap_or_default())
+        Ok(crate::storage::read_json(&state.join("appearance.json"))?.unwrap_or_default())
     }
     pub fn save(self, state: &Path) -> Result<(), String> {
-        crate::write_json(state, "appearance", &self)
+        crate::storage::write_json(state, "appearance", &self)
     }
     /// The title bar and client area read the same background token. Changing mode first
     /// resets the component palette, so dark overrides cannot leak into the light theme.

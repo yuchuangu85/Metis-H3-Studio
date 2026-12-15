@@ -90,7 +90,7 @@ impl Downloads {
         }
     }
     pub fn snapshot(&self) -> (bool, String) {
-        let v = crate::lock(&self.view);
+        let v = crate::storage::lock(&self.view);
         (v.active, v.text.clone())
     }
     pub fn cancel(&self) {
@@ -107,7 +107,7 @@ impl Downloads {
             let _ = h.join();
         }
         self.cancel.store(false, Ordering::Release);
-        *crate::lock(&self.view) = View {
+        *crate::storage::lock(&self.view) = View {
             active: true,
             text: tr!("download.05").into(),
         };
@@ -117,7 +117,7 @@ impl Downloads {
         changes.mark(MODELS);
         self.worker = Some(thread::spawn(move || {
             let update = |text: String| {
-                let mut view = crate::lock(&view);
+                let mut view = crate::storage::lock(&view);
                 if view.text != text {
                     view.text = text;
                     drop(view);
@@ -125,7 +125,7 @@ impl Downloads {
                 }
             };
             let result = transfer(&root, &items, &cancel, &update);
-            *crate::lock(&view) = View {
+            *crate::storage::lock(&view) = View {
                 active: false,
                 text: result.unwrap_or_else(|e| e),
             };

@@ -56,7 +56,7 @@ fn index(id: &str) -> Option<usize> {
 }
 pub fn init(state: Option<&Path>) {
     let saved = state.and_then(|dir| {
-        crate::read_json::<String>(&dir.join("locale.json"))
+        crate::json::read_json::<String>(&dir.join("locale.json"))
             .ok()
             .flatten()
     });
@@ -82,7 +82,7 @@ pub fn available() -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 pub fn set(id: &str, state: &Path) -> Result<(), String> {
     let i = index(id).ok_or_else(|| lookup("locale.unsupported").to_string())?;
-    crate::write_json(state, "locale", catalogs()[i].0.as_str())?;
+    crate::json::write_json(state, "locale", catalogs()[i].0.as_str())?;
     ACTIVE.store(i, Ordering::Relaxed);
     Ok(())
 }

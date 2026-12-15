@@ -3,9 +3,11 @@ mod i18n;
 mod backend;
 mod board;
 mod changes;
+mod config;
 mod download;
 mod engine_session;
 mod facefix;
+mod json;
 mod longclip;
 mod media;
 mod model;
@@ -14,6 +16,7 @@ mod queue;
 mod refmod;
 mod repaint;
 mod runtime;
+mod storage;
 mod timed;
 mod timeline;
 mod tools;
@@ -21,92 +24,10 @@ mod ui;
 mod upscale;
 mod validation;
 mod video;
+use config::{MMH3_SHA, defaults};
 use model::Settings;
-use serde::{Serialize, de::DeserializeOwned};
-use std::{
-    env,
-    fs::{self, File},
-    io::Write,
-    path::{Path, PathBuf},
-    sync::{
-        Mutex, MutexGuard,
-        atomic::{AtomicU64, Ordering},
-    },
-};
-/// Mutex access for shared state: a panic elsewhere must not wedge the app.
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-fn write_json<T: Serialize + ?Sized>(dir: &Path, name: &str, value: &T) -> Result<(), String> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // Unique per writer so a leftover from a crashed write can never be reused.
-    let tmp = dir.join(format!(
-        ".{name}.{}.{}.new",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let result = (|| {
-        let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
-        serde_json::to_writer_pretty(&mut f, value).map_err(|e| e.to_string())?;
-        f.write_all(b"\n").map_err(|e| e.to_string())?;
-        f.sync_all().map_err(|e| e.to_string())?;
-        drop(f);
-        fs::rename(&tmp, dir.join(format!("{name}.json"))).map_err(|e| e.to_string())
-    })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // Make the rename itself durable across a power loss.
-    File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| e.to_string())
-}
-fn read_json<T: DeserializeOwned>(p: &Path) -> Result<Option<T>, String> {
-    match File::open(p) {
-        Ok(f) => serde_json::from_reader(f)
-            .map(Some)
-            .map_err(|e| tr!("main.01", @e = e, p.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
-}
-fn save_settings(p: &Path, s: &Settings) -> Result<(), String> {
-    write_json(p, "settings", s)
-}
-const MMH3_SHA: &str = "63594b5070ac7a83403418362c759aab006e207f";
-fn defaults(home: &Path, state: &Path) -> Settings {
-    let mut paths = vec![];
-    if let Some(p) = env::var_os("METIS_MMH3") {
-        paths.push(p.into());
-    }
-    if let Ok(bin) = env::current_exe()
-        && let Some(parent) = bin.parent()
-    {
-        paths.push(parent.join("../Helpers/mmh3"));
-    }
-    paths.extend([
-        state.join("bin/mmh3"),
-        home.join(".cargo/bin/mmh3"),
-        PathBuf::from("/opt/homebrew/bin/mmh3"),
-    ]);
-    if let Some(path) = env::var_os("PATH") {
-        paths.extend(env::split_paths(&path).map(|p| p.join("mmh3")));
-    }
-    Settings {
-        engine: paths
-            .into_iter()
-            .find(|p| backend::executable(p))
-            .and_then(|p| p.canonicalize().ok())
-            .unwrap_or_default(),
-        models: env::var_os("MMH3_MODELS")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| state.join("models")),
-        outputs: home.join("Movies/Metis H3 Studio"),
-        reuse_model: false,
-    }
-}
+use std::{env, path::PathBuf};
+
 fn main() {
     if let Err(e) = start() {
         eprintln!("Metis H3 Studio: {e}");
@@ -158,8 +79,8 @@ fn start() -> Result<(), String> {
     }
     let home = home.ok_or(tr!("main.09"))?;
     let state = state.ok_or(tr!("main.09"))?;
-    let settings: Settings =
-        read_json(&state.join("settings.json"))?.unwrap_or_else(|| defaults(&home, &state));
+    let settings: Settings = storage::read_json(&state.join("settings.json"))?
+        .unwrap_or_else(|| defaults(&home, &state));
     match env::args().nth(1).as_deref() {
         Some("--doctor") => {
             lprintln!(
@@ -220,37 +141,5 @@ fn start() -> Result<(), String> {
             ui::run(queue::Queue::open(state.clone())?, settings, state);
             Ok(())
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn concurrent_json_writes_stay_atomic_and_clean() {
-        let dir = std::env::temp_dir().join(format!("metis-json-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let workers: Vec<_> = (0..4)
-            .map(|worker| {
-                let dir = dir.clone();
-                std::thread::spawn(move || {
-                    for n in 0..25 {
-                        write_json(&dir, "shared", &(worker * 1000 + n)).unwrap();
-                    }
-                })
-            })
-            .collect();
-        for worker in workers {
-            worker.join().unwrap();
-        }
-        let _: i32 = read_json(&dir.join("shared.json")).unwrap().unwrap();
-        let leftovers = fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".new"))
-            .count();
-        assert_eq!(leftovers, 0);
-        fs::remove_dir_all(dir).unwrap();
     }
 }
