@@ -1,6 +1,6 @@
 //! Crop the union of active pixels across the shot, with context margins, without
 //! keeping a video's worth of masks in RAM. Coordinates are on the normalized canvas.
-use crate::{advanced::*, backend::Request};
+use crate::{model::Request, tools::*};
 use std::{
     fs::File,
     io::{BufReader, Read},

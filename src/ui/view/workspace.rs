@@ -5,7 +5,8 @@
 //! visible while the user moves between Generate, Storyboard and Works.
 use super::components::*;
 use super::*;
-use crate::backend::Mode;
+use crate::backend;
+use crate::model::Mode;
 use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};

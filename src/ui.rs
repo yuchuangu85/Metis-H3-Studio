@@ -1,5 +1,6 @@
 use crate::{
-    backend::{self, Mode, Request, Settings},
+    backend,
+    model::{Mode, Request, Settings},
     queue::{Queue, Status},
     timed::Resolution,
 };
@@ -76,7 +77,7 @@ struct Studio {
     advanced: bool,
     custom_duration: bool,
     mode: Mode,
-    workflow: crate::advanced::Options,
+    workflow: crate::model::Options,
     window_frames: Entity<InputState>,
     overlap: Entity<InputState>,
     pins: Entity<InputState>,

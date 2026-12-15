@@ -1,6 +1,7 @@
 // Opt-in, pinned releases only. Never replace a pre-existing user weight.
-use crate::backend::{Request, Settings, components};
+use crate::backend::components;
 use crate::changes::{Changes, MODELS};
+use crate::model::{Request, Settings};
 use serde::Deserialize;
 use std::{
     fs::{self, File},
@@ -301,7 +302,7 @@ pub(crate) fn transfer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::Mode;
+    use crate::model::Mode;
     #[test]
     fn pinned_manifest_and_mode_bundles() {
         let entries = catalog();

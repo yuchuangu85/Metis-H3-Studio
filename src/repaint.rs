@@ -1,6 +1,7 @@
 use crate::{
-    advanced::*,
-    backend::{self, Mode, Request, Settings},
+    backend,
+    model::{Mode, Request, Settings},
+    tools::*,
 };
 use std::path::Path;
 // Use a normalized timebase and canvas for both reference conditioning and composition.
@@ -86,7 +87,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
             } else {
                 (canvas.clone(), raw)
             };
-            let mut c = backend::command(s, &base, &paint)?;
+            let mut c = backend::engine_command(s, &base, &paint)?;
             c.arg("--metis-canvas")
                 .arg(&model_canvas)
                 .arg("--metis-mask")

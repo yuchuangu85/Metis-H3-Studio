@@ -1,8 +1,8 @@
 //! Delivery frames/pixels are distinct from the H3 sampling grid.
 use crate::{
-    advanced::{self, execute, ffmpeg, inspect, video_input},
-    backend::{self, Mode, Request, Settings},
-    longclip,
+    backend, longclip,
+    model::{Mode, Request, Settings},
+    tools::{self, audio_filter, execute, ffmpeg, inspect, video_filter, video_input},
 };
 use std::path::Path;
 
@@ -73,20 +73,22 @@ pub fn grid_frames(seconds: u32) -> Result<u32, String> {
 fn align(seconds: u32) -> u32 {
     5 + (seconds * 24 - 5).div_ceil(17) * 17
 }
-fn internal(r: &Request) -> Result<Request, String> {
+pub(crate) fn validate_shape(r: &Request) -> Result<(), String> {
     let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
     grid_frames(seconds)?;
     validate_timed_request(r, seconds)?;
-    let shots = crate::timeline::shots(r)?;
-    if shots.is_empty() {
-        return engine_request(r, seconds);
-    }
-    for (index, shot) in shots.iter().enumerate() {
-        let seconds = shot.end - shot.start;
-        let delivery = crate::timeline::delivery(r, shot, index);
-        engine_request(&delivery, seconds)?;
-    }
-    Ok(r.clone())
+    Ok(())
+}
+/// Validate one timeline segment. Timeline cuts may be shorter than the
+/// five-second minimum enforced on a standalone timed clip.
+pub(crate) fn validate_segment(r: &Request) -> Result<(), String> {
+    let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
+    engine_request(r, seconds).map(|_| ())
+}
+fn internal(r: &Request) -> Result<Request, String> {
+    let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
+    validate_shape(r)?;
+    engine_request(r, seconds)
 }
 
 fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
@@ -124,15 +126,11 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
 }
 pub fn check(r: &Request) -> Result<(), String> {
     internal(r)?;
-    advanced::local_tool("ffmpeg")?;
-    advanced::local_tool("ffprobe")?;
+    tools::local_tool("ffmpeg")?;
+    tools::local_tool("ffprobe")?;
     Ok(())
 }
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
-    let shots = crate::timeline::shots(r)?;
-    if !shots.is_empty() {
-        return crate::timeline::run(s, r, work, out, &shots);
-    }
     render_clip(
         s,
         r,
@@ -200,18 +198,6 @@ pub(crate) fn render_clip(
     execute(&mut c, tr!("timed.07"))?;
     inspect(out, r, true)?;
     Ok(out.into())
-}
-pub fn video_filter(r: &Request) -> String {
-    format!(
-        "trim=end_frame={},setpts=PTS-STARTPTS,crop={}:{},setsar=1",
-        r.frames, r.width, r.height
-    )
-}
-pub fn audio_filter(r: &Request) -> String {
-    format!(
-        "aresample=48000,apad,atrim=end_sample={},asetpts=N/SR/TB",
-        r.frames * 2000
-    )
 }
 #[cfg(test)]
 mod tests {
@@ -328,8 +314,9 @@ mod tests {
     }
 
     #[test]
-    fn timeline_shots_use_the_same_joint_limit() {
-        assert!(internal(&timed_request(10, 480, "0–10s: puppet")).is_ok());
-        assert!(internal(&timed_request(120, 1080, "0–120s: puppet")).is_err());
+    fn timeline_segments_may_be_shorter_than_a_timed_clip() {
+        let two_seconds = timed_request_for(2, Resolution::new(480, false), "segment");
+        assert!(validate_shape(&two_seconds).is_err());
+        assert!(validate_segment(&two_seconds).is_ok());
     }
 }

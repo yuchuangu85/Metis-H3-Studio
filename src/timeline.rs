@@ -1,8 +1,8 @@
 //! Explicit script time is delivery time, not the H3 latent window grid.
 use crate::{
-    advanced::{execute, ffmpeg, inspect, video_input},
-    backend::{Request, Settings},
+    model::{Request, Settings},
     timed,
+    tools::{execute, ffmpeg, inspect, video_input},
 };
 use std::{
     fs,

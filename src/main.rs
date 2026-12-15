@@ -1,6 +1,5 @@
 #[macro_use]
 mod i18n;
-mod advanced;
 mod backend;
 mod board;
 mod changes;
@@ -9,16 +8,20 @@ mod engine_session;
 mod facefix;
 mod longclip;
 mod media;
+mod model;
 mod production;
 mod queue;
 mod refmod;
 mod repaint;
+mod runtime;
 mod timed;
 mod timeline;
+mod tools;
 mod ui;
 mod upscale;
+mod validation;
 mod video;
-use backend::Settings;
+use model::Settings;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     env,
@@ -151,7 +154,7 @@ fn start() -> Result<(), String> {
     if flag == Some("--local-workflow") {
         let spec = PathBuf::from(args.next().ok_or(tr!("main.07"))?);
         let out = PathBuf::from(args.next().ok_or(tr!("main.08"))?);
-        return advanced::run(&spec, &out);
+        return runtime::run(&spec, &out);
     }
     let home = home.ok_or(tr!("main.09"))?;
     let state = state.ok_or(tr!("main.09"))?;
@@ -173,10 +176,10 @@ fn start() -> Result<(), String> {
             for t in ["ffmpeg", "ffprobe"] {
                 println!(
                     "{t}: {}",
-                    advanced::local_tool(t).map_or_else(|s| s, |p| p.display().to_string())
+                    tools::local_tool(t).map_or_else(|s| s, |p| p.display().to_string())
                 )
             }
-            for m in [backend::Mode::SeedVR2, backend::Mode::RelayVSR] {
+            for m in [model::Mode::SeedVR2, model::Mode::RelayVSR] {
                 lprintln!(
                     "main.13",
                     m.name(),

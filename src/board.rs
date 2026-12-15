@@ -1,5 +1,5 @@
 // A shot board persists real parameter snapshots. It does not infer continuity or stitch shots.
-use crate::backend::Request;
+use crate::model::Request;
 use std::path::Path;
 pub fn load(dir: &Path) -> Result<Vec<Request>, String> {
     Ok(crate::read_json(&dir.join("storyboard.json"))?.unwrap_or_default())

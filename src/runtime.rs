@@ -1,0 +1,183 @@
+//! Top-level orchestration: preflight, dispatch, and local workflow execution.
+use crate::{
+    backend::{self, FAST, components, engine_command, executable, file, image_output},
+    model::{Mode, Request, Settings},
+    tools::{execute, local_tool},
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
+    crate::validation::validate(r)?;
+    if let Some(mode) = r.advanced.post_upscale {
+        let post = post_request(r, mode, PathBuf::new())?;
+        crate::upscale::check(&post)?;
+        crate::upscale::scaled_size(r.width, r.height, r.advanced.scale)?;
+        if !image_output(r) {
+            local_tool("ffmpeg")?;
+            local_tool("ffprobe")?;
+        }
+    }
+    if !s.outputs.is_absolute() || s.outputs.exists() && !s.outputs.is_dir() {
+        return Err(tr!("backend.37").into());
+    }
+    if r.mode.upscale() {
+        // Media probing belongs to the background workflow, not to GPUI submission.
+        return Ok(());
+    }
+    if !executable(&s.engine) {
+        return Err(tr!("backend.38").into());
+    }
+    if !s.models.is_absolute() || !s.models.is_dir() {
+        return Err(tr!("backend.39").into());
+    }
+    let missing: Vec<_> = components(s, r)
+        .into_iter()
+        .filter(|p| !file(&s.models.join(p)))
+        .collect();
+    if !missing.is_empty() {
+        let hint = if missing.contains(&FAST) {
+            tr!("backend.40")
+        } else {
+            ""
+        };
+        return Err(tr!("backend.41", @hint = hint, missing.join(tr!("common.list_separator"))));
+    }
+    Ok(())
+}
+pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
+    crate::validation::validate(r)?;
+    if r.mode.workflow()
+        || r.advanced.duration_seconds.is_some()
+        || r.advanced.post_upscale.is_some()
+    {
+        return dispatch(s, r, out);
+    }
+    engine_command(s, r, out)
+}
+pub fn dispatch(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
+    let spec = out.with_file_name("workflow.json");
+    fs::write(
+        &spec,
+        serde_json::to_vec(&(s, r)).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    c.arg("--local-workflow")
+        .arg(spec)
+        .arg(out)
+        .env("METIS_LOCALE", crate::i18n::current());
+    Ok(c)
+}
+pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
+    let (s, r): (Settings, Request) =
+        serde_json::from_slice(&fs::read(spec).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    if (!r.mode.workflow()
+        && !matches!(r.mode, Mode::RefModVideo | Mode::TextVideo)
+        && r.advanced.post_upscale.is_none())
+        || out.exists()
+    {
+        return Err(tr!("advanced.12").into());
+    }
+    preflight(&s, &r)?;
+    let scratch = out.with_file_name("parts");
+    fs::create_dir(&scratch).map_err(|e| e.to_string())?;
+    if let Some(mode) = r.advanced.post_upscale {
+        let mut base = r.clone();
+        base.advanced.post_upscale = None;
+        let input = scratch.join(format!("generated.{}", backend::extension(&base)));
+        run_stage(&s, &base, &scratch, &input)?;
+        crate::media::validate(
+            &input,
+            backend::image_output(&base),
+            !backend::image_output(&base),
+            base.width,
+            base.height,
+            Some(&scratch.join("source-preview.jpg")),
+        )?;
+        let post = post_request(&base, mode, input)?;
+        return crate::upscale::run(&post, &scratch, out);
+    }
+    run_stage(&s, &r, &scratch, out)
+}
+fn post_request(r: &Request, mode: Mode, source: PathBuf) -> Result<Request, String> {
+    if !mode.upscale() || r.mode.upscale() || r.mode == Mode::RefModBake {
+        return Err(tr!("advanced.13").into());
+    }
+    let mut post = r.clone();
+    post.mode = mode;
+    post.advanced.duration_seconds = None;
+    post.advanced.post_upscale = None;
+    post.advanced.source = Some(source);
+    Ok(post)
+}
+fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<(), String> {
+    match r.mode {
+        Mode::TextVideo if r.advanced.duration_seconds.is_some() => {
+            let shots = crate::timeline::shots(r)?;
+            if shots.is_empty() {
+                crate::timed::run(s, r, scratch, out)
+            } else {
+                crate::timeline::run(s, r, scratch, out, &shots)
+            }
+        }
+        Mode::Repaint | Mode::Replace | Mode::ViggleSwap => crate::repaint::run(s, r, scratch, out),
+        Mode::LongClip => crate::longclip::run(s, r, scratch, out),
+        Mode::SeedVR2 | Mode::RelayVSR => crate::upscale::run(r, scratch, out),
+        _ => execute(&mut backend::engine_command(s, r, out)?, tr!("advanced.14")),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::FL;
+
+    fn req() -> Request {
+        Request {
+            prompt: "rainy night; $(literal)".into(),
+            ..Default::default()
+        }
+    }
+    fn args(r: &Request) -> Vec<String> {
+        command(&Settings::default(), r, Path::new("two words.mp4"))
+            .unwrap()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+    #[test]
+    fn explicit_models_and_literal_prompt() {
+        let r = req();
+        let a = args(&r);
+        assert!(a.windows(2).any(|p| p == ["--dit", FL]));
+        assert!(a.windows(2).any(|p| p == ["--prompt", &r.prompt]));
+    }
+    #[test]
+    fn image_default_sigma_and_fast() {
+        let mut r = req();
+        r.mode = Mode::Image;
+        r.steps = 6;
+        let a = args(&r);
+        assert_eq!(a[0], "image");
+        assert!(!a.iter().any(|x| x == "--steps" || x == "--frames"));
+        r.fast = true;
+        assert!(crate::validation::validate(&r).is_err());
+        r.mode = Mode::TextVideo;
+        r.steps = 4;
+        assert!(args(&r).contains(&"--patch".into()));
+    }
+    #[test]
+    fn refuses_missing_conditions_and_off_grid() {
+        let mut r = req();
+        for m in [Mode::Reference, Mode::FirstLast] {
+            r.mode = m;
+            assert!(crate::validation::validate(&r).is_err());
+        }
+        r.mode = Mode::TextVideo;
+        r.frames = 74;
+        assert!(crate::validation::validate(&r).is_err());
+    }
+}

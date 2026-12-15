@@ -1,7 +1,8 @@
 //! Local file contract of the pinned MLX-Swift video runners (see docs).
 use crate::{
-    advanced::*,
-    backend::{self, Mode, Request},
+    backend,
+    model::{Mode, Request},
+    tools::*,
 };
 use std::{path::Path, process::Command};
 /// Developer builds keep each runner next to its own (incompatible) Metal resource bundles.

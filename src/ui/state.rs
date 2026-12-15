@@ -217,7 +217,7 @@ impl Studio {
             advanced: false,
             custom_duration: false,
             mode: r.mode,
-            workflow: crate::advanced::Options {
+            workflow: crate::model::Options {
                 duration_seconds: Some(5),
                 ..Default::default()
             },

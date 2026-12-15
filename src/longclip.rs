@@ -1,6 +1,7 @@
 use crate::{
-    advanced::*,
-    backend::{self, Mode, Request, Settings},
+    backend,
+    model::{Mode, Request, Settings},
+    tools::*,
 };
 use std::path::{Path, PathBuf};
 
@@ -209,14 +210,8 @@ fn merge(
         a = format!("ma{i}");
     }
     if let Some(target) = delivery {
-        filters.push(format!(
-            "[{v}]{}[finalv]",
-            crate::timed::video_filter(target)
-        ));
-        filters.push(format!(
-            "[{a}]{}[finala]",
-            crate::timed::audio_filter(target)
-        ));
+        filters.push(format!("[{v}]{}[finalv]", video_filter(target)));
+        filters.push(format!("[{a}]{}[finala]", audio_filter(target)));
         v = "finalv".into();
         a = "finala".into();
     }

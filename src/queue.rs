@@ -1,6 +1,8 @@
-use crate::backend::{self, Request, Settings};
+use crate::backend;
 use crate::changes::{Changes, GALLERY, JOBS};
 use crate::lock;
+use crate::model::{Mode, Request, Settings};
+use crate::runtime;
 use serde::{Deserialize, Serialize};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
@@ -262,8 +264,8 @@ impl Drop for Owner {
 impl Queue {
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         Self::open_with(dir, |s, r, p| {
-            backend::preflight(s, r)?;
-            backend::command(s, r, p)
+            runtime::preflight(s, r)?;
+            runtime::command(s, r, p)
         })
     }
     fn open_with(dir: PathBuf, build: Build) -> Result<Self, String> {
@@ -322,9 +324,9 @@ impl Queue {
             return Err(tr!("queue.batch_size").into());
         }
         for (i, r) in requests.iter().enumerate() {
-            backend::preflight(&settings, r).map_err(|e| tr!("queue.shot_error", @e = e, i + 1))?;
+            runtime::preflight(&settings, r).map_err(|e| tr!("queue.shot_error", @e = e, i + 1))?;
             if generated_video(r) {
-                crate::advanced::local_tool("ffprobe")?;
+                crate::tools::local_tool("ffprobe")?;
             }
         }
         self.insert_batch(settings, requests)
@@ -668,7 +670,7 @@ fn kill_job(c: &mut std::process::Child) {
     let _ = c.wait();
 }
 fn generated_video(r: &Request) -> bool {
-    !r.mode.upscale() && r.mode != backend::Mode::RefModBake && !backend::image_output(r)
+    !r.mode.upscale() && r.mode != Mode::RefModBake && !backend::image_output(r)
 }
 
 fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
@@ -734,7 +736,7 @@ fn validate_output(
     poster: Option<&Path>,
     fresh: bool,
 ) -> Result<(), String> {
-    if r.mode == backend::Mode::RefModBake {
+    if r.mode == Mode::RefModBake {
         return crate::refmod::check(path);
     }
     let sr = r.mode.upscale();
@@ -754,18 +756,18 @@ fn validate_output(
     let image = backend::image_output(r);
     crate::media::validate(path, image, !sr && !image, w, h, poster)?;
     // Older installations can recover previously published files without ffprobe.
-    if generated_video(r) && (fresh || crate::advanced::local_tool("ffprobe").is_ok()) {
+    if generated_video(r) && (fresh || crate::tools::local_tool("ffprobe").is_ok()) {
         let mut expected = r.clone();
         expected.width = w;
         expected.height = h;
-        crate::advanced::inspect(path, &expected, true)?;
+        crate::tools::inspect(path, &expected, true)?;
     }
     Ok(())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use backend::{Mode, Request};
+    use crate::model::{Mode, Request};
     static NEXT_SANDBOX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     struct Sandbox(PathBuf);
     impl Sandbox {
@@ -1047,7 +1049,7 @@ mod tests {
                 job.settings.clone(),
                 Request {
                     prompt: "wait".into(),
-                    advanced: crate::advanced::Options {
+                    advanced: crate::model::Options {
                         source: Some(files.output.clone()),
                         ..Default::default()
                     },
