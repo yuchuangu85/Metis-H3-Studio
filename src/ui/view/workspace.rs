@@ -540,6 +540,7 @@ fn divider(cx: &Context<Studio>) -> Div {
 impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
+        let show_notice = !self.notice.is_empty() && !self.is_prompt_notice();
         if self.preview_maximized && matches!(self.page, Page::Create | Page::Board) {
             return div()
                 .size_full()
@@ -548,7 +549,7 @@ impl Studio {
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .child(self.titlebar(cx))
-                .when(!self.notice.is_empty(), |p| p.child(self.notice_bar(cx)))
+                .when(show_notice, |p| p.child(self.notice_bar(cx)))
                 .child(self.viewer_panel(cx))
                 .child(self.status_bar(cx));
         }
@@ -561,7 +562,7 @@ impl Studio {
             .text_color(theme.foreground)
             .child(self.titlebar(cx))
             .child(self.toolbar(width, cx))
-            .when(!self.notice.is_empty(), |p| p.child(self.notice_bar(cx)))
+            .when(show_notice, |p| p.child(self.notice_bar(cx)))
             .child(self.work_area(width, cx))
             .child(self.status_bar(cx))
     }

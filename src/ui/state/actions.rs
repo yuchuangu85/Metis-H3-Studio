@@ -305,6 +305,13 @@ impl Studio {
         if self.submitting {
             return;
         }
+        if !(self.mode.upscale() || self.mode == Mode::RefModBake)
+            && self.prompt.read(cx).value().trim().is_empty()
+        {
+            self.notice = tr!("ui.prompt_needed").into();
+            cx.notify();
+            return;
+        }
         let request = match self.request(cx) {
             Ok(request) => request,
             Err(e) => {

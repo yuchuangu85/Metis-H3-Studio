@@ -1,6 +1,14 @@
 use super::*;
 
 impl Studio {
+    pub(super) fn is_prompt_notice(&self) -> bool {
+        self.notice == tr!("ui.prompt_needed")
+    }
+
+    fn prompt_hint_visible(&self, cx: &Context<Self>) -> bool {
+        self.is_prompt_notice() && self.prompt.read(cx).value().trim().is_empty()
+    }
+
     pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let ready = backend::executable(&self.settings.engine);
@@ -103,9 +111,24 @@ impl Studio {
                     .min_w_0()
                     .flex()
                     .items_center()
+                    .gap(px(10.))
                     .overflow_hidden()
                     .px(px(10.))
-                    .child(counts_row),
+                    .child(counts_row)
+                    .when(self.prompt_hint_visible(cx), |p| {
+                        p.child(
+                            row()
+                                .flex_shrink_0()
+                                .gap(px(4.))
+                                .child(glyph(IconName::Info, 11., theme.warning))
+                                .child(
+                                    div()
+                                        .text_size(px(10.5))
+                                        .text_color(theme.warning)
+                                        .child(tr!("ui.prompt_needed")),
+                                ),
+                        )
+                    }),
             )
             .child(current)
     }
