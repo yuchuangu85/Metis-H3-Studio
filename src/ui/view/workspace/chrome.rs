@@ -1,0 +1,458 @@
+use super::*;
+
+impl Studio {
+    pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let ready = backend::executable(&self.settings.engine);
+        let engine_label = if ready {
+            tr!("studio.local")
+        } else {
+            tr!("ui.check_models")
+        };
+        let (counts, current) = self
+            .queue
+            .status_overview(self.selected_job.as_deref(), self.page == Page::Jobs);
+        let mut counts_row = row().items_center().gap(px(9.));
+        for (status, count) in counts {
+            let color = status_color(status, cx);
+            counts_row = counts_row.child(
+                row()
+                    .items_center()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .child(div().size(px(5.)).rounded_full().bg(color))
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.muted_foreground)
+                            .child(crate::ui::status(status)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.foreground)
+                            .child(count.to_string()),
+                    ),
+            );
+        }
+        let engine_status = div()
+            .id("status-engine")
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(10.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .aria_label(tr!("ui.engine_models"))
+            .hover(move |s| s.bg(theme.button_secondary_hover))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|u, _, _, cx| u.open_aux(Page::Setup, cx)))
+            .child(div().size(px(6.)).rounded_full().bg(if ready {
+                theme.success
+            } else {
+                theme.warning
+            }))
+            .child(
+                div()
+                    .text_size(px(10.5))
+                    .text_color(theme.muted_foreground)
+                    .child(engine_label),
+            );
+        let current = row()
+            .items_center()
+            .gap(px(5.))
+            .flex_shrink_0()
+            .pr(px(10.))
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("ui.current_task")),
+            )
+            .when_some(current, |p, status| {
+                let color = status_color(status, cx);
+                p.child(div().size(px(5.)).rounded_full().bg(color)).child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(color)
+                        .child(crate::ui::status(status)),
+                )
+            })
+            .when(current.is_none(), |p| {
+                p.child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("common.not_selected")),
+                )
+            });
+        div()
+            .h(px(26.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .bg(header_bg(cx))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(engine_status)
+            .child(div().w(px(1.)).h(px(12.)).bg(theme.border))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .px(px(10.))
+                    .child(counts_row),
+            )
+            .child(current)
+    }
+
+    pub(super) fn notice_bar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        div()
+            .min_h(px(28.))
+            .flex()
+            .items_center()
+            .px(px(12.))
+            .py(px(5.))
+            .bg(theme.muted)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .line_clamp(2)
+                    .child(self.notice.clone()),
+            )
+    }
+
+    pub(super) fn titlebar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        TitleBar::new()
+            .bg(theme.title_bar)
+            .border_color(theme.title_bar_border)
+            .text_color(theme.foreground)
+            .pl(px(0.))
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(3)
+                    .items_center()
+                    .w_full()
+                    .h_full()
+                    .pl(px(80.))
+                    .pr(px(8.))
+                    .child(
+                        row()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .size(px(20.))
+                                    .rounded(px(4.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(theme.button_primary)
+                                    .child(glyph(
+                                        IconName::Film,
+                                        12.,
+                                        theme.button_primary_foreground,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Metis H3 Studio"),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .justify_center()
+                            .gap(px(2.))
+                            .children(self.workspace_tabs(cx)),
+                    )
+                    .child(
+                        row()
+                            .justify_end()
+                            .gap(px(4.))
+                            .child(icon_button(
+                                "top-guide",
+                                IconName::CircleQuestionMark,
+                                false,
+                                tr!("ui.guide"),
+                                cx,
+                                |u, _, _, cx| u.open_aux(Page::Guide, cx),
+                            ))
+                            .child(icon_button(
+                                "top-preferences",
+                                IconName::Settings,
+                                false,
+                                tr!("ui.settings"),
+                                cx,
+                                |u, _, _, cx| u.open_aux(Page::Preferences, cx),
+                            )),
+                    ),
+            )
+    }
+
+    fn workspace_tabs(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        [
+            (
+                Page::Create,
+                tr!("ui.workspace_generate"),
+                IconName::Clapperboard,
+            ),
+            (
+                Page::Board,
+                tr!("ui.workspace_storyboard"),
+                IconName::Layers,
+            ),
+            (Page::Library, tr!("ui.workspace_gallery"), IconName::Image),
+        ]
+        .into_iter()
+        .map(|(page, label, icon)| {
+            let active = self.page == page;
+            let theme = cx.theme();
+            let color = if active {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            };
+            div()
+                .id(format!("workspace-{page:?}"))
+                .relative()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(13.))
+                .text_size(px(11.5))
+                .text_color(color)
+                .cursor_pointer()
+                .when(active, |p| p.font_weight(FontWeight::SEMIBOLD))
+                .hover(move |s| s.text_color(theme.foreground))
+                .on_click(cx.listener(move |u, _, _, cx| u.go_workspace(page, cx)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(glyph(icon, 12., color))
+                .child(label)
+                .when(active, |p| {
+                    p.child(
+                        div()
+                            .absolute()
+                            .bottom(px(0.))
+                            .left(px(12.))
+                            .right(px(12.))
+                            .h(px(2.))
+                            .rounded(px(1.))
+                            .bg(theme.link),
+                    )
+                })
+                .into_any_element()
+        })
+        .collect()
+    }
+
+    pub(super) fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {
+        match self.page {
+            Page::Create => self.generate_toolbar(width, cx),
+            Page::Board => self.storyboard_toolbar(width, cx),
+            Page::Library => self.gallery_toolbar(cx),
+            _ => self.aux_toolbar(cx),
+        }
+    }
+
+    fn toolbar_root(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        div()
+            .h(px(TOOLBAR_HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(10.))
+            .bg(header_bg(cx))
+            .border_b_1()
+            .border_color(theme.border)
+    }
+
+    fn generate_toolbar(&self, _width: f32, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        self.toolbar_root(cx)
+            .child(
+                row()
+                    .gap(px(4.))
+                    .child(glyph(IconName::Clapperboard, 13., theme.muted_foreground))
+                    .child(
+                        Select::new(&self.mode_select)
+                            .id("mode-select")
+                            .appearance(false)
+                            .small()
+                            .h(px(28.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.foreground)
+                            .bg(theme.transparent)
+                            .border_1()
+                            .border_color(theme.border)
+                            .rounded(px(4.))
+                            .accessibility_label(tr!("ui.mode_label"))
+                            .w(px(220.)),
+                    ),
+            )
+            .child(divider(cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(tr!("ui.workbench")),
+            )
+            .child(badge(cx, tr!("ui.draft")))
+            .child(div().flex_1())
+            .child(icon_button(
+                "toolbar-save",
+                IconName::BookmarkPlus,
+                false,
+                tr!("ui.save_shot"),
+                cx,
+                |u, _, _, cx| u.save_current_shot(cx),
+            ))
+            .child(primary_action(
+                "submit",
+                IconName::Sparkles,
+                tr!("ui.submit"),
+                !self.submitting,
+                cx,
+                |u, _, _, cx| u.submit(cx),
+            ))
+            .child(self.panel_toggles(cx))
+    }
+
+    fn storyboard_toolbar(&self, _width: f32, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        self.toolbar_root(cx)
+            .child(
+                row()
+                    .gap(px(7.))
+                    .child(glyph(IconName::Layers, 13., theme.muted_foreground)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr!("ui.storyboard")),
+            )
+            .child(badge(cx, self.shots.len().to_string()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(10.5))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("ui.storyboard_note")),
+            )
+            .child(div().flex_1())
+            .child(icon_button(
+                "board-save",
+                IconName::BookmarkPlus,
+                false,
+                tr!("ui.save_shot"),
+                cx,
+                |u, _, _, cx| u.save_current_shot(cx),
+            ))
+            .child(primary_action(
+                "board-submit",
+                IconName::ListVideo,
+                tr!("ui.queue_board"),
+                !self.shots.is_empty() && !self.submitting,
+                cx,
+                |u, _, _, cx| u.submit_board(cx),
+            ))
+            .child(self.panel_toggles(cx))
+    }
+
+    fn gallery_toolbar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let (count, _) = self.queue.recent_jobs(120, true);
+        self.toolbar_root(cx)
+            .child(
+                row()
+                    .gap(px(7.))
+                    .child(glyph(IconName::Image, 13., theme.muted_foreground)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr!("ui.all_works")),
+            )
+            .child(badge(cx, count.to_string()))
+            .child(div().flex_1())
+            .child(tooltip_slot(cx, tr!("ui.gallery_summary")))
+            .child(self.panel_toggles(cx))
+    }
+
+    fn panel_toggles(&self, cx: &Context<Self>) -> Div {
+        row()
+            .gap(px(2.))
+            .child(divider(cx))
+            .child(icon_button(
+                "panel-browser",
+                IconName::PanelLeft,
+                self.browser_open,
+                tr!("ui.panel_browser"),
+                cx,
+                |u, _, _, cx| {
+                    u.browser_open = !u.browser_open;
+                    cx.notify();
+                },
+            ))
+            .child(icon_button(
+                "panel-inspector",
+                IconName::SlidersHorizontal,
+                self.inspector_open,
+                tr!("ui.panel_inspector"),
+                cx,
+                |u, _, _, cx| {
+                    u.inspector_open = !u.inspector_open;
+                    cx.notify();
+                },
+            ))
+            .child(icon_button(
+                "panel-queue",
+                IconName::ListVideo,
+                self.queue_open,
+                tr!("ui.panel_queue"),
+                cx,
+                |u, _, _, cx| {
+                    u.queue_open = !u.queue_open;
+                    cx.notify();
+                },
+            ))
+    }
+
+    fn aux_toolbar(&self, cx: &Context<Self>) -> Div {
+        self.toolbar_root(cx)
+            .child(icon_button(
+                "aux-back",
+                IconName::ArrowLeft,
+                false,
+                tr!("ui.back"),
+                cx,
+                |u, _, _, cx| u.back_to_workspace(cx),
+            ))
+            .child(divider(cx))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.page_title()),
+            )
+            .child(div().flex_1())
+    }
+}
