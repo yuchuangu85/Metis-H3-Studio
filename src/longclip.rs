@@ -37,6 +37,9 @@ pub fn check(r: &Request) -> Result<(), String> {
     if r.advanced.joint_window && b.len() != 1 {
         return Err(tr!("longclip.04").into());
     }
+    if !r.advanced.joint_window && b.len() != windows.len() {
+        return Err(tr!("longclip.03").into());
+    }
     if r.advanced.joint_window {
         let time = (u64::from(r.frames) - 5) / 17 * 5 + 2;
         let bytes = time
@@ -47,6 +50,26 @@ pub fn check(r: &Request) -> Result<(), String> {
         }
     }
     Ok(())
+}
+/// Pick the smallest native window that lets one prompt run as a single joint
+/// timeline. Larger windows trade attention cost for covering long clips
+/// without falling back to replaying the same prompt in separate windows.
+pub fn fit_joint_window(r: &Request) -> Result<u32, String> {
+    if r.prompt.contains("||") {
+        return Err(tr!("longclip.04").into());
+    }
+    let mut window = 124;
+    while window <= 1025 && window < r.frames {
+        let mut candidate = r.clone();
+        candidate.advanced.window = window;
+        candidate.advanced.joint_window = true;
+        if plan(&candidate).is_ok() {
+            check(&candidate)?;
+            return Ok(window);
+        }
+        window += 17;
+    }
+    Err(tr!("longclip.02", @limit = 16))
 }
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
     run_to(
@@ -67,14 +90,25 @@ pub fn run_to(
     delivery: Option<&Request>,
     session: &mut crate::engine_session::EngineSession,
 ) -> Result<(), String> {
+    check(r)?;
     if r.advanced.joint_window {
-        let mut c = backend::engine_command(s, r, out)?;
+        let engine_out = if delivery.is_some() {
+            work.join("joint.mp4")
+        } else {
+            out.to_path_buf()
+        };
+        let mut c = backend::engine_command(s, r, &engine_out)?;
         c.arg("--metis-joint-window")
             .arg(r.advanced.window.to_string())
             .arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
         execute(&mut c, tr!("longclip.06"))?;
-        return inspect(out, r, true);
+        if let Some(target) = delivery {
+            // Joint inference works on the engine's native grid. The timed
+            // delivery still needs the exact output canvas and frame count.
+            return merge(&[engine_out], &[(0, r.frames)], r, Some(target), out, false);
+        }
+        return inspect(&engine_out, r, true);
     }
     let spans = plan(r)?;
     let beats = beats(&r.prompt, spans.len())?;
@@ -241,5 +275,23 @@ mod tests {
         );
         r.frames = u32::MAX;
         assert!(plan(&r).is_err());
+    }
+
+    #[test]
+    fn relay_requires_one_segment_per_window() {
+        let mut r = Request {
+            frames: 56,
+            ..Default::default()
+        };
+        r.advanced.window = 22;
+        r.advanced.overlap = 5;
+        r.prompt = "beat1 || beat2".into();
+        assert!(check(&r).is_err());
+        r.prompt = "beat1 || beat2 || beat3".into();
+        assert!(check(&r).is_ok());
+        r.advanced.joint_window = true;
+        assert!(check(&r).is_err());
+        r.prompt = "one continuous shot".into();
+        assert!(check(&r).is_ok());
     }
 }

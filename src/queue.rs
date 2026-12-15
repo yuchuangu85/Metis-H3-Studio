@@ -22,6 +22,24 @@ pub enum Status {
     Cancelled,
     Interrupted,
 }
+const STATUS_ORDER: [Status; 6] = [
+    Status::Queued,
+    Status::Running,
+    Status::Done,
+    Status::Failed,
+    Status::Cancelled,
+    Status::Interrupted,
+];
+fn status_index(status: Status) -> usize {
+    match status {
+        Status::Queued => 0,
+        Status::Running => 1,
+        Status::Done => 2,
+        Status::Failed => 3,
+        Status::Cancelled => 4,
+        Status::Interrupted => 5,
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
     pub id: String,
@@ -370,6 +388,53 @@ impl Queue {
             state.jobs.len()
         };
         (total, matching.take(limit).cloned().collect())
+    }
+    /// Jobs that the left browser can actually offer as recent work. Failed,
+    /// cancelled and missing outputs stay in the task history but must not
+    /// look like available results after a deletion.
+    pub fn recent_browser_jobs(&self, limit: usize) -> (usize, Vec<Job>) {
+        let state = lock(&self.0.shared.state);
+        let matching = state.jobs.iter().rev().filter(|job| match job.status {
+            Status::Queued | Status::Running => true,
+            Status::Done => job.output.as_ref().is_some_and(|path| path.is_file()),
+            Status::Failed | Status::Cancelled | Status::Interrupted => false,
+        });
+        let total = matching.clone().count();
+        (total, matching.take(limit).cloned().collect())
+    }
+    /// Per-status task counts plus the status of the selected task. When no
+    /// task is selected, use the newest finished task (or the newest task on
+    /// the full task list) so the status bar always describes what is shown.
+    pub fn status_overview(
+        &self,
+        selected: Option<&str>,
+        latest_any: bool,
+    ) -> ([(Status, usize); 6], Option<Status>) {
+        let state = lock(&self.0.shared.state);
+        let mut counts = [0usize; 6];
+        for job in &state.jobs {
+            counts[status_index(job.status)] += 1;
+        }
+        let mut current = selected
+            .and_then(|id| state.jobs.iter().find(|job| job.id == id))
+            .map(|job| job.status);
+        if current.is_none() {
+            current = if latest_any {
+                state.jobs.last().map(|job| job.status)
+            } else {
+                state
+                    .jobs
+                    .iter()
+                    .rev()
+                    .find(|job| job.status == Status::Done)
+                    .or_else(|| state.jobs.last())
+                    .map(|job| job.status)
+            };
+        }
+        (
+            STATUS_ORDER.map(|status| (status, counts[status_index(status)])),
+            current,
+        )
     }
     #[cfg(test)]
     fn jobs(&self) -> Vec<Job> {
@@ -802,6 +867,62 @@ mod tests {
         drop(q);
         let q = Queue::open_with(s.0.clone(), fixture).unwrap();
         assert_eq!(q.jobs().len(), 3);
+    }
+
+    #[test]
+    fn browser_recent_jobs_only_offers_available_outputs() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let ok = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+        let failed = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+        assert_eq!(q.recent_browser_jobs(10).0, 1);
+        assert!(
+            !q.recent_browser_jobs(10)
+                .1
+                .iter()
+                .any(|job| job.id == failed.id)
+        );
+        fs::remove_file(ok.published_path()).unwrap();
+        let (total, rows) = q.recent_browser_jobs(10);
+        assert_eq!(total, 0);
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn status_overview_counts_and_selects_the_visible_job() {
+        let s = Sandbox::new();
+        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+        let done = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+        let failed = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+        let (counts, current) = q.status_overview(Some(&failed.id), false);
+        assert_eq!(current, Some(Status::Failed));
+        let count = |status| {
+            counts
+                .iter()
+                .find(|(candidate, _)| *candidate == status)
+                .map(|(_, count)| *count)
+                .unwrap()
+        };
+        assert_eq!(count(Status::Queued), 0);
+        assert_eq!(count(Status::Running), 0);
+        assert_eq!(count(Status::Done), 1);
+        assert_eq!(count(Status::Failed), 1);
+        assert_eq!(count(Status::Cancelled), 0);
+        assert_eq!(count(Status::Interrupted), 0);
+        assert_eq!(
+            q.status_overview(None, false).1,
+            Some(Status::Done),
+            "empty selection falls back to the displayed finished work"
+        );
+        assert_eq!(
+            q.status_overview(Some(&done.id), false).1,
+            Some(Status::Done)
+        );
+        assert_eq!(
+            q.status_overview(None, true).1,
+            Some(Status::Failed),
+            "full task list falls back to its newest row"
+        );
     }
 
     #[test]

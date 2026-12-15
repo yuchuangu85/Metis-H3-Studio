@@ -38,8 +38,10 @@ fn main() {
         "ImageIO",
         "CoreGraphics",
         "CoreMedia",
+        "CoreVideo",
         "AppKit",
         "AVKit",
+        "QuartzCore",
     ] {
         println!("cargo:rustc-link-lib=framework={f}");
     }

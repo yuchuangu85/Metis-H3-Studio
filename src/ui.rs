@@ -57,6 +57,16 @@ struct Studio {
     page: Page,
     last_workspace: Page,
     selected_job: Option<String>,
+    preview_video: Option<crate::video::Player>,
+    preview_video_path: Option<PathBuf>,
+    preview_video_frame: Option<crate::video::Frame>,
+    preview_video_playing: bool,
+    preview_video_muted: bool,
+    preview_video_time: f64,
+    preview_video_duration: f64,
+    preview_video_fps: f64,
+    preview_video_refresh: u8,
+    preview_maximized: bool,
     browser_open: bool,
     inspector_open: bool,
     queue_open: bool,
@@ -127,7 +137,11 @@ fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<I
 fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<TextareaState> {
     cx.new(|cx| {
         TextareaState::new(w, cx)
-            .auto_grow(3, 7)
+            // The inspector renders the prompt in a fixed 84 px box. Cap the
+            // auto-grow height at the three rows that fit there so longer
+            // prompts scroll inside the field instead of painting over the
+            // sections below it.
+            .auto_grow(3, 3)
             .placeholder(tr!("common.prompt_placeholder"))
             .default_value(v)
     })
@@ -177,17 +191,25 @@ gpui_kit::assets::icon_assets!(
         Layers,
         ListVideo,
         LoaderCircle,
+        Maximize,
         Maximize2,
+        Minimize,
         Monitor,
         Moon,
         PanelLeft,
+        Pause,
+        Play,
         Plus,
         Settings,
+        SkipBack,
+        SkipForward,
         SlidersHorizontal,
         Sparkles,
         Sun,
         Trash,
-        TriangleAlert
+        TriangleAlert,
+        Volume,
+        VolumeX
     ]
 );
 

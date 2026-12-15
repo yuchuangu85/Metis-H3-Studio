@@ -9,7 +9,10 @@ use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_kit::component::{ActiveTheme, Sizable};
-use gpui_kit::{AnyElement, ClickEvent, MouseButton};
+use gpui_kit::{
+    AnyElement, Bounds, ClickEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+};
+use std::{cell::Cell, rc::Rc};
 
 const BROWSER_WIDTH: f32 = 228.;
 const BROWSER_COMPACT_WIDTH: f32 = 196.;
@@ -42,23 +45,98 @@ fn viewer_bg(cx: &Context<Studio>) -> Hsla {
     }
 }
 
+fn viewer_controls_bg(cx: &Context<Studio>) -> Hsla {
+    if cx.theme().mode.is_dark() {
+        rgb(0x111315).into()
+    } else {
+        rgb(0xe4e6e1).into()
+    }
+}
+
+fn gcd(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a.max(1)
+}
+
+fn aspect_ratio_label(width: u32, height: u32) -> String {
+    if width == 0 || height == 0 {
+        return "—".into();
+    }
+    let ratio = width as f64 / height as f64;
+    const COMMON: &[(u32, u32)] = &[
+        (16, 9),
+        (9, 16),
+        (21, 9),
+        (9, 21),
+        (4, 3),
+        (3, 4),
+        (3, 2),
+        (2, 3),
+        (5, 4),
+        (4, 5),
+        (1, 1),
+    ];
+    if let Some((w, h)) = COMMON.iter().find(|(w, h)| {
+        let candidate = *w as f64 / *h as f64;
+        (ratio - candidate).abs() / candidate < 0.025
+    }) {
+        return format!("{w}:{h}");
+    }
+    let divisor = gcd(width, height);
+    format!("{}:{}", width / divisor, height / divisor)
+}
+
+fn video_timecode(seconds: f64, fps: f64) -> String {
+    let seconds = if seconds.is_finite() && seconds > 0.0 {
+        seconds
+    } else {
+        0.0
+    };
+    let fps = if fps.is_finite() && fps > 0.5 {
+        fps.round() as u64
+    } else {
+        24
+    };
+    let total = (seconds * fps as f64).round() as u64;
+    let frames = total % fps;
+    let whole = total / fps;
+    let secs = whole % 60;
+    let mins = (whole / 60) % 60;
+    let hours = whole / 3600;
+    format!("{hours:02}:{mins:02}:{secs:02}:{frames:02}")
+}
+
+fn video_output(job: &Job) -> Option<PathBuf> {
+    if backend::image_output(&job.request) || job.request.mode == Mode::RefModBake {
+        None
+    } else {
+        job.output.clone()
+    }
+}
+
+fn video_duration_hint(job: &Job) -> f64 {
+    if job.request.mode.upscale() {
+        return 0.0;
+    }
+    if let Some(seconds) = job.request.advanced.duration_seconds {
+        seconds as f64
+    } else if job.request.frames > 0 {
+        job.request.frames as f64 / 24.0
+    } else {
+        0.0
+    }
+}
+
 fn mode_icon(mode: Mode) -> IconName {
     match mode {
         Mode::Image => IconName::Image,
         Mode::RefModBake | Mode::RefModVideo => IconName::Layers,
         Mode::SeedVR2 | Mode::RelayVSR => IconName::Sparkles,
         _ => IconName::Clapperboard,
-    }
-}
-
-fn status_icon(status: Status) -> IconName {
-    match status {
-        Status::Done => IconName::CircleCheck,
-        Status::Running => IconName::LoaderCircle,
-        Status::Queued => IconName::Clock,
-        Status::Failed => IconName::TriangleAlert,
-        Status::Cancelled => IconName::CircleX,
-        Status::Interrupted => IconName::TriangleAlert,
     }
 }
 
@@ -169,26 +247,6 @@ fn section_label(cx: &Context<Studio>, text: impl Into<SharedString>, count: Opt
     label
 }
 
-fn status_chip(status: Status, cx: &Context<Studio>) -> Div {
-    let color = status_color(status, cx);
-    let theme = cx.theme();
-    div()
-        .h(px(20.))
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(6.))
-        .flex_shrink_0()
-        .rounded(px(3.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.group_box)
-        .text_size(px(10.))
-        .text_color(color)
-        .child(glyph(status_icon(status), 11., color))
-        .child(crate::ui::status(status))
-}
-
 fn icon_button(
     id: impl Into<SharedString>,
     icon: IconName,
@@ -241,6 +299,72 @@ fn small_icon_button(
         .cursor_pointer()
         .text_color(color)
         .aria_label(label.into())
+        .hover(move |s| s.bg(theme.button_secondary_hover))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
+        .child(glyph(icon, 12., color))
+}
+
+fn viewer_play_button(
+    playing: bool,
+    cx: &Context<Studio>,
+    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let icon = if playing {
+        IconName::Pause
+    } else {
+        IconName::Play
+    };
+    div()
+        .id("viewer-play")
+        .size(px(26.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.button_secondary)
+        .text_color(theme.foreground)
+        .aria_label(if playing {
+            tr!("ui.pause_video")
+        } else {
+            tr!("ui.play_video")
+        })
+        .hover(move |s| s.bg(theme.button_secondary_hover))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
+        .child(glyph(icon, 11., theme.foreground))
+}
+
+fn transport_icon_button(
+    id: impl Into<SharedString>,
+    icon: IconName,
+    active: bool,
+    label: impl Into<SharedString>,
+    cx: &Context<Studio>,
+    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let color = if active {
+        theme.link
+    } else {
+        theme.muted_foreground
+    };
+    div()
+        .id(id.into())
+        .size(px(24.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .aria_label(label.into())
+        .when(active, |p| p.bg(theme.link.opacity(0.14)))
         .hover(move |s| s.bg(theme.button_secondary_hover))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
@@ -395,8 +519,20 @@ fn divider(cx: &Context<Studio>) -> Div {
 
 impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let width: f32 = window.viewport_size().width.into();
         let theme = cx.theme();
+        if self.preview_maximized && matches!(self.page, Page::Create | Page::Board) {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(theme.background)
+                .text_color(theme.foreground)
+                .child(self.titlebar(cx))
+                .when(!self.notice.is_empty(), |p| p.child(self.notice_bar(cx)))
+                .child(self.viewer_panel(cx))
+                .child(self.status_bar(cx));
+        }
+        let width: f32 = window.viewport_size().width.into();
         div()
             .size_full()
             .flex()
@@ -407,6 +543,116 @@ impl Studio {
             .child(self.toolbar(width, cx))
             .when(!self.notice.is_empty(), |p| p.child(self.notice_bar(cx)))
             .child(self.work_area(width, cx))
+            .child(self.status_bar(cx))
+    }
+
+    fn status_bar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let ready = backend::executable(&self.settings.engine);
+        let engine_label = if ready {
+            tr!("studio.local")
+        } else {
+            tr!("ui.check_models")
+        };
+        let (counts, current) = self
+            .queue
+            .status_overview(self.selected_job.as_deref(), self.page == Page::Jobs);
+        let mut counts_row = row().items_center().gap(px(9.));
+        for (status, count) in counts {
+            let color = status_color(status, cx);
+            counts_row = counts_row.child(
+                row()
+                    .items_center()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .child(div().size(px(5.)).rounded_full().bg(color))
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.muted_foreground)
+                            .child(crate::ui::status(status)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.foreground)
+                            .child(count.to_string()),
+                    ),
+            );
+        }
+        let engine_status = div()
+            .id("status-engine")
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(10.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .aria_label(tr!("ui.engine_models"))
+            .hover(move |s| s.bg(theme.button_secondary_hover))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|u, _, _, cx| u.open_aux(Page::Setup, cx)))
+            .child(div().size(px(6.)).rounded_full().bg(if ready {
+                theme.success
+            } else {
+                theme.warning
+            }))
+            .child(
+                div()
+                    .text_size(px(10.5))
+                    .text_color(theme.muted_foreground)
+                    .child(engine_label),
+            );
+        let current = row()
+            .items_center()
+            .gap(px(5.))
+            .flex_shrink_0()
+            .pr(px(10.))
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("ui.current_task")),
+            )
+            .when_some(current, |p, status| {
+                let color = status_color(status, cx);
+                p.child(div().size(px(5.)).rounded_full().bg(color)).child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(color)
+                        .child(crate::ui::status(status)),
+                )
+            })
+            .when(current.is_none(), |p| {
+                p.child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("common.not_selected")),
+                )
+            });
+        div()
+            .h(px(26.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .bg(header_bg(cx))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(engine_status)
+            .child(div().w(px(1.)).h(px(12.)).bg(theme.border))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .px(px(10.))
+                    .child(counts_row),
+            )
+            .child(current)
     }
 
     fn notice_bar(&self, cx: &Context<Self>) -> Div {
@@ -430,12 +676,6 @@ impl Studio {
 
     fn titlebar(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let ready = backend::executable(&self.settings.engine);
-        let engine = if ready {
-            tr!("studio.local")
-        } else {
-            tr!("ui.check_models")
-        };
         TitleBar::new()
             .bg(theme.title_bar)
             .border_color(theme.title_bar_border)
@@ -484,32 +724,6 @@ impl Studio {
                         row()
                             .justify_end()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .id("engine-status")
-                                    .h(px(24.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .px(px(7.))
-                                    .rounded(px(4.))
-                                    .cursor_pointer()
-                                    .text_size(px(10.5))
-                                    .text_color(theme.muted_foreground)
-                                    .hover(move |s| s.bg(theme.button_secondary_hover))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|u, _, _, cx| {
-                                        u.open_aux(Page::Setup, cx);
-                                    }))
-                                    .child(div().size(px(6.)).rounded_full().bg(if ready {
-                                        theme.success
-                                    } else {
-                                        theme.warning
-                                    }))
-                                    .child(engine),
-                            )
                             .child(icon_button(
                                 "top-guide",
                                 IconName::CircleQuestionMark,
@@ -724,7 +938,7 @@ impl Studio {
             )
             .child(badge(cx, count.to_string()))
             .child(div().flex_1())
-            .child(tooltip_slot(cx, tr!("ui.gallery_summary", count)))
+            .child(tooltip_slot(cx, tr!("ui.gallery_summary")))
             .child(self.panel_toggles(cx))
     }
 
@@ -874,7 +1088,7 @@ impl Studio {
 
     fn browser_panel(&self, width: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, recent) = self.queue.recent_jobs(8, false);
+        let (total, recent) = self.queue.recent_browser_jobs(8);
         let mut list = div()
             .id("shot-browser-scroll")
             .flex_1()
@@ -1016,12 +1230,7 @@ impl Studio {
                                     Self::job_specs(job)
                                 )),
                         ),
-                )
-                .child(div().text_color(status_color(job.status, cx)).child(glyph(
-                    status_icon(job.status),
-                    12.,
-                    status_color(job.status, cx),
-                )));
+                );
             list = list.child(row);
         }
 
@@ -1130,12 +1339,481 @@ impl Studio {
             .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
     }
 
+    fn viewer_meta(&self, job: &Job) -> String {
+        let request = &job.request;
+        if request.mode.upscale() || request.mode == Mode::RefModBake {
+            return Self::job_specs(job);
+        }
+        let aspect = aspect_ratio_label(request.width, request.height);
+        let dimensions = format!("{} × {}", request.width, request.height);
+        if backend::image_output(request) {
+            format!("{dimensions} · {aspect}")
+        } else {
+            let fps = if self.preview_video.is_some() {
+                self.preview_video_fps
+            } else {
+                24.0
+            };
+            format!("{dimensions} · {aspect} · {:.0} fps", fps.max(1.0))
+        }
+    }
+
+    /// Keep the inline AVPlayer attached to exactly the video shown in the
+    /// preview. Frames are pulled while playing; metadata follows the player
+    /// so the transport never crosses files.
+    pub(super) fn sync_preview_video(&mut self, window: &mut Window) {
+        let target = if matches!(self.page, Page::Create | Page::Board) {
+            self.preview_job()
+                .as_ref()
+                .and_then(|job| video_output(job).map(|path| (path, video_duration_hint(job))))
+        } else {
+            None
+        };
+        let same_target = match (&target, &self.preview_video_path) {
+            (Some((path, _)), Some(current)) => path == current,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_target {
+            self.stop_preview_video();
+            if let Some((path, hint)) = target {
+                self.preview_video_path = Some(path);
+                self.preview_video_duration = hint;
+                self.preview_video_fps = 24.0;
+                self.preview_video_time = 0.0;
+            }
+        }
+        if self.preview_video_path.is_none() {
+            return;
+        }
+        let Some(player) = self.preview_video.as_ref() else {
+            return;
+        };
+        let duration = player.duration();
+        if duration.is_finite() && duration > 0.0 {
+            self.preview_video_duration = duration;
+        }
+        let fps = player.fps();
+        if fps.is_finite() && fps > 0.0 {
+            self.preview_video_fps = fps;
+        }
+        if player.failed() {
+            self.preview_video = None;
+            self.preview_video_frame = None;
+            self.preview_video_playing = false;
+            self.preview_video_time = 0.0;
+            self.preview_video_refresh = 0;
+            self.notice = tr!("ui.video_failed").into();
+            return;
+        }
+        if player.ended() {
+            self.preview_video_playing = false;
+            if self.preview_video_duration > 0.0 {
+                self.preview_video_time = self.preview_video_duration;
+            }
+            return;
+        }
+        if self.preview_video_playing {
+            let time = player.time();
+            if time.is_finite() {
+                self.preview_video_time = time;
+            }
+            if let Some(frame) = player.next_frame() {
+                self.preview_video_frame = Some(frame);
+            }
+            window.request_animation_frame();
+        } else if self.preview_video_refresh > 0 {
+            let target = self.preview_video_time;
+            if let Some(frame) = player.frame_at(target) {
+                self.preview_video_frame = Some(frame);
+                self.preview_video_refresh = 0;
+            } else {
+                self.preview_video_refresh -= 1;
+                if self.preview_video_refresh > 0 {
+                    window.request_animation_frame();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn stop_preview_video(&mut self) {
+        self.preview_video = None;
+        self.preview_video_path = None;
+        self.preview_video_frame = None;
+        self.preview_video_playing = false;
+        self.preview_video_time = 0.0;
+        self.preview_video_duration = 0.0;
+        self.preview_video_fps = 24.0;
+        self.preview_video_refresh = 0;
+        self.preview_maximized = false;
+    }
+
+    fn ensure_preview_player(&mut self) -> bool {
+        if self.preview_video.is_some() {
+            return true;
+        }
+        let Some(path) = self.preview_video_path.clone() else {
+            return false;
+        };
+        let Some(player) = crate::video::Player::open(&path) else {
+            self.notice = tr!("ui.video_failed").into();
+            return false;
+        };
+        player.set_muted(self.preview_video_muted);
+        let duration = player.duration();
+        if duration.is_finite() && duration > 0.0 {
+            self.preview_video_duration = duration;
+        }
+        let fps = player.fps();
+        if fps.is_finite() && fps > 0.0 {
+            self.preview_video_fps = fps;
+        }
+        self.preview_video = Some(player);
+        true
+    }
+
+    fn toggle_preview_video(&mut self, cx: &mut Context<Self>) {
+        if !self.ensure_preview_player() {
+            cx.notify();
+            return;
+        }
+        if self.preview_video_playing {
+            if let Some(player) = self.preview_video.as_ref() {
+                let time = player.time();
+                if time.is_finite() {
+                    self.preview_video_time = time;
+                }
+                player.pause();
+            }
+            self.preview_video_playing = false;
+        } else if let Some(player) = self.preview_video.as_ref() {
+            if player.ended() {
+                player.seek(0.0);
+                self.preview_video_time = 0.0;
+                self.preview_video_frame = None;
+                self.preview_video_refresh = 0;
+            }
+            player.play();
+            self.preview_video_playing = true;
+        }
+        cx.notify();
+    }
+
+    fn preview_seek_fraction(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        if !self.ensure_preview_player() {
+            cx.notify();
+            return;
+        }
+        let duration = if self.preview_video_duration > 0.0 {
+            self.preview_video_duration
+        } else {
+            self.preview_video
+                .as_ref()
+                .map_or(0.0, |player| player.duration())
+        };
+        if duration <= 0.0 {
+            self.preview_video_refresh = 16;
+            cx.notify();
+            return;
+        }
+        let target = (fraction.clamp(0.0, 1.0) as f64) * duration;
+        if let Some(player) = self.preview_video.as_ref() {
+            player.seek(target);
+        }
+        self.preview_video_time = target;
+        if !self.preview_video_playing {
+            self.preview_video_refresh = 24;
+        }
+        cx.notify();
+    }
+
+    fn preview_step_frame(&mut self, direction: i32, cx: &mut Context<Self>) {
+        if !self.ensure_preview_player() {
+            cx.notify();
+            return;
+        }
+        let fps = if self.preview_video_fps > 0.5 {
+            self.preview_video_fps
+        } else {
+            24.0
+        };
+        if self.preview_video_playing
+            && let Some(player) = self.preview_video.as_ref()
+        {
+            player.pause();
+        }
+        self.preview_video_playing = false;
+        let mut target = self.preview_video_time + direction as f64 / fps;
+        if self.preview_video_duration > 0.0 {
+            target = target.clamp(0.0, self.preview_video_duration);
+        } else {
+            target = target.max(0.0);
+        }
+        if let Some(player) = self.preview_video.as_ref() {
+            player.seek(target);
+        }
+        self.preview_video_time = target;
+        self.preview_video_refresh = 24;
+        cx.notify();
+    }
+
+    fn toggle_preview_mute(&mut self, cx: &mut Context<Self>) {
+        self.preview_video_muted = !self.preview_video_muted;
+        if let Some(player) = self.preview_video.as_ref() {
+            player.set_muted(self.preview_video_muted);
+        }
+        cx.notify();
+    }
+
+    fn toggle_preview_maximized(&mut self, cx: &mut Context<Self>) {
+        if self.preview_video_path.is_none() {
+            return;
+        }
+        self.preview_maximized = !self.preview_maximized;
+        cx.notify();
+    }
+
+    fn viewer_scrub(&self, fraction: f32, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
+        let down = bounds.clone();
+        let moving = bounds.clone();
+        let remember = bounds.clone();
+        div()
+            .id("viewer-scrub")
+            .relative()
+            .h(px(14.))
+            .w_full()
+            .cursor_pointer()
+            .aria_label(tr!("ui.playback_position"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |u, event: &MouseDownEvent, _, cx| {
+                    if let Some(bounds) = down.get() {
+                        let width = f32::from(bounds.size.width);
+                        if width > 0.0 {
+                            let fraction = (f32::from(event.position.x - bounds.origin.x) / width)
+                                .clamp(0., 1.);
+                            u.preview_seek_fraction(fraction, cx);
+                        }
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(move |u, event: &MouseMoveEvent, _, cx| {
+                if !event.dragging() {
+                    return;
+                }
+                if let Some(bounds) = moving.get() {
+                    let width = f32::from(bounds.size.width);
+                    if width > 0.0 {
+                        let fraction =
+                            (f32::from(event.position.x - bounds.origin.x) / width).clamp(0., 1.);
+                        u.preview_seek_fraction(fraction, cx);
+                    }
+                }
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(5.))
+                    .left_0()
+                    .right_0()
+                    .h(px(4.))
+                    .flex()
+                    .justify_between()
+                    .children(
+                        (0..16)
+                            .map(|_| div().w(px(1.)).h_full().bg(theme.foreground.opacity(0.16))),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(6.))
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .bg(theme.border),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(6.))
+                    .left_0()
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .w(relative(fraction))
+                    .bg(theme.link.opacity(0.86)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .left(relative(fraction))
+                    .w(px(1.))
+                    .h(px(10.))
+                    .bg(theme.link_active),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, _| remember.set(Some(bounds)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+    }
+
+    fn viewer_controls(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let duration = self.preview_video_duration.max(0.0);
+        let fps = if self.preview_video_fps > 0.5 {
+            self.preview_video_fps
+        } else {
+            24.0
+        };
+        let time = if self.preview_video_time.is_finite() {
+            self.preview_video_time.max(0.0)
+        } else {
+            0.0
+        };
+        let time = if duration > 0.0 {
+            time.min(duration)
+        } else {
+            time
+        };
+        let fraction = if duration > 0.0 {
+            (time / duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let timecode = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .font_family(theme.mono_font_family.clone())
+            .text_size(px(10.5))
+            .child(
+                div()
+                    .text_color(theme.button_secondary_foreground)
+                    .child(video_timecode(time, fps)),
+            )
+            .child(div().text_color(theme.muted_foreground).child("/"))
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(video_timecode(duration, fps)),
+            );
+        let transport = div()
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .child(timecode),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(transport_icon_button(
+                        "viewer-previous-frame",
+                        IconName::SkipBack,
+                        false,
+                        tr!("ui.previous_frame"),
+                        cx,
+                        |u, _, _, cx| u.preview_step_frame(-1, cx),
+                    ))
+                    .child(viewer_play_button(
+                        self.preview_video_playing,
+                        cx,
+                        |u, _, _, cx| u.toggle_preview_video(cx),
+                    ))
+                    .child(transport_icon_button(
+                        "viewer-next-frame",
+                        IconName::SkipForward,
+                        false,
+                        tr!("ui.next_frame"),
+                        cx,
+                        |u, _, _, cx| u.preview_step_frame(1, cx),
+                    )),
+            )
+            .child(
+                row()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_end()
+                    .gap(px(1.))
+                    .child(transport_icon_button(
+                        "viewer-volume",
+                        if self.preview_video_muted {
+                            IconName::VolumeX
+                        } else {
+                            IconName::Volume
+                        },
+                        self.preview_video_muted,
+                        if self.preview_video_muted {
+                            tr!("ui.unmute")
+                        } else {
+                            tr!("ui.mute")
+                        },
+                        cx,
+                        |u, _, _, cx| u.toggle_preview_mute(cx),
+                    ))
+                    .child(transport_icon_button(
+                        "viewer-maximize",
+                        if self.preview_maximized {
+                            IconName::Minimize
+                        } else {
+                            IconName::Maximize
+                        },
+                        self.preview_maximized,
+                        if self.preview_maximized {
+                            tr!("ui.restore_preview")
+                        } else {
+                            tr!("ui.maximize_preview")
+                        },
+                        cx,
+                        |u, _, _, cx| u.toggle_preview_maximized(cx),
+                    )),
+            );
+        div()
+            .h(px(50.))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .bg(viewer_controls_bg(cx))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .mx(px(12.))
+                    .w_full()
+                    .child(self.viewer_scrub(fraction, cx)),
+            )
+            .child(transport)
+    }
+
     fn viewer_panel(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let job = self.preview_job();
+        let video_path = job.as_ref().and_then(video_output);
+        let video_current = video_path
+            .as_ref()
+            .is_some_and(|path| self.preview_video_path.as_deref() == Some(path.as_path()));
         let meta = job
             .as_ref()
-            .map(Self::job_specs)
+            .map(|job| self.viewer_meta(job))
             .unwrap_or_else(|| tr!("ui.no_preview").to_owned());
         let mut stage = div()
             .flex_1()
@@ -1143,15 +1821,23 @@ impl Studio {
             .flex()
             .items_center()
             .justify_center()
-            .px(px(12.))
-            .py(px(8.))
+            .px(px(14.))
+            .py(px(10.))
             .bg(viewer_bg(cx));
 
         if let Some(job) = &job {
-            if let Some(file) = poster(job) {
-                stage = stage.child(img(file).size_full().object_fit(ObjectFit::Contain));
+            let mut visual = div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center();
+            if video_current && let Some(frame) = self.preview_video_frame.clone() {
+                visual = visual.child(surface(frame).size_full().object_fit(ObjectFit::Contain));
+            } else if let Some(file) = poster(job) {
+                visual = visual.child(img(file).size_full().object_fit(ObjectFit::Contain));
             } else {
-                stage = stage.child(
+                visual = visual.child(
                     div()
                         .flex()
                         .flex_col()
@@ -1170,6 +1856,7 @@ impl Studio {
                         ),
                 );
             }
+            stage = stage.child(visual);
         } else {
             stage = stage.child(
                 div()
@@ -1208,11 +1895,9 @@ impl Studio {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
                     .px(px(11.))
                     .border_b_2()
                     .border_color(theme.link)
-                    .child(glyph(IconName::Clapperboard, 13., theme.muted_foreground))
                     .child(
                         div()
                             .text_size(px(11.))
@@ -1238,14 +1923,14 @@ impl Studio {
                 if image {
                     tr!("ui.view_image")
                 } else {
-                    tr!("ui.play_video")
+                    tr!("ui.open_in_player")
                 },
                 cx,
                 move |u, _, _, cx| u.open(&output, image, cx),
             ));
         }
 
-        div()
+        let mut viewer = div()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -1253,7 +1938,11 @@ impl Studio {
             .flex_col()
             .overflow_hidden()
             .child(head)
-            .child(stage)
+            .child(stage);
+        if video_current {
+            viewer = viewer.child(self.viewer_controls(cx));
+        }
+        viewer
     }
 
     fn inspector_panel(&self, width: f32, cx: &Context<Self>) -> Div {
@@ -1339,11 +2028,9 @@ impl Studio {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .text_size(px(10.))
                     .text_color(theme.muted_foreground)
-                    .child(self.mode.name())
-                    .child(tr!("studio.local")),
+                    .child(self.mode.name()),
             )
     }
 
@@ -2068,47 +2755,37 @@ impl Studio {
                     }))
                     .child(cover)
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .px(px(2.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.5))
-                                            .text_color(theme.foreground)
-                                            .font_weight(if selected {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .truncate()
-                                            .child(job_title(job)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.))
-                                            .text_color(theme.muted_foreground)
-                                            .truncate()
-                                            .child(format!(
-                                                "{} · {}",
-                                                job.request.mode.name(),
-                                                Self::job_specs(job)
-                                            )),
-                                    ),
-                            )
-                            .child(div().text_color(theme.success).child(glyph(
-                                IconName::Check,
-                                12.,
-                                theme.success,
-                            ))),
+                        div().flex().items_center().gap(px(6.)).px(px(2.)).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(theme.foreground)
+                                        .font_weight(if selected {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .truncate()
+                                        .child(job_title(job)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(theme.muted_foreground)
+                                        .truncate()
+                                        .child(format!(
+                                            "{} · {}",
+                                            job.request.mode.name(),
+                                            Self::job_specs(job)
+                                        )),
+                                ),
+                        ),
                     ),
             );
         }
@@ -2281,8 +2958,7 @@ impl Studio {
                                     Self::job_specs(job)
                                 )),
                         ),
-                )
-                .child(status_chip(job.status, cx)),
+                ),
         );
         let mut actions = div()
             .flex()
@@ -2456,8 +3132,7 @@ impl Studio {
                                         Self::job_specs(job)
                                     )),
                             ),
-                    )
-                    .child(status_chip(job.status, cx));
+                    );
                 rows = rows.child(row);
             }
             div()
@@ -2654,13 +3329,6 @@ impl Studio {
                             .text_color(theme.muted_foreground)
                             .truncate()
                             .child(Self::job_specs(job)),
-                    )
-                    .child(
-                        div()
-                            .w(px(86.))
-                            .flex()
-                            .items_center()
-                            .child(status_chip(job.status, cx)),
                     ),
             );
         }
@@ -2681,32 +3349,20 @@ impl Studio {
         let theme = cx.theme();
         let (total, jobs) = self.queue.recent_jobs(1, false);
         let shown = jobs.first();
-        let status = shown.map(|job| job.status);
         let mut left = row().gap(px(6.)).min_w_0().child(glyph(
-            if status == Some(Status::Running) {
-                IconName::LoaderCircle
-            } else {
-                IconName::ListVideo
-            },
+            IconName::ListVideo,
             12.,
-            status.map_or(theme.muted_foreground, |s| status_color(s, cx)),
+            theme.muted_foreground,
         ));
         if let Some(job) = shown {
-            left = left
-                .child(
-                    div()
-                        .min_w_0()
-                        .text_size(px(10.5))
-                        .text_color(theme.foreground)
-                        .truncate()
-                        .child(job_title(job)),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(theme.muted_foreground)
-                        .child(crate::ui::status(job.status)),
-                );
+            left = left.child(
+                div()
+                    .min_w_0()
+                    .text_size(px(10.5))
+                    .text_color(theme.foreground)
+                    .truncate()
+                    .child(job_title(job)),
+            );
         } else {
             left = left.child(
                 div()
@@ -2758,7 +3414,9 @@ impl Studio {
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{GALLERY_GAP, GALLERY_TARGET_WIDTH, gallery_columns};
+    use super::{
+        GALLERY_GAP, GALLERY_TARGET_WIDTH, aspect_ratio_label, gallery_columns, video_timecode,
+    };
 
     #[test]
     fn gallery_columns_follow_the_panel_width() {
@@ -2766,5 +3424,20 @@ mod layout_tests {
         assert_eq!(gallery_columns(four - 1.), 3);
         assert_eq!(gallery_columns(four), 4);
         assert_eq!(gallery_columns(120.), 1);
+    }
+
+    #[test]
+    fn viewer_meta_uses_recognisable_aspect_ratios() {
+        assert_eq!(aspect_ratio_label(854, 480), "16:9");
+        assert_eq!(aspect_ratio_label(1280, 720), "16:9");
+        assert_eq!(aspect_ratio_label(2048, 2048), "1:1");
+        assert_eq!(aspect_ratio_label(720, 1280), "9:16");
+    }
+
+    #[test]
+    fn viewer_timecode_uses_frames_at_the_display_rate() {
+        assert_eq!(video_timecode(5.0, 24.0), "00:00:05:00");
+        assert_eq!(video_timecode(2.0 + 7.0 / 24.0, 24.0), "00:00:02:07");
+        assert_eq!(video_timecode(3661.0, 24.0), "01:01:01:00");
     }
 }

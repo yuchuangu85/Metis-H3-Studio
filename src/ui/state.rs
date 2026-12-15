@@ -323,6 +323,16 @@ impl Studio {
             page: Page::Create,
             last_workspace: Page::Create,
             selected_job,
+            preview_video: None,
+            preview_video_path: None,
+            preview_video_frame: None,
+            preview_video_playing: false,
+            preview_video_muted: false,
+            preview_video_time: 0.0,
+            preview_video_duration: 0.0,
+            preview_video_fps: 24.0,
+            preview_video_refresh: 0,
+            preview_maximized: false,
             browser_open: true,
             inspector_open: true,
             queue_open: true,
@@ -452,6 +462,7 @@ impl Studio {
         }
         self.page = page;
         self.last_workspace = page;
+        self.preview_maximized = false;
         self.browser_open = page == Page::Create;
         self.inspector_open = true;
         self.queue_open = page == Page::Create;
@@ -466,6 +477,7 @@ impl Studio {
             self.last_workspace = self.page;
         }
         self.page = page;
+        self.preview_maximized = false;
         self.notice.clear();
         cx.notify();
     }
@@ -795,6 +807,7 @@ impl Studio {
             cx,
         );
         let queue = self.queue.clone();
+        let deleted_id = id.clone();
         cx.spawn(async move |this, cx| {
             let result = if choice.await == Ok(1) {
                 Some(
@@ -805,9 +818,12 @@ impl Studio {
             } else {
                 None
             };
-            let _ = this.update(cx, |u, cx| {
+            let _ = this.update(cx, move |u, cx| {
                 u.deleting_work = false;
                 if let Some(result) = result {
+                    if result.is_ok() && u.selected_job.as_deref() == Some(deleted_id.as_str()) {
+                        u.selected_job = None;
+                    }
                     u.notice = match result {
                         Ok(()) => tr!("ui.work_deleted").into(),
                         Err(e) => tr!("ui.delete_work_error", @e = e),
@@ -1134,6 +1150,7 @@ impl Studio {
         cx.notify()
     }
     pub(super) fn open(&mut self, p: &Path, image: bool, cx: &mut Context<Self>) {
+        self.stop_preview_video();
         let result = if image {
             p.canonicalize()
                 .and_then(|p| Command::new("/usr/bin/open").arg(p).spawn())
@@ -1146,7 +1163,7 @@ impl Studio {
         };
         if let Err(e) = result {
             self.notice = e;
-            cx.notify()
         }
+        cx.notify();
     }
 }

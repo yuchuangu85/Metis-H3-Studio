@@ -17,6 +17,7 @@ mod timed;
 mod timeline;
 mod ui;
 mod upscale;
+mod video;
 use backend::Settings;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{

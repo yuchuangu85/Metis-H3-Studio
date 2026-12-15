@@ -111,7 +111,7 @@ while [[ $# -gt 0 ]]; do case "$1" in
 --reference) pic=$2;; --prompt) prompt=$2;; --dit) dit=$2;;
 esac; shift 2; done
 case "$prompt" in
-timeline-red) [[ "$out" == */shot-0/part-*.mp4 && "$dit" == *fl2va* && "$steps" == 20 ]];;
+timeline-red) [[ "$out" == */shot-0/joint.mp4 && "$joint" == 124 && "$overlap" == 5 && "$dit" == *fl2va* && "$steps" == 20 ]];;
 timeline-blue) [[ "$out" == */shot-1/grid.mp4 && -z "$tail_in" && -z "$tail_out" && "$n" == 56 ]];;
 timeline-group) [[ "$out" == */grid.mp4 && "$n" == 39 ]];;
 textvideo) [[ -z "$ref" && -z "$pic" && "$dit" == *fl2va* && "$steps" == 20 ]];;
@@ -122,7 +122,7 @@ refpaint) [[ -s "$canvas" && -s "$mask" && -s "$pic" && "$dit" == *ref2va* ]];;
 repaint) [[ -s "$canvas" && -s "$mask" && -z "$ref" && "$dit" == *fl2va* ]];;
 joint) [[ -z "$tail_in" && -z "$tail_out" && "$joint" == 22 && "$overlap" == 5 ]];;
 beat1) [[ "$out" == */part-0.mp4 && -z "$tail_in" && -n "$tail_out" ]];;
-beat2) [[ "$out" != */part-0.mp4 && -s "$tail_in" && -z "$first" ]];;
+beat2|beat3) [[ "$out" != */part-0.mp4 && -s "$tail_in" && -z "$first" ]];;
 *) exit 81;;
 esac
 if [[ -n "$tail_out" ]]; then echo fixture > "$tail_out"; fi
@@ -199,8 +199,8 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
     text["prompt"] = json!("textvideo");
     text["steps"] = json!(20);
     launch(json!([settings, text]), &d.join("h3"), true);
-    // A long first shot exercises real carry/overlap, then the next shot starts
-    // fresh and is trimmed/placed at its exact script boundary.
+    // A long first shot runs as one joint timeline, then the next shot starts
+    // fresh and each shot is trimmed/placed at its exact script boundary.
     let mut timeline = text.clone();
     timeline["advanced"] = json!({"duration_seconds":8});
     timeline["width"] = json!(854);
@@ -320,6 +320,12 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
     req["prompt"] = json!("beat1 || beat2");
     req["frames"] = json!(56);
     req["advanced"] = json!({"window":22,"overlap":5});
+    launch(
+        json!([settings, req]),
+        &d.join("long-missing-segment"),
+        false,
+    );
+    req["prompt"] = json!("beat1 || beat2 || beat3");
     launch(json!([settings, req]), &d.join("long"), true);
     req["advanced"]["joint_window"] = json!(true);
     launch(

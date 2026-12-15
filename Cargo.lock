@@ -3649,6 +3649,8 @@ name = "metis-h3-studio"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "objc2-core-foundation",
+ "objc2-core-video",
  "serde",
  "serde_json",
 ]

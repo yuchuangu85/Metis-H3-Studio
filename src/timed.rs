@@ -30,20 +30,31 @@ fn align(seconds: u32) -> u32 {
 fn internal(r: &Request) -> Result<Request, String> {
     let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
     grid_frames(seconds)?;
+    validate_timed_request(r, seconds)?;
     let shots = crate::timeline::shots(r)?;
-    let base = engine_request(r, seconds)?;
-    if shots.is_empty() && base.mode == Mode::LongClip {
-        longclip::check(&base)?;
+    if shots.is_empty() {
+        return engine_request(r, seconds);
     }
-    Ok(base)
+    for (index, shot) in shots.iter().enumerate() {
+        let seconds = shot.end - shot.start;
+        let delivery = crate::timeline::delivery(r, shot, index);
+        engine_request(&delivery, seconds)?;
+    }
+    Ok(r.clone())
+}
+
+fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
+    let (_, output) = sizes(r.height)?;
+    if r.mode != Mode::TextVideo || (r.width, r.height) != output || r.frames != seconds * 24 {
+        return Err(tr!("timed.04").into());
+    }
+    Ok(())
 }
 
 fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     let frames = align(seconds);
-    let (canvas, output) = sizes(r.height)?;
-    if r.mode != Mode::TextVideo || (r.width, r.height) != output || r.frames != seconds * 24 {
-        return Err(tr!("timed.04").into());
-    }
+    validate_timed_request(r, seconds)?;
+    let (canvas, _) = sizes(r.height)?;
     let mut base = r.clone();
     base.advanced = Default::default();
     (base.width, base.height) = canvas;
@@ -52,7 +63,13 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
         base.mode = Mode::LongClip;
         base.advanced.window = 124;
         base.advanced.overlap = 5;
-        base.advanced.joint_window = false;
+        if r.prompt.contains("||") {
+            base.advanced.joint_window = false;
+            crate::longclip::check(&base)?;
+        } else {
+            base.advanced.joint_window = true;
+            base.advanced.window = crate::longclip::fit_joint_window(&base)?;
+        }
     }
     Ok(base)
 }
@@ -72,7 +89,6 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         r,
         work,
         out,
-        r.advanced.duration_seconds.ok_or(tr!("timed.03"))?,
         false,
         &mut crate::engine_session::EngineSession::new(r.frames > 124, s),
     )
@@ -85,10 +101,10 @@ pub(crate) fn render_clip(
     r: &Request,
     work: &Path,
     out: &Path,
-    seconds: u32,
     defer_crop: bool,
     session: &mut crate::engine_session::EngineSession,
 ) -> Result<std::path::PathBuf, String> {
+    let seconds = r.advanced.duration_seconds.ok_or(tr!("timed.03"))?;
     let base = engine_request(r, seconds)?;
     leprintln!(
         "timed.05",
@@ -151,31 +167,78 @@ pub fn audio_filter(r: &Request) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn timed_request(seconds: u32, height: u32, prompt: &str) -> Request {
+        let (_, (width, height)) = sizes(height).unwrap();
+        let mut r = Request {
+            width,
+            height,
+            frames: seconds * 24,
+            prompt: prompt.into(),
+            ..Default::default()
+        };
+        r.advanced.duration_seconds = Some(seconds);
+        r
+    }
+
     #[test]
-    fn every_duration_fits_bounded_native_windows() {
+    fn single_prompt_long_tasks_use_joint_or_fail_instead_of_relaying() {
         for sec in 5..=300 {
-            for h in HEIGHTS {
-                let (_, (width, height)) = sizes(h).unwrap();
-                let mut r = Request {
-                    width,
-                    height,
-                    frames: sec * 24,
-                    prompt: "puppet".into(),
-                    ..Default::default()
-                };
-                r.advanced.duration_seconds = Some(sec);
-                let base = internal(&r).unwrap();
-                assert!(base.frames >= r.frames && base.frames - r.frames < 17);
-                assert!((base.frames - 5).is_multiple_of(17));
-                assert!(base.width.is_multiple_of(32) && base.height.is_multiple_of(32));
-                if sec > 5 {
-                    assert!(longclip::plan(&base).unwrap().len() <= 64)
-                }
+            let base = internal(&timed_request(sec, 480, "puppet")).unwrap();
+            assert!(base.frames >= sec * 24 && base.frames - sec * 24 < 17);
+            assert!((base.frames - 5).is_multiple_of(17));
+            assert!(base.width.is_multiple_of(32) && base.height.is_multiple_of(32));
+            if sec > 5 {
+                assert_eq!(base.mode, Mode::LongClip);
+                assert!(base.advanced.joint_window, "{sec}");
+                assert!(longclip::plan(&base).unwrap().len() <= 16);
+            }
+        }
+        let eighty = internal(&timed_request(80, 480, "puppet")).unwrap();
+        assert!(eighty.advanced.window > 124, "adaptive window required");
+        let five_minutes = internal(&timed_request(300, 480, "puppet")).unwrap();
+        assert!(five_minutes.advanced.joint_window);
+        assert!(five_minutes.advanced.window >= 464);
+
+        for (sec, height, ok) in [
+            (214, 720, true),
+            (215, 720, false),
+            (96, 1080, true),
+            (97, 1080, false),
+            (300, 720, false),
+            (120, 1080, false),
+        ] {
+            let result = internal(&timed_request(sec, height, "puppet"));
+            assert_eq!(result.is_ok(), ok, "{sec}s {height}p: {result:?}");
+            if let Ok(base) = result
+                && sec > 5
+            {
+                assert!(base.advanced.joint_window);
             }
         }
         for sec in [0, 4, 301, u32::MAX] {
             assert!(grid_frames(sec).is_err())
         }
         assert!(sizes(1440).is_err());
+    }
+
+    #[test]
+    fn explicit_relay_requires_one_prompt_segment_per_window() {
+        let ten = internal(&timed_request(10, 480, "puppet")).unwrap();
+        assert_eq!(ten.mode, Mode::LongClip);
+        assert!(ten.advanced.joint_window);
+
+        let beats = internal(&timed_request(10, 480, "first || second")).unwrap();
+        assert!(!beats.advanced.joint_window);
+        assert_eq!(longclip::plan(&beats).unwrap().len(), 2);
+
+        assert!(internal(&timed_request(10, 480, "first || second || third")).is_err());
+        assert!(internal(&timed_request(10, 480, "first || ")).is_err());
+    }
+
+    #[test]
+    fn timeline_shots_use_the_same_joint_limit() {
+        assert!(internal(&timed_request(10, 480, "0–10s: puppet")).is_ok());
+        assert!(internal(&timed_request(120, 1080, "0–120s: puppet")).is_err());
     }
 }

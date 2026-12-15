@@ -20,6 +20,17 @@ pub(crate) struct Shot {
     pub prompt: String,
 }
 
+pub(crate) fn delivery(r: &Request, shot: &Shot, index: usize) -> Request {
+    let seconds = shot.end - shot.start;
+    let mut delivery = r.clone();
+    delivery.prompt.clone_from(&shot.prompt);
+    delivery.seed = r.seed.wrapping_add((index as u64) << 16);
+    delivery.frames = seconds * 24;
+    delivery.advanced.duration_seconds = Some(seconds);
+    delivery.advanced.post_upscale = None;
+    delivery
+}
+
 enum Marker<'a> {
     Header(u32, u32, &'a str),
     Row(u32, u32, &'a str),
@@ -224,7 +235,6 @@ pub(crate) fn run(
     let mut session =
         crate::engine_session::EngineSession::new(shots.len() > 1 || r.frames > 124, s);
     for (index, shot) in shots.iter().enumerate() {
-        let seconds = shot.end - shot.start;
         leprintln!(
             "timeline.render",
             index + 1,
@@ -232,12 +242,7 @@ pub(crate) fn run(
             shot.start,
             shot.end
         );
-        let mut delivery = r.clone();
-        delivery.prompt.clone_from(&shot.prompt);
-        delivery.seed = r.seed.wrapping_add((index as u64) << 16);
-        delivery.frames = seconds * 24;
-        delivery.advanced.duration_seconds = Some(seconds);
-        delivery.advanced.post_upscale = None;
+        let delivery = delivery(r, shot, index);
         let dir = work.join(format!("shot-{index}"));
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
         let clip = timed::render_clip(
@@ -245,7 +250,6 @@ pub(crate) fn run(
             &delivery,
             &dir,
             &dir.join("result.mp4"),
-            seconds,
             shots.len() > 1,
             &mut session,
         )?;

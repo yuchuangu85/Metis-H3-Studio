@@ -24,13 +24,16 @@ The shell has three persistent work areas in the title bar:
 
 Utility surfaces sit behind the title bar and return to the previous work area:
 
-- engine state opens **引擎与模型 (Engine & Models)**;
+- the bottom status bar's engine indicator opens **引擎与模型 (Engine & Models)**;
 - help opens **参数说明 (Parameter Guide)**;
 - the gear opens **外观与语言 (Settings)**;
 - the queue dock expands into **生成任务 (Tasks)**.
 
 The old sidebar is gone. The title bar carries the work-area switcher; the
 context toolbar carries the generation-mode picker and the one primary action.
+A persistent bottom status bar carries engine availability, per-status task
+counts and the current selected task's status; task rows do not repeat those
+status labels.
 
 ## Generate workspace
 - The shot browser, properties and queue toggles sit at the right end of the
@@ -38,9 +41,16 @@ context toolbar carries the generation-mode picker and the one primary action.
   settings stay in the title bar. Icon-only controls have accessible names.
 - Shot browser: the current workbench row, saved storyboard shots and recent
   results. Saved shots load into the draft; recent results select a preview.
-- Viewer: the poster frame for the selected job, or the latest completed job when
-  nothing is selected. It has no simulated play/scrub controls. "Open in system
-  player" uses the existing native player path.
+  Cancelled, failed and missing outputs stay in the queue/task history but are
+  not offered as available recent results.
+- Viewer: the poster or current frame for the selected job, or the latest completed
+  job when nothing is selected. Video outputs use the design's transport bar:
+  scrubber, frame timecode, previous/next frame, play/pause, mute and an in-app
+  maximized preview. Maximizing hides the browser, inspector, queue and context
+  toolbar while keeping the app title bar and bottom status bar, so the window
+  itself never goes fullscreen.
+  "Open in system player" uses the existing native player path. Still images keep
+  the poster only and do not show video controls.
 - Properties inspector: the current workbench draft, laid out as a compact
   production panel: prompt block with mode meta, **生成** with recipe and
   post-upscale fields, **画布与采样** as a two-column field grid, then a collapsed
@@ -48,8 +58,8 @@ context toolbar carries the generation-mode picker and the one primary action.
   pinned at the bottom. Modes that need source media or references add a compact
   **输入与素材** section above **生成**. `高级` remains a real toggle rather than
   a duplicate form.
-- Queue dock: recent jobs with thumbnail, title, spec and text status. Click a row
-  to preview it; expand to the full task list with the read-only details panel.
+- Queue dock: recent jobs with thumbnail, title and spec. Click a row to preview
+  it; expand to the full task list with the read-only details panel.
 
 ## Storyboard workspace
 The viewer stays above a horizontal storyboard strip. Each card shows its order,
@@ -60,8 +70,8 @@ still independent: the board never implies a stitched sequence.
 
 ## Works workspace
 Completed outputs appear as a contact sheet. Selection moves to the information
-panel, which shows the cover, title, status, prompt, job message and the same
-reuse / play / upscale / copy / delete actions previously shown on every card.
+panel, which shows the cover, title, prompt, job message and the same reuse /
+play / upscale / copy / delete actions previously shown on every card.
 The queue strip remains visible. A selected result never overwrites the current
 workbench draft unless the user explicitly reuses its settings.
 
@@ -83,14 +93,14 @@ workbench draft unless the user explicitly reuses its settings.
 
 ## Components
 Shared shell header, workspace tabs, context toolbar, icon buttons, panel
-headers, list rows, status chips, storyboard cards, gallery cards, job action
-groups and the queue table. `card()` remains for utility pages; the work areas use
-flat panel sections.
+headers, list rows, storyboard cards, gallery cards, job action groups, the queue
+table and the bottom status bar. `card()` remains for utility pages; the work
+areas use flat panel sections.
 
 ## Selection and editing
 - The properties inspector always edits the current workbench draft.
-- Clicking a recent result or queue row changes the viewer preview and the selected
-  job used by read-only surfaces.
+- Clicking a recent result or queue row changes the viewer preview, the selected
+  job used by read-only surfaces, and the status shown in the bottom status bar.
 - Saved storyboard shots load their snapshot into the draft.
 - **Reuse settings** from a completed job loads the snapshot into the draft; the
   original job, output and history remain untouched.
@@ -131,11 +141,11 @@ Rust strings.
 - No new runtime dependencies; use the existing GPUI Kit components.
 - Do not change weights, generation recipes, queue serialization, output validation
   or deletion recovery semantics.
-- Viewer transport controls wait for real embedded playback; the current viewer is
-  poster-only and opens the system player.
+- Inline preview playback uses AVPlayer decode output surfaced into GPUI; stills and
+  non-video artifacts never show transport controls.
 - The layout below 1120 px keeps all panels usable; avoid hiding core actions.
 
 ## Open questions
-- [ ] Embedded AVPlayer playback and transport controls.
+- [ ] Preview keyboard shortcuts and zoom/fit options beyond the compact transport.
 - [ ] Visible hover tooltips for icon-only panel toggles.
 - [ ] Optional saved panel widths and sort/filter controls for the contact sheet.

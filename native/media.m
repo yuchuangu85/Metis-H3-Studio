@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
+#import <QuartzCore/QuartzCore.h>
 // Called off the UI thread. This checks decodability at the start, not all
 // frames.
 int metis_image_size(const char *path, uint32_t *w, uint32_t *h) {
@@ -134,4 +135,159 @@ void metis_play(const char *path) {
   preview.playerView.player = [AVPlayer playerWithURL:url];
   [preview.window makeKeyAndOrderFront:nil];
   [preview.playerView.player play];
+}
+
+// Inline preview playback owned by the Rust UI. The item video output lets
+// GPUI paint decoded frames through its CVPixelBuffer surface path while the
+// same AVPlayer supplies the audio. Every call is made on the main thread.
+@interface MetisInlineVideo : NSObject
+@property(nonatomic, strong) AVPlayer *player;
+@property(nonatomic, strong) AVPlayerItem *item;
+@property(nonatomic, strong) AVPlayerItemVideoOutput *output;
+@property(nonatomic, assign) BOOL ended;
+@property(nonatomic, assign) double cachedFrameRate;
+@end
+@implementation MetisInlineVideo
+- (instancetype)initWithURL:(NSURL *)url {
+  self = [super init];
+  if (!self) return nil;
+  _item = [AVPlayerItem playerItemWithURL:url];
+  _output = [[AVPlayerItemVideoOutput alloc]
+      initWithPixelBufferAttributes:@{
+        (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey :
+            @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+      }];
+  [_item addOutput:_output];
+  _player = [AVPlayer playerWithPlayerItem:_item];
+  _player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
+  [[NSNotificationCenter defaultCenter]
+      addObserver:self
+         selector:@selector(itemDidEnd:)
+             name:AVPlayerItemDidPlayToEndTimeNotification
+           object:_item];
+  return self;
+}
+- (void)itemDidEnd:(NSNotification *)notification {
+  self.ended = YES;
+}
+- (void)dealloc {
+  [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+@end
+
+static MetisInlineVideo *metis_inline_video(void *handle) {
+  return (__bridge MetisInlineVideo *)handle;
+}
+
+void *metis_video_open(const char *path) {
+  NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path
+                                              isDirectory:NO
+                                            relativeToURL:nil];
+  if (!url) return NULL;
+  MetisInlineVideo *video = [[MetisInlineVideo alloc] initWithURL:url];
+  return (__bridge_retained void *)video;
+}
+
+void metis_video_close(void *handle) {
+  if (!handle) return;
+  MetisInlineVideo *video = (__bridge_transfer MetisInlineVideo *)handle;
+  [video.player pause];
+  video.player = nil;
+  video.item = nil;
+  video.output = nil;
+}
+
+void metis_video_play(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (video) [video.player play];
+}
+
+void metis_video_pause(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (video) [video.player pause];
+}
+
+void metis_video_seek(void *handle, double seconds) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return;
+  video.ended = NO;
+  CMTime target = CMTimeMakeWithSeconds(seconds, 600);
+  [video.player seekToTime:target
+            toleranceBefore:kCMTimeZero
+             toleranceAfter:kCMTimeZero
+          completionHandler:nil];
+}
+
+void metis_video_set_muted(void *handle, int muted) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (video) video.player.muted = muted != 0;
+}
+
+double metis_video_time(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return 0;
+  double seconds = CMTimeGetSeconds(video.player.currentTime);
+  return isfinite(seconds) ? seconds : 0;
+}
+
+double metis_video_duration(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return 0;
+  CMTime duration = video.player.currentItem.duration;
+  double seconds = CMTimeGetSeconds(duration);
+  return isfinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
+double metis_video_fps(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return 0;
+  if (video.cachedFrameRate <= 0) {
+    AVAssetTrack *track = [[video.player.currentItem.asset
+        tracksWithMediaType:AVMediaTypeVideo] firstObject];
+    if (track && track.nominalFrameRate > 0) {
+      video.cachedFrameRate = track.nominalFrameRate;
+    }
+  }
+  return video.cachedFrameRate;
+}
+
+int metis_video_ended(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  return video && video.ended ? 1 : 0;
+}
+
+int metis_video_failed(void *handle) {
+  MetisInlineVideo *video = metis_inline_video(handle);
+  return video && video.player.currentItem.status == AVPlayerItemStatusFailed
+             ? 1
+             : 0;
+}
+
+int metis_video_copy_frame(void *handle, void **frame) {
+  if (!frame) return 0;
+  *frame = NULL;
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return 0;
+  CMTime itemTime = [video.output itemTimeForHostTime:CACurrentMediaTime()];
+  if (![video.output hasNewPixelBufferForItemTime:itemTime]) return 0;
+  CVPixelBufferRef buffer = [video.output
+      copyPixelBufferForItemTime:itemTime
+              itemTimeForDisplay:NULL];
+  if (!buffer) return 0;
+  *frame = buffer;
+  return 1;
+}
+
+int metis_video_copy_frame_at_time(void *handle, double seconds, void **frame) {
+  if (!frame) return 0;
+  *frame = NULL;
+  MetisInlineVideo *video = metis_inline_video(handle);
+  if (!video) return 0;
+  CMTime itemTime = CMTimeMakeWithSeconds(seconds, 600);
+  CVPixelBufferRef buffer = [video.output
+      copyPixelBufferForItemTime:itemTime
+              itemTimeForDisplay:NULL];
+  if (!buffer) return 0;
+  *frame = buffer;
+  return 1;
 }

@@ -30,6 +30,11 @@ fn cli_respects_saved_language_and_process_override() {
     assert_ne!(english, traditional);
     assert_ne!(traditional, simplified);
     assert_ne!(english, simplified);
+    for locale in ["de", "fr", "ru", "ko", "ja", "es"] {
+        let output = help(Some(locale));
+        assert!(!output.is_empty(), "{locale}");
+        assert_ne!(output, english, "{locale}");
+    }
 
     fs::write(&preference, "\"zh-Hant\"\n").unwrap();
     assert_eq!(help(None), traditional);

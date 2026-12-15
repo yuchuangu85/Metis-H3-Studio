@@ -153,7 +153,9 @@ mod tests {
     }
     #[test]
     fn catalogs_have_matching_keys_and_placeholders() {
-        for id in ["zh-Hans", "zh-Hant", "en"] {
+        for id in [
+            "zh-Hans", "zh-Hant", "en", "de", "fr", "ru", "ko", "ja", "es",
+        ] {
             assert!(index(id).is_some(), "{id}");
         }
         let reference = &catalogs()[index("zh-Hans").unwrap()].1;

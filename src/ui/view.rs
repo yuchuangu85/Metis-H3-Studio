@@ -1299,6 +1299,7 @@ impl Studio {
 }
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_preview_video(window);
         self.shell(window, cx)
     }
 }
