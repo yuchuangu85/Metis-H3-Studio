@@ -298,10 +298,9 @@ impl Studio {
                     )),
             );
         } else {
-            panel = panel.child(btn(
+            panel = panel.child(primary_btn(
                 "plan-download",
                 tr!("ui.plan_download", self.mode.name()),
-                false,
                 cx,
                 |u, _, cx| u.review_download(cx),
             ));

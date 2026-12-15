@@ -179,6 +179,28 @@ impl Studio {
                         row()
                             .justify_end()
                             .gap(px(4.))
+                            .child(
+                                div()
+                                    .id("top-models")
+                                    .h(px(22.))
+                                    .px(px(7.))
+                                    .rounded(px(4.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .cursor_pointer()
+                                    .text_size(px(10.5))
+                                    .text_color(theme.muted_foreground)
+                                    .hover(move |s| s.bg(theme.button_secondary_hover))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(
+                                        cx.listener(|u, _, _, cx| u.open_aux(Page::Setup, cx)),
+                                    )
+                                    .child(glyph(IconName::Cpu, 12., theme.muted_foreground))
+                                    .child(tr!("ui.engine_models")),
+                            )
                             .child(icon_button(
                                 "top-guide",
                                 IconName::CircleQuestionMark,
