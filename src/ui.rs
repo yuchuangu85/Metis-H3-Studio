@@ -21,6 +21,11 @@ enum Page {
     Guide,
     Preferences,
 }
+impl Page {
+    fn workspace(self) -> bool {
+        matches!(self, Self::Create | Self::Board | Self::Library)
+    }
+}
 #[derive(Debug, Clone, Copy)]
 enum Slot {
     Engine,
@@ -50,6 +55,11 @@ struct Studio {
     settings: Settings,
     state_dir: PathBuf,
     page: Page,
+    last_workspace: Page,
+    selected_job: Option<String>,
+    browser_open: bool,
+    inspector_open: bool,
+    queue_open: bool,
     appearance: Appearance,
     guide_index: usize,
     advanced: bool,
@@ -66,7 +76,9 @@ struct Studio {
     seconds: Entity<InputState>,
     steps: Entity<InputState>,
     step_select: Entity<SelectState<SearchableVec<StepChoice>>>,
+    mode_select: Entity<SelectState<SearchableVec<ModeChoice>>>,
     recipe_select: Entity<SelectState<SearchableVec<RecipeChoice>>>,
+    post_select: Entity<SelectState<SearchableVec<PostChoice>>>,
     duration_select: Entity<SelectState<SearchableVec<DurationChoice>>>,
     resolution_select: Entity<SelectState<SearchableVec<ResolutionChoice>>>,
     seed: Entity<InputState>,
@@ -88,7 +100,9 @@ struct SelectChoice<V> {
 }
 
 type StepChoice = SelectChoice<String>;
+type ModeChoice = SelectChoice<Mode>;
 type RecipeChoice = SelectChoice<&'static str>;
+type PostChoice = SelectChoice<Option<Mode>>;
 type DurationChoice = SelectChoice<String>;
 type ResolutionChoice = SelectChoice<String>;
 
@@ -113,7 +127,7 @@ fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<I
 fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<TextareaState> {
     cx.new(|cx| {
         TextareaState::new(w, cx)
-            .auto_grow(4, 9)
+            .auto_grow(3, 7)
             .placeholder(tr!("common.prompt_placeholder"))
             .default_value(v)
     })
@@ -141,25 +155,39 @@ mod view;
 gpui_kit::assets::icon_assets!(
     StudioIcons,
     [
-        Languages,
-        Sun,
-        Moon,
-        Monitor,
+        ArrowDown,
+        ArrowLeft,
+        ArrowUp,
+        BookmarkPlus,
         Check,
-        Trash,
+        ChevronDown,
+        ChevronUp,
+        CircleCheck,
+        CircleQuestionMark,
+        CircleX,
         Clapperboard,
+        Clock,
+        Cpu,
+        ExternalLink,
+        Film,
+        Image,
+        ImageOff,
+        Info,
+        Languages,
         Layers,
         ListVideo,
-        Image,
-        Cpu,
-        BookOpen,
-        Settings2,
-        Sparkles,
-        ImageOff,
+        LoaderCircle,
+        Maximize2,
+        Monitor,
+        Moon,
+        PanelLeft,
+        Plus,
+        Settings,
         SlidersHorizontal,
-        CirclePlay,
-        Film,
-        ArrowUpRight
+        Sparkles,
+        Sun,
+        Trash,
+        TriangleAlert
     ]
 );
 
@@ -176,7 +204,7 @@ pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
                     title: Some("Metis H3 Studio".into()),
                     ..TitleBar::title_bar_options()
                 }),
-                window_min_size: Some(size(px(810.), px(560.))),
+                window_min_size: Some(size(px(960.), px(640.))),
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(opts, cx, move |w, cx| {

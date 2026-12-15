@@ -63,6 +63,69 @@ impl Studio {
         ])
     }
 
+    pub(super) fn post_options() -> SearchableVec<PostChoice> {
+        SearchableVec::new(vec![
+            PostChoice {
+                value: None,
+                title: tr!("ui.off").into(),
+                disabled: false,
+            },
+            PostChoice {
+                value: Some(Mode::RelayVSR),
+                title: Mode::RelayVSR.name().into(),
+                disabled: false,
+            },
+            PostChoice {
+                value: Some(Mode::SeedVR2),
+                title: Mode::SeedVR2.name().into(),
+                disabled: false,
+            },
+        ])
+    }
+
+    /// Workflows stay grouped when they move from a page-level grid to the
+    /// toolbar picker. The group label is part of the item title so the compact
+    /// control remains self-describing without a second menu level.
+    pub(super) fn mode_options() -> SearchableVec<ModeChoice> {
+        SearchableVec::new(
+            [
+                (
+                    tr!("studio.make"),
+                    &[
+                        Mode::TextVideo,
+                        Mode::FirstLast,
+                        Mode::Reference,
+                        Mode::Image,
+                        Mode::LongClip,
+                    ][..],
+                ),
+                (
+                    tr!("studio.edit"),
+                    &[
+                        Mode::ViggleSwap,
+                        Mode::Replace,
+                        Mode::Repaint,
+                        Mode::SeedVR2,
+                        Mode::RelayVSR,
+                    ][..],
+                ),
+                (
+                    tr!("studio.reference"),
+                    &[Mode::RefModBake, Mode::RefModVideo][..],
+                ),
+            ]
+            .into_iter()
+            .flat_map(|(group, modes)| {
+                modes.iter().copied().map(move |mode| ModeChoice {
+                    value: mode,
+                    title: format!("{group} · {}", mode.name()).into(),
+                    disabled: false,
+                })
+            })
+            .collect::<Vec<_>>(),
+        )
+    }
+
     pub(super) fn new(
         queue: Queue,
         settings: Settings,
@@ -77,14 +140,11 @@ impl Studio {
             loop {
                 let changed = changes.next().await;
                 if this
-                    .update(cx, |ui, cx| {
-                        let page = match ui.page {
-                            Page::Jobs => crate::changes::JOBS,
-                            Page::Library => crate::changes::GALLERY,
-                            Page::Setup => crate::changes::MODELS,
-                            _ => 0,
-                        };
-                        if changed & page != 0 {
+                    .update(cx, |_, cx| {
+                        // The queue dock is visible in every workspace, so job
+                        // transitions must refresh the current view regardless
+                        // of which workspace is open.
+                        if changed != 0 {
                             cx.notify()
                         }
                     })
@@ -117,6 +177,23 @@ impl Studio {
             }
         })
         .detach();
+        let mode_select = cx.new(|cx| {
+            SelectState::new(
+                Self::mode_options(),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                w,
+                cx,
+            )
+        });
+        let mode_subscription = cx.subscribe_in(
+            &mode_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<ModeChoice>>, window, cx| {
+                if let SelectEvent::Confirm(Some(mode)) = event {
+                    this.mode(*mode, window, cx);
+                }
+            },
+        );
         let step_select = cx.new(|cx| {
             SelectState::new(
                 Self::step_options(false),
@@ -128,6 +205,14 @@ impl Studio {
         let recipe_select = cx.new(|cx| {
             SelectState::new(
                 Self::recipe_options(backend::file(&settings.models.join(backend::FAST))),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                w,
+                cx,
+            )
+        });
+        let post_select = cx.new(|cx| {
+            SelectState::new(
+                Self::post_options(),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -200,6 +285,27 @@ impl Studio {
                 }
             },
         );
+        let post_subscription = cx.subscribe_in(
+            &post_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<PostChoice>>, _, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    let value = *value;
+                    if this.workflow.post_upscale != value {
+                        this.workflow.post_upscale = value;
+                        this.workflow.weights = None;
+                        this.workflow.helper = value.and_then(crate::upscale::built_helper);
+                        cx.notify();
+                    }
+                }
+            },
+        );
+        let selected_job = queue
+            .recent_jobs(1, true)
+            .1
+            .into_iter()
+            .next()
+            .map(|job| job.id);
         Self {
             _refresh_task: refresh_task,
             deleting_work: false,
@@ -215,6 +321,11 @@ impl Studio {
             settings,
             state_dir,
             page: Page::Create,
+            last_workspace: Page::Create,
+            selected_job,
+            browser_open: true,
+            inspector_open: true,
+            queue_open: true,
             advanced: false,
             custom_duration: false,
             mode: r.mode,
@@ -231,8 +342,10 @@ impl Studio {
             frames: field(120, w, cx),
             seconds: field(5, w, cx),
             steps: field(r.steps, w, cx),
+            mode_select,
             step_select,
             recipe_select,
+            post_select,
             duration_select,
             resolution_select,
             seed: field(r.seed, w, cx),
@@ -243,9 +356,11 @@ impl Studio {
             lora: None,
             notice: warning,
             _subscriptions: vec![
+                mode_subscription,
                 duration_subscription,
                 resolution_subscription,
                 recipe_subscription,
+                post_subscription,
             ],
         }
     }
@@ -258,12 +373,59 @@ impl Studio {
                 self.prompt.update(cx, |state, cx| {
                     state.set_placeholder(tr!("common.prompt_placeholder"), w, cx);
                 });
+                self.refresh_select_labels(w, cx);
                 self.notice.clear();
                 w.refresh();
             }
             Err(e) => self.notice = tr!("locale.save_error", @e = e),
         }
         cx.notify();
+    }
+    fn refresh_select_labels(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let mode = self.mode_select.read(cx).selected_value().copied();
+        self.mode_select.update(cx, |state, cx| {
+            state.set_items(Self::mode_options(), w, cx);
+            if let Some(mode) = mode {
+                state.set_selected_value(&mode, w, cx);
+            }
+        });
+        let fast = self.fast;
+        let steps = self.step_select.read(cx).selected_value().cloned();
+        self.step_select.update(cx, |state, cx| {
+            state.set_items(Self::step_options(fast), w, cx);
+            if let Some(steps) = steps {
+                state.set_selected_value(&steps, w, cx);
+            }
+        });
+        let patch = backend::file(&self.settings.models.join(backend::FAST));
+        let recipe = self.recipe_select.read(cx).selected_value().copied();
+        self.recipe_select.update(cx, |state, cx| {
+            state.set_items(Self::recipe_options(patch), w, cx);
+            if let Some(recipe) = recipe {
+                state.set_selected_value(&recipe, w, cx);
+            }
+        });
+        let post = self.post_select.read(cx).selected_value().copied();
+        self.post_select.update(cx, |state, cx| {
+            state.set_items(Self::post_options(), w, cx);
+            if let Some(post) = post {
+                state.set_selected_value(&post, w, cx);
+            }
+        });
+        let duration = self.duration_select.read(cx).selected_value().cloned();
+        self.duration_select.update(cx, |state, cx| {
+            state.set_items(Self::duration_options(), w, cx);
+            if let Some(duration) = duration {
+                state.set_selected_value(&duration, w, cx);
+            }
+        });
+        let resolution = self.resolution_select.read(cx).selected_value().cloned();
+        self.resolution_select.update(cx, |state, cx| {
+            state.set_items(Self::resolution_options(), w, cx);
+            if let Some(resolution) = resolution {
+                state.set_selected_value(&resolution, w, cx);
+            }
+        });
     }
     pub(super) fn set_appearance(
         &mut self,
@@ -280,6 +442,55 @@ impl Studio {
             Err(e) => self.notice = tr!("state.appearance_error", @e = e),
         }
         cx.notify();
+    }
+    /// Switch the top-level work area and restore its default panel layout.
+    /// Panel toggles remain available afterwards, so the defaults are only a
+    /// starting point rather than a restriction.
+    pub(super) fn go_workspace(&mut self, page: Page, cx: &mut Context<Self>) {
+        if !page.workspace() {
+            return;
+        }
+        self.page = page;
+        self.last_workspace = page;
+        self.browser_open = page == Page::Create;
+        self.inspector_open = true;
+        self.queue_open = page == Page::Create;
+        self.notice.clear();
+        cx.notify();
+    }
+
+    /// Settings, guide and the expanded task list are utility surfaces. They
+    /// keep the previous workspace so Back returns to where the user was.
+    pub(super) fn open_aux(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page.workspace() {
+            self.last_workspace = self.page;
+        }
+        self.page = page;
+        self.notice.clear();
+        cx.notify();
+    }
+
+    pub(super) fn back_to_workspace(&mut self, cx: &mut Context<Self>) {
+        self.go_workspace(self.last_workspace, cx);
+    }
+
+    pub(super) fn save_current_shot(&mut self, cx: &mut Context<Self>) {
+        let request = match self.request(cx) {
+            Ok(request) => request,
+            Err(e) => {
+                self.notice = e;
+                cx.notify();
+                return;
+            }
+        };
+        if !(request.mode.upscale() || request.mode == Mode::RefModBake)
+            && request.prompt.trim().is_empty()
+        {
+            self.notice = tr!("ui.prompt_needed").into();
+            cx.notify();
+            return;
+        }
+        self.edit_board(cx, move |v| v.push(request), Some(tr!("ui.shot_saved")));
     }
     pub(super) fn verify_weights(&mut self, profile: &'static str, cx: &mut Context<Self>) {
         if self.verifying_weights {
@@ -634,7 +845,6 @@ impl Studio {
                 u.submitting = false;
                 match result {
                     Ok(_) => {
-                        u.page = Page::Jobs;
                         u.notice = tr!("state.queued").into();
                     }
                     Err(e) => u.notice = e,
@@ -664,7 +874,6 @@ impl Studio {
                 match result {
                     Ok(ids) => {
                         u.notice = tr!("ui.queued_shots", ids.len());
-                        u.page = Page::Jobs;
                     }
                     Err(e) => u.notice = e,
                 }
@@ -762,6 +971,9 @@ impl Studio {
         self.recipe_select.update(cx, |state, cx| {
             state.set_selected_value(&"base", w, cx);
         });
+        self.post_select.update(cx, |state, cx| {
+            state.set_selected_value(&None, w, cx);
+        });
         self.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&"5".to_owned(), w, cx);
         });
@@ -794,6 +1006,9 @@ impl Studio {
         }
         self.download_review = None;
         self.mode = m;
+        self.mode_select.update(cx, |state, cx| {
+            state.set_selected_value(&m, w, cx);
+        });
         self.notice.clear();
         cx.notify()
     }
@@ -843,7 +1058,13 @@ impl Studio {
     }
     pub(super) fn load(&mut self, r: &Request, w: &mut Window, cx: &mut Context<Self>) {
         self.mode = r.mode;
+        self.mode_select.update(cx, |state, cx| {
+            state.set_selected_value(&r.mode, w, cx);
+        });
         self.workflow = r.advanced.clone();
+        self.post_select.update(cx, |state, cx| {
+            state.set_selected_value(&r.advanced.post_upscale, w, cx);
+        });
         self.seconds = field(r.advanced.duration_seconds.unwrap_or(5), w, cx);
         self.custom_duration = r
             .advanced
@@ -904,6 +1125,10 @@ impl Studio {
             r.references.clone()
         };
         self.page = Page::Create;
+        self.last_workspace = Page::Create;
+        self.browser_open = true;
+        self.inspector_open = true;
+        self.queue_open = true;
         self.advanced = true;
         self.notice = tr!("state.reused").into();
         cx.notify()
