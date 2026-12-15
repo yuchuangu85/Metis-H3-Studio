@@ -1,5 +1,9 @@
 use super::*;
 
+fn board_ready(shot_count: usize, board_busy: bool, submitting: bool) -> bool {
+    !board_busy && !submitting && shot_count > 0
+}
+
 impl Studio {
     pub(in crate::ui) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         if crate::i18n::current() == id {
@@ -7,7 +11,7 @@ impl Studio {
         }
         match crate::i18n::set(id, &self.state_dir) {
             Ok(()) => {
-                self.prompt.update(cx, |state, cx| {
+                self.form.prompt.update(cx, |state, cx| {
                     state.set_placeholder(tr!("common.prompt_placeholder"), w, cx);
                 });
                 self.refresh_select_labels(w, cx);
@@ -27,7 +31,7 @@ impl Studio {
     ) {
         match mode.save(&self.state_dir) {
             Ok(()) => {
-                self.appearance = mode;
+                self.workspace.appearance = mode;
                 mode.apply(w, cx);
                 self.notice.clear();
             }
@@ -39,15 +43,10 @@ impl Studio {
     /// Panel toggles remain available afterwards, so the defaults are only a
     /// starting point rather than a restriction.
     pub(in crate::ui) fn go_workspace(&mut self, page: Page, cx: &mut Context<Self>) {
-        if !page.workspace() {
+        if !self.workspace.activate(page) {
             return;
         }
-        self.page = page;
-        self.last_workspace = page;
-        self.preview_maximized = false;
-        self.browser_open = page == Page::Create;
-        self.inspector_open = true;
-        self.queue_open = page == Page::Create;
+        self.preview.maximized = false;
         self.notice.clear();
         cx.notify();
     }
@@ -55,21 +54,21 @@ impl Studio {
     /// Settings, guide and the expanded task list are utility surfaces. They
     /// keep the previous workspace so Back returns to where the user was.
     pub(in crate::ui) fn open_aux(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page.workspace() {
-            self.last_workspace = self.page;
+        self.workspace.open_aux(page);
+        if page == Page::Jobs {
+            self.jobs.page_index = 0;
         }
-        self.page = page;
-        self.preview_maximized = false;
+        self.preview.maximized = false;
         self.notice.clear();
         cx.notify();
     }
 
     pub(in crate::ui) fn back_to_workspace(&mut self, cx: &mut Context<Self>) {
-        self.go_workspace(self.last_workspace, cx);
+        self.go_workspace(self.workspace.last_workspace, cx);
     }
 
     pub(in crate::ui) fn save_current_shot(&mut self, cx: &mut Context<Self>) {
-        let request = match self.request(cx) {
+        let request = match self.form.request(cx) {
             Ok(request) => request,
             Err(e) => {
                 self.notice = e;
@@ -88,10 +87,10 @@ impl Studio {
     }
 
     pub(in crate::ui) fn verify_weights(&mut self, profile: &'static str, cx: &mut Context<Self>) {
-        if self.verifying_weights {
+        if self.models.verifying_weights {
             return;
         }
-        self.verifying_weights = true;
+        self.models.verifying_weights = true;
         let root = self.settings.models.clone();
         self.notice = tr!("state.verifying", @profile = profile, root.display());
         let job = cx
@@ -100,7 +99,7 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let message = job.await.unwrap_or_else(|e| e);
             let _ = this.update(cx, |u, cx| {
-                u.verifying_weights = false;
+                u.models.verifying_weights = false;
                 u.notice = message;
                 cx.notify();
             });
@@ -126,24 +125,28 @@ impl Studio {
                         let mut s = u.settings.clone();
                         match slot {
                             Slot::Engine => s.engine = p,
-                            Slot::Models => s.models = p,
+                            Slot::Models => {
+                                s.models = p;
+                                u.models.refresh_patch = true;
+                            }
                             Slot::Outputs => s.outputs = p,
-                            Slot::Source => u.workflow.source = Some(p),
-                            Slot::Mask => u.workflow.mask = Some(p),
-                            Slot::Character => u.refs = vec![p],
-                            Slot::Helper => u.workflow.helper = Some(p),
+                            Slot::Source => u.form.workflow.source = Some(p),
+                            Slot::Mask => u.form.workflow.mask = Some(p),
+                            Slot::Character => u.form.refs = vec![p],
+                            Slot::Helper => u.form.workflow.helper = Some(p),
                             Slot::Modules => u
+                                .form
                                 .workflow
                                 .extra_modules
                                 .extend(paths.into_iter().map(|p| (p, 100))),
-                            Slot::Weights => u.workflow.weights = Some(p),
-                            Slot::First => u.first = Some(p),
-                            Slot::Last => u.last = Some(p),
-                            Slot::References => u.refs.extend(paths),
-                            Slot::Lora => u.lora = Some(p),
+                            Slot::Weights => u.form.workflow.weights = Some(p),
+                            Slot::First => u.form.first = Some(p),
+                            Slot::Last => u.form.last = Some(p),
+                            Slot::References => u.form.refs.extend(paths),
+                            Slot::Lora => u.form.lora = Some(p),
                         }
                         if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
-                            u.download_review = None;
+                            u.models.download_review = None;
                             u.settings = s;
                             u.notice.clear();
                             u.persist_settings(cx);
@@ -178,18 +181,18 @@ impl Studio {
     }
 
     pub(in crate::ui) fn drop_media(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        match self.mode {
+        match self.form.mode {
             Mode::FirstLast | Mode::LongClip => {
                 if let Some(p) = paths.first() {
-                    self.first = Some(p.clone())
+                    self.form.first = Some(p.clone())
                 }
                 if let Some(p) = paths.get(1) {
-                    self.last = Some(p.clone())
+                    self.form.last = Some(p.clone())
                 }
                 self.notice = tr!("ui.dropped_keyframes").into();
             }
             Mode::Image | Mode::Reference => {
-                self.refs.extend_from_slice(paths);
+                self.form.refs.extend_from_slice(paths);
                 self.notice = tr!("ui.dropped_refs", paths.len());
             }
             Mode::Repaint | Mode::ViggleSwap | Mode::Replace | Mode::SeedVR2 | Mode::RelayVSR => {
@@ -201,28 +204,29 @@ impl Studio {
                         .to_ascii_lowercase();
                     match ext.as_str() {
                         "mp4" | "m4v" | "mov"
-                            if self.mode == Mode::Repaint && self.workflow.source.is_some() =>
+                            if self.form.mode == Mode::Repaint
+                                && self.form.workflow.source.is_some() =>
                         {
-                            if self.workflow.mask.is_none() {
-                                self.workflow.mask = Some(p.clone())
+                            if self.form.workflow.mask.is_none() {
+                                self.form.workflow.mask = Some(p.clone())
                             } else {
                                 self.notice = tr!("ui.drop_full").into()
                             }
                         }
-                        "mp4" | "m4v" | "mov" => self.workflow.source = Some(p.clone()),
-                        "png" | "jpg" | "jpeg" if self.mode.upscale() => {
-                            self.workflow.source = Some(p.clone())
+                        "mp4" | "m4v" | "mov" => self.form.workflow.source = Some(p.clone()),
+                        "png" | "jpg" | "jpeg" if self.form.mode.upscale() => {
+                            self.form.workflow.source = Some(p.clone())
                         }
-                        "png" | "jpg" | "jpeg" if self.mode == Mode::Repaint => {
-                            self.workflow.mask = Some(p.clone())
+                        "png" | "jpg" | "jpeg" if self.form.mode == Mode::Repaint => {
+                            self.form.workflow.mask = Some(p.clone())
                         }
                         "png" | "jpg" | "jpeg"
-                            if matches!(self.mode, Mode::ViggleSwap | Mode::Replace) =>
+                            if matches!(self.form.mode, Mode::ViggleSwap | Mode::Replace) =>
                         {
-                            if self.mode == Mode::ViggleSwap {
-                                self.refs.push(p.clone())
+                            if self.form.mode == Mode::ViggleSwap {
+                                self.form.refs.push(p.clone())
                             } else {
-                                self.refs = vec![p.clone()]
+                                self.form.refs = vec![p.clone()]
                             }
                         }
                         _ => {
@@ -231,9 +235,9 @@ impl Studio {
                     }
                 }
             }
-            Mode::RefModBake => self.refs.extend_from_slice(paths),
+            Mode::RefModBake => self.form.refs.extend_from_slice(paths),
             Mode::RefModVideo => {
-                self.workflow.source = paths.first().cloned();
+                self.form.workflow.source = paths.first().cloned();
             }
             Mode::TextVideo => {
                 self.notice = tr!("ui.drop_switch_mode").into();
@@ -243,8 +247,8 @@ impl Studio {
     }
 
     pub(in crate::ui) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::ViggleSwap && !self.pins.read(cx).value().is_empty() {
-            self.pins = field("", w, cx);
+        if self.form.mode == Mode::ViggleSwap && !self.form.pins.read(cx).value().is_empty() {
+            self.form.pins = field("", w, cx);
             self.notice = tr!("state.reordered").into();
         }
     }
@@ -256,10 +260,10 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.deleting_work {
+        if self.jobs.deleting_work {
             return;
         }
-        self.deleting_work = true;
+        self.jobs.deleting_work = true;
         let detail = tr!("ui.delete_work_detail", file.as_str());
         let choice = w.prompt(
             PromptLevel::Warning,
@@ -284,10 +288,11 @@ impl Studio {
                 None
             };
             let _ = this.update(cx, move |u, cx| {
-                u.deleting_work = false;
+                u.jobs.deleting_work = false;
                 if let Some(result) = result {
-                    if result.is_ok() && u.selected_job.as_deref() == Some(deleted_id.as_str()) {
-                        u.selected_job = None;
+                    if result.is_ok() && u.jobs.selected_job.as_deref() == Some(deleted_id.as_str())
+                    {
+                        u.jobs.selected_job = None;
                     }
                     u.notice = match result {
                         Ok(()) => tr!("ui.work_deleted").into(),
@@ -302,17 +307,17 @@ impl Studio {
     }
 
     pub(in crate::ui) fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.submitting {
+        if self.jobs.submitting {
             return;
         }
-        if !(self.mode.upscale() || self.mode == Mode::RefModBake)
-            && self.prompt.read(cx).value().trim().is_empty()
+        if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake)
+            && self.form.prompt.read(cx).value().trim().is_empty()
         {
             self.notice = tr!("ui.prompt_needed").into();
             cx.notify();
             return;
         }
-        let request = match self.request(cx) {
+        let request = match self.form.request(cx) {
             Ok(request) => request,
             Err(e) => {
                 self.notice = e;
@@ -320,7 +325,7 @@ impl Studio {
                 return;
             }
         };
-        self.submitting = true;
+        self.jobs.submitting = true;
         self.notice = tr!("state.queueing").into();
         let queue = self.queue.clone();
         let settings = self.settings.clone();
@@ -330,7 +335,7 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
-                u.submitting = false;
+                u.jobs.submitting = false;
                 match result {
                     Ok(_) => {
                         u.notice = tr!("state.queued").into();
@@ -344,22 +349,30 @@ impl Studio {
         cx.notify();
     }
 
+    pub(in crate::ui) fn can_submit_board(&self) -> bool {
+        board_ready(
+            self.board.shots.len(),
+            self.board.busy,
+            self.jobs.submitting,
+        )
+    }
+
     pub(in crate::ui) fn submit_board(&mut self, cx: &mut Context<Self>) {
-        if self.submitting || self.shots.is_empty() {
+        if !self.can_submit_board() {
             return;
         }
-        self.submitting = true;
+        self.jobs.submitting = true;
         self.notice = tr!("state.queueing").into();
         let queue = self.queue.clone();
         let settings = self.settings.clone();
-        let shots = self.shots.clone();
+        let shots = self.board.shots.clone();
         let job = cx
             .background_executor()
             .spawn(async move { queue.submit_batch(settings, shots) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
-                u.submitting = false;
+                u.jobs.submitting = false;
                 match result {
                     Ok(ids) => {
                         u.notice = tr!("ui.queued_shots", ids.len());
@@ -379,22 +392,22 @@ impl Studio {
         edit: impl FnOnce(&mut Vec<Request>) + Send + 'static,
         saved: Option<&'static str>,
     ) {
-        if self.board_busy {
+        if self.board.busy {
             return;
         }
-        self.board_busy = true;
+        self.board.busy = true;
         let dir = self.state_dir.clone();
-        let shots = self.shots.clone();
+        let shots = self.board.shots.clone();
         let job = cx
             .background_executor()
             .spawn(async move { crate::board::apply(&dir, &shots, edit) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
-                u.board_busy = false;
+                u.board.busy = false;
                 match result {
                     Ok(next) => {
-                        u.shots = next;
+                        u.board.shots = next;
                         if let Some(message) = saved {
                             u.notice = message.into();
                         } else {
@@ -430,7 +443,7 @@ impl Studio {
     }
 
     pub(in crate::ui) fn open(&mut self, p: &Path, image: bool, cx: &mut Context<Self>) {
-        self.stop_preview_video();
+        self.preview.stop();
         let result = if image {
             p.canonicalize()
                 .and_then(|p| Command::new("/usr/bin/open").arg(p).spawn())
@@ -445,5 +458,18 @@ impl Studio {
             self.notice = e;
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::board_ready;
+
+    #[test]
+    fn storyboard_submission_requires_saved_shots_and_idle_queue_action() {
+        assert!(board_ready(1, false, false));
+        assert!(!board_ready(0, false, false));
+        assert!(!board_ready(1, true, false));
+        assert!(!board_ready(1, false, true));
     }
 }

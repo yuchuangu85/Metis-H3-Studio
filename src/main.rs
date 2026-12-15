@@ -77,29 +77,16 @@ fn start() -> Result<(), String> {
         let out = PathBuf::from(args.next().ok_or(tr!("main.08"))?);
         return runtime::run(&spec, &out);
     }
+    if flag == Some("--help") {
+        lprintln!("main.17");
+        return Ok(());
+    }
     let home = home.ok_or(tr!("main.09"))?;
     let state = state.ok_or(tr!("main.09"))?;
-    let settings_path = state.join("settings.json");
-    let (mut settings, loaded_settings) = match storage::read_json::<Settings>(&settings_path)? {
-        Some(settings) => (settings, true),
-        None => (defaults(&home, &state), false),
-    };
-    let legacy_models = state.join("models");
-    if loaded_settings && settings.models == legacy_models {
-        match config::migrate_legacy_models(&home, &state) {
-            Ok(()) => {
-                settings.models = config::models_dir(&home);
-                if let Err(e) = storage::save_settings(&state, &settings) {
-                    eprintln!("Metis H3 Studio: could not save migrated settings: {e}");
-                }
-            }
-            Err(e) => eprintln!("Metis H3 Studio: could not migrate models: {e}"),
-        }
-    } else if !loaded_settings && let Err(e) = config::migrate_legacy_models(&home, &state) {
-        eprintln!("Metis H3 Studio: could not migrate models: {e}");
-    }
-    match env::args().nth(1).as_deref() {
+    match flag {
         Some("--doctor") => {
+            let settings = storage::read_json::<Settings>(&state.join("settings.json"))?
+                .unwrap_or_else(|| defaults(&home, &state));
             lprintln!(
                 "main.10", @MMH3_SHA = MMH3_SHA,
                 settings.engine.display(),
@@ -149,13 +136,11 @@ fn start() -> Result<(), String> {
             }
             Ok(())
         }
-        Some("--help") => {
-            lprintln!("main.17");
-            Ok(())
-        }
         Some(v) if !v.starts_with("-psn_") => Err(tr!("main.18", @v = v)),
+        None if action.is_some() => Err(tr!("main.18", @v = action.unwrap().to_string_lossy())),
         _ => {
-            ui::run(queue::Queue::open(state.clone())?, settings, state);
+            let (queue, settings, warning) = queue::Queue::open(state.clone(), &home)?;
+            ui::run(queue, settings, state, warning);
             Ok(())
         }
     }

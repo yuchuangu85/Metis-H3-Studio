@@ -3,29 +3,100 @@ use super::*;
 mod actions;
 mod form;
 mod options;
+mod preview;
+mod workspace;
+
+pub(super) use form::GenerationForm;
+pub(super) use preview::PreviewState;
+pub(super) use workspace::WorkspaceState;
+
+pub(super) struct StoryboardState {
+    pub(super) busy: bool,
+    pub(super) shots: Vec<Request>,
+}
+
+#[derive(Default)]
+pub(super) struct JobViewState {
+    pub(super) snapshot: crate::queue::QueueSnapshot,
+    pub(super) deleting_work: bool,
+    pub(super) submitting: bool,
+    pub(super) selected_job: Option<String>,
+    pub(super) page_index: usize,
+}
+
+pub(super) struct ModelManagerState {
+    pub(super) fast_patch: bool,
+    pub(super) refresh_patch: bool,
+    pub(super) verifying_weights: bool,
+    pub(super) downloads: crate::download::Downloads,
+    pub(super) download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
+}
 
 impl Studio {
     pub(super) fn new(
         queue: Queue,
         settings: Settings,
         state_dir: PathBuf,
+        startup_warning: String,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let r = Request::default();
         let changes = queue.changes();
         let downloads = crate::download::Downloads::new(changes.clone());
+        // Recheck externally moved files on activation. Serialize refreshes so an
+        // older background result can never overwrite a newer queue transition.
+        cx.observe_window_activation(w, |studio, w, _| {
+            if w.is_window_active() {
+                studio.models.refresh_patch = true;
+                studio.queue.changes().mark(crate::changes::GALLERY);
+            }
+        })
+        .detach();
+        let source = queue.clone();
+        changes.mark(crate::changes::JOBS);
         let refresh_task = cx.spawn(async move |this, cx| {
+            use crate::changes::{GALLERY, JOBS, PROGRESS};
+            let mut initial = true;
             loop {
                 let changed = changes.next().await;
+                let mut snapshot = None;
+                let mut progress = None;
+                if changed & (JOBS | GALLERY) != 0 {
+                    let queue = source.clone();
+                    snapshot = Some(
+                        cx.background_executor()
+                            .spawn(async move { queue.snapshot() })
+                            .await,
+                    );
+                } else if changed & PROGRESS != 0 {
+                    let queue = source.clone();
+                    progress = cx
+                        .background_executor()
+                        .spawn(async move { queue.progress() })
+                        .await;
+                }
                 if this
-                    .update(cx, |_, cx| {
-                        // The queue dock is visible in every workspace, so job
-                        // transitions must refresh the current view regardless
-                        // of which workspace is open.
-                        if changed != 0 {
-                            cx.notify()
+                    .update(cx, |studio, cx| {
+                        if changed & crate::changes::MODELS != 0
+                            && !studio.models.downloads.snapshot().0
+                        {
+                            studio.models.refresh_patch = true;
                         }
+                        if let Some(view) = snapshot {
+                            if initial && studio.jobs.selected_job.is_none() {
+                                studio.jobs.selected_job = view
+                                    .recent_jobs(1, true)
+                                    .1
+                                    .first()
+                                    .map(|job| job.id.clone());
+                            }
+                            initial = false;
+                            studio.jobs.snapshot = view;
+                        } else if let Some((id, message)) = progress {
+                            studio.jobs.snapshot.update_progress(&id, message);
+                        }
+                        cx.notify();
                     })
                     .is_err()
                 {
@@ -33,25 +104,24 @@ impl Studio {
                 }
             }
         });
-        let (shots, warning) = match crate::board::load(&state_dir) {
-            Ok(v) => (v, String::new()),
-            Err(e) => (Vec::new(), e),
-        };
-        let (appearance, warning) = match Appearance::load(&state_dir) {
-            Ok(mode) => (mode, warning),
-            Err(e) => (
-                Appearance::default(),
-                [warning, e]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(tr!("common.detail_separator")),
-            ),
-        };
+        let mut warnings = vec![startup_warning];
+        let shots = crate::board::load(&state_dir).unwrap_or_else(|e| {
+            warnings.push(e);
+            Vec::new()
+        });
+        let appearance = Appearance::load(&state_dir).unwrap_or_else(|e| {
+            warnings.push(e);
+            Appearance::default()
+        });
+        warnings.retain(|w| !w.is_empty());
+        let warning = warnings.join(tr!("common.detail_separator"));
         appearance.apply(w, cx);
         cx.observe_window_appearance(w, |studio, w, cx| {
-            if studio.appearance == Appearance::System {
-                studio.appearance.apply_theme(w.appearance(), w, cx);
+            if studio.workspace.appearance == Appearance::System {
+                studio
+                    .workspace
+                    .appearance
+                    .apply_theme(w.appearance(), w, cx);
                 cx.notify();
             }
         })
@@ -76,14 +146,18 @@ impl Studio {
         let step_select = cx.new(|cx| {
             SelectState::new(
                 Self::step_options(false),
-                Some(gpui_kit::component::IndexPath::new(4)),
+                Mode::STEP_PRESETS
+                    .iter()
+                    .position(|&n| n == r.steps)
+                    .map(gpui_kit::component::IndexPath::new),
                 w,
                 cx,
             )
         });
+        let fast_patch = backend::file(&settings.models.join(backend::FAST));
         let recipe_select = cx.new(|cx| {
             SelectState::new(
-                Self::recipe_options(backend::file(&settings.models.join(backend::FAST))),
+                Self::recipe_options(fast_patch),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -119,10 +193,10 @@ impl Studio {
             |this, _, event: &SelectEvent<SearchableVec<DurationChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     if value == "custom" {
-                        this.custom_duration = true;
+                        this.form.custom_duration = true;
                     } else if let Ok(seconds) = value.parse::<u32>() {
-                        this.custom_duration = false;
-                        this.seconds = field(seconds, window, cx);
+                        this.form.custom_duration = false;
+                        this.form.seconds = field(seconds, window, cx);
                     }
                     cx.notify();
                 }
@@ -135,8 +209,8 @@ impl Studio {
                 if let SelectEvent::Confirm(Some(value)) = event
                     && let Ok((_, (width, height))) = value.sizes()
                 {
-                    this.width = field(width, window, cx);
-                    this.height = field(height, window, cx);
+                    this.form.width = field(width, window, cx);
+                    this.form.height = field(height, window, cx);
                     cx.notify();
                 }
             },
@@ -146,18 +220,15 @@ impl Studio {
             w,
             |this, _, event: &SelectEvent<SearchableVec<RecipeChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
-                    this.fast = *value == "fasth3";
-                    this.step_select.update(cx, |state, cx| {
-                        state.set_items(Self::step_options(this.fast), window, cx);
-                        state.set_selected_value(
-                            &(if this.fast { "4" } else { "20" }).to_owned(),
-                            window,
-                            cx,
-                        );
+                    this.form.fast = this.form.mode.supports_fast() && *value == "fasth3";
+                    let steps = this.form.mode.recipe_steps(this.form.fast);
+                    this.form.step_select.update(cx, |state, cx| {
+                        state.set_items(Self::step_options(this.form.fast), window, cx);
+                        state.set_selected_value(&steps.to_string(), window, cx);
                     });
-                    this.steps = field(if this.fast { 4 } else { 20 }, window, cx);
-                    if this.fast {
-                        this.lora = None;
+                    this.form.steps = field(steps, window, cx);
+                    if this.form.fast {
+                        this.form.lora = None;
                     }
                     cx.notify();
                 }
@@ -169,87 +240,69 @@ impl Studio {
             |this, _, event: &SelectEvent<SearchableVec<PostChoice>>, _, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     let value = *value;
-                    if this.workflow.post_upscale != value {
-                        this.workflow.post_upscale = value;
-                        this.workflow.weights = None;
-                        this.workflow.helper = value.and_then(crate::upscale::built_helper);
+                    if this.form.workflow.post_upscale != value {
+                        this.form.workflow.post_upscale = value;
+                        this.form.workflow.weights = None;
+                        this.form.workflow.helper = value.and_then(crate::upscale::built_helper);
                         cx.notify();
                     }
                 }
             },
         );
-        let selected_job = queue
-            .recent_jobs(1, true)
-            .1
-            .into_iter()
-            .next()
-            .map(|job| job.id);
         Self {
             _refresh_task: refresh_task,
-            deleting_work: false,
-            appearance,
-            guide_index: 0,
-            verifying_weights: false,
-            submitting: false,
-            board_busy: false,
-            shots,
-            downloads,
-            download_review: None,
             queue,
             settings,
             state_dir,
-            page: Page::Create,
-            last_workspace: Page::Create,
-            selected_job,
-            preview_video: None,
-            preview_video_path: None,
-            preview_video_frame: None,
-            preview_video_playing: false,
-            preview_video_muted: false,
-            preview_video_time: 0.0,
-            preview_video_duration: 0.0,
-            preview_video_fps: 24.0,
-            preview_video_refresh: 0,
-            preview_maximized: false,
-            browser_open: true,
-            inspector_open: true,
-            queue_open: true,
-            advanced: false,
-            custom_duration: false,
-            mode: r.mode,
-            workflow: crate::model::Options {
-                duration_seconds: Some(5),
-                ..Default::default()
-            },
-            window_frames: field(r.advanced.window, w, cx),
-            overlap: field(r.advanced.overlap, w, cx),
-            pins: field("", w, cx),
-            prompt: prompt(String::new(), w, cx),
-            width: field(854, w, cx),
-            height: field(480, w, cx),
-            frames: field(120, w, cx),
-            seconds: field(5, w, cx),
-            steps: field(r.steps, w, cx),
-            mode_select,
-            step_select,
-            recipe_select,
-            post_select,
-            duration_select,
-            resolution_select,
-            seed: field(r.seed, w, cx),
-            first: None,
-            last: None,
-            refs: vec![],
-            fast: false,
-            lora: None,
             notice: warning,
-            _subscriptions: vec![
-                mode_subscription,
-                duration_subscription,
-                resolution_subscription,
-                recipe_subscription,
-                post_subscription,
-            ],
+            workspace: WorkspaceState::new(appearance),
+            board: StoryboardState { shots, busy: false },
+            jobs: JobViewState::default(),
+            models: ModelManagerState {
+                fast_patch,
+                refresh_patch: false,
+                downloads,
+                download_review: None,
+                verifying_weights: false,
+            },
+            preview: PreviewState::default(),
+            form: GenerationForm {
+                advanced: false,
+                custom_duration: false,
+                mode: r.mode,
+                workflow: crate::model::Options {
+                    duration_seconds: Some(5),
+                    ..Default::default()
+                },
+                window_frames: field(r.advanced.window, w, cx),
+                overlap: field(r.advanced.overlap, w, cx),
+                pins: field("", w, cx),
+                prompt: prompt(String::new(), w, cx),
+                width: field(854, w, cx),
+                height: field(480, w, cx),
+                frames: field(120, w, cx),
+                seconds: field(5, w, cx),
+                steps: field(r.steps, w, cx),
+                mode_select,
+                step_select,
+                recipe_select,
+                post_select,
+                duration_select,
+                resolution_select,
+                seed: field(r.seed, w, cx),
+                first: None,
+                last: None,
+                refs: vec![],
+                fast: false,
+                lora: None,
+                _subscriptions: vec![
+                    mode_subscription,
+                    duration_subscription,
+                    resolution_subscription,
+                    recipe_subscription,
+                    post_subscription,
+                ],
+            },
         }
     }
 }

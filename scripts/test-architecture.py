@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Offline fixtures for the Rust layer checker."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("check-architecture.py")
+
+
+class Layers(unittest.TestCase):
+    def check(self, files, ok):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, source in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source)
+            result = subprocess.run([sys.executable, "-B", SCRIPT, root],
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+            return result.stderr
+
+    def test_same_layer_and_downward_dependencies(self):
+        self.check({
+            "main.rs": "mod ui; mod queue; mod runtime; mod timed; mod model; ui::run();",
+            "ui/view/workspace.rs": "use crate::{queue::{self, Job}, timed::Resolution};",
+            "queue/list.rs": "use super::{Queue, Job}; use crate::runtime;",
+            "runtime.rs": "use crate::{validation, timed};",
+            "timeline/parser.rs": "use crate::{timed, model::{Request, Mode}}; use super::*;",
+            "json.rs": "mod tests { use super::*; }",
+            "i18n.rs": "impl crate::model::Mode {} fn set() { crate::json::write_json(); }",
+        }, True)
+
+    def test_grouped_imports_direct_calls_and_aliases(self):
+        issues = self.check({
+            "timed.rs": "use crate::{model::{Request, Mode},\n queue::{self, Job}, ui as views};",
+            "backend.rs": "pub use {crate::runtime, crate::validation as check};",
+            "runtime.rs": "fn run() { crate /* path */ :: production::run(); }",
+            "queue/list.rs": "use ui::Studio;",
+            "timeline/parser.rs": "use super::super::{model, download};",
+        }, False)
+        for item in ("timed.rs:2", "queue", "ui", "runtime", "validation", "production", "download",
+                     "queue/list.rs:1", "timeline/parser.rs:1"):
+            self.assertIn(item, issues)
+
+    def test_super_paths_and_root_globs(self):
+        self.check({
+            "timeline/mod.rs": "mod tests { use super::*; use super::parser; }",
+            "timeline/parser.rs": "use super::helper; use super::super::timed;",
+        }, True)
+        for source in (
+            "use crate::*;",
+            "use super::*;",
+            "mod tests { use super::super::ui; }",
+            "fn f() { super::runtime::run(); }",
+            "use crate::{model, r#queue as tasks};",
+        ):
+            with self.subTest(source=source):
+                issues = self.check({"timed.rs": source}, False)
+                self.assertIn("timed.rs:1", issues)
+
+    def test_comments_and_literals(self):
+        self.check({"backend.rs": r'''
+            // crate::queue
+            /* /* use crate::ui; */ crate::runtime */
+            fn demo<'a>(s: &'a str) {
+                let _ = ('"', b'"', '\'', "foo \" crate::queue", b"crate::ui");
+                let _ = br##" // " # crate::ui "##;
+                let _ = r"crate::validation";
+                let _ = r###"use crate::{queue, ui};
+                    "## crate::runtime /* "###;
+            }
+        '''}, True)
+        issues = self.check({"backend.rs": 'let _ = r#"/* " "#;\ncrate::ui::run();'}, False)
+        self.assertIn("backend.rs:2", issues)
+
+    def test_unknown_modules_and_foundation_invariants(self):
+        issues = self.check({
+            "main.rs": "mod runtime; pub(crate) mod mystery {}",
+            "new_thing/mod.rs": "",
+            "json.rs": 'fn write() { tr!("key"); }',
+            "model/capabilities.rs": "use crate::i18n;",
+            "i18n.rs": "use crate::storage;",
+        }, False)
+        for item in ("mystery", "new_thing", "json.rs:1", "model/capabilities.rs:1", "storage"):
+            self.assertIn(item, issues)
+
+
+if __name__ == "__main__":
+    unittest.main()

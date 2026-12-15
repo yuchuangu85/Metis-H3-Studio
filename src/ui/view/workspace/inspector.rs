@@ -49,16 +49,16 @@ impl Studio {
 
     fn inspector_body(&self, cx: &Context<Self>) -> Div {
         let mut body = div().flex().flex_col();
-        if !(self.mode.upscale() || self.mode == Mode::RefModBake) {
+        if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake) {
             body = body.child(self.inspector_prompt(cx));
         }
-        if self.mode != Mode::TextVideo {
+        if !self.form.mode.supports_timeline() {
             body = body.child(self.inspector_inputs(cx));
         }
         if self.show_generation_section() {
             body = body.child(self.inspector_generation(cx));
         }
-        if !(self.mode.upscale() || self.mode == Mode::RefModBake) {
+        if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake) {
             body = body.child(self.inspector_canvas(cx));
         }
         if self.show_advanced_section() {
@@ -79,14 +79,18 @@ impl Studio {
             .border_color(theme.border)
             .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| u.drop_media(drag.paths(), cx)))
             .child(inspector_head(cx, tr!("ui.prompt_label")))
-            .child(Textarea::new(&self.prompt).h(px(84.)).text_size(px(11.5)))
+            .child(
+                Textarea::new(&self.form.prompt)
+                    .h(px(84.))
+                    .text_size(px(11.5)),
+            )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .text_size(px(10.))
                     .text_color(theme.muted_foreground)
-                    .child(self.mode.name()),
+                    .child(self.form.mode.name()),
             )
     }
 
@@ -114,30 +118,25 @@ impl Studio {
     }
 
     fn show_generation_section(&self) -> bool {
-        self.sr_mode().is_some()
-            || (!self.mode.upscale() && self.mode != Mode::RefModBake)
-            || matches!(
-                self.mode,
-                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-            )
+        self.sr_mode().is_some() || self.form.mode.supports_post_upscale()
     }
 
     fn inspector_generation(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let recipe_mode = matches!(
-            self.mode,
-            Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-        );
-        let post_mode = !self.mode.upscale() && self.mode != Mode::RefModBake;
+        let recipe_mode = self.form.mode.supports_fast();
+        let post_mode = self.form.mode.supports_post_upscale();
         let mut rows = div().flex().flex_col().gap(px(6.));
         if recipe_mode {
-            let patch_present = backend::file(&self.settings.models.join(backend::FAST));
+            let patch_present = self.models.fast_patch;
             rows = rows.child(inspector_row(
                 cx,
                 tr!("ui.recipe"),
-                inspector_select(Select::new(&self.recipe_select).id("recipe-select"), cx),
+                inspector_select(
+                    Select::new(&self.form.recipe_select).id("recipe-select"),
+                    cx,
+                ),
             ));
-            if self.fast && !patch_present {
+            if self.form.fast && !patch_present {
                 rows = rows.child(
                     div()
                         .pl(px(78.))
@@ -162,7 +161,7 @@ impl Studio {
             rows = rows.child(inspector_row(
                 cx,
                 tr!("ui.post_upscale"),
-                inspector_select(Select::new(&self.post_select).id("post-select"), cx),
+                inspector_select(Select::new(&self.form.post_select).id("post-select"), cx),
             ));
         }
         if self.sr_mode().is_some() {
@@ -185,9 +184,17 @@ impl Studio {
 
     fn inspector_canvas(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let timed = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
-        let selected = self.seconds.read(cx).value().trim().parse::<u32>().ok();
-        let custom = self.custom_duration
+        let timed =
+            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+        let selected = self
+            .form
+            .seconds
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .ok();
+        let custom = self.form.custom_duration
             || selected.is_some_and(|seconds| !crate::timed::DURATIONS.contains(&seconds));
         let mut fields: Vec<AnyElement> = Vec::new();
         if timed {
@@ -195,7 +202,10 @@ impl Studio {
                 inspector_field(
                     cx,
                     tr!("ui.duration"),
-                    inspector_select(Select::new(&self.duration_select).id("duration-select"), cx),
+                    inspector_select(
+                        Select::new(&self.form.duration_select).id("duration-select"),
+                        cx,
+                    ),
                 )
                 .into_any_element(),
             );
@@ -204,7 +214,7 @@ impl Studio {
                     cx,
                     tr!("ui.landscape_resolution"),
                     inspector_select(
-                        Select::new(&self.resolution_select).id("resolution-select"),
+                        Select::new(&self.form.resolution_select).id("resolution-select"),
                         cx,
                     ),
                 )
@@ -212,48 +222,57 @@ impl Studio {
             );
             if custom {
                 fields.push(
-                    inspector_field(cx, tr!("ui.custom_seconds"), inspector_input(&self.seconds))
-                        .into_any_element(),
+                    inspector_field(
+                        cx,
+                        tr!("ui.custom_seconds"),
+                        inspector_input(&self.form.seconds),
+                    )
+                    .into_any_element(),
                 );
             }
         } else {
             fields.push(
-                inspector_field(cx, tr!("ui.width"), inspector_input(&self.width))
+                inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
                     .into_any_element(),
             );
             fields.push(
-                inspector_field(cx, tr!("ui.height"), inspector_input(&self.height))
+                inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
                     .into_any_element(),
             );
-            if !matches!(self.mode, Mode::Image | Mode::LongClip) {
+            if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
                 fields.push(
-                    inspector_field(cx, tr!("ui.frames"), inspector_input(&self.frames))
+                    inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
                         .into_any_element(),
                 );
             }
         }
-        if self.mode != Mode::ViggleSwap {
-            if matches!(
-                self.mode,
-                Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-            ) {
+        if self.form.mode != Mode::ViggleSwap {
+            if self.form.mode.supports_fast() {
                 fields.push(
                     inspector_field(
                         cx,
                         tr!("ui.sampling_steps"),
-                        inspector_select(Select::new(&self.step_select).id("steps-select"), cx),
+                        inspector_select(
+                            Select::new(&self.form.step_select).id("steps-select"),
+                            cx,
+                        ),
                     )
                     .into_any_element(),
                 );
             } else {
                 fields.push(
-                    inspector_field(cx, tr!("ui.sampling_steps"), inspector_input(&self.steps))
-                        .into_any_element(),
+                    inspector_field(
+                        cx,
+                        tr!("ui.sampling_steps"),
+                        inspector_input(&self.form.steps),
+                    )
+                    .into_any_element(),
                 );
             }
         }
         fields.push(
-            inspector_field(cx, tr!("ui.seed"), inspector_input(&self.seed)).into_any_element(),
+            inspector_field(cx, tr!("ui.seed"), inspector_input(&self.form.seed))
+                .into_any_element(),
         );
         let grid = div()
             .grid()
@@ -271,7 +290,7 @@ impl Studio {
             .border_color(theme.border)
             .child(inspector_head(cx, tr!("ui.inspector_canvas")))
             .child(grid);
-        if self.mode == Mode::TextVideo && !timed {
+        if self.form.mode.supports_timeline() && !timed {
             section = section.child(div().pt(px(4.)).child(btn(
                 "timed-canvas",
                 tr!("ui.preset_grid"),
@@ -287,21 +306,17 @@ impl Studio {
     }
 
     fn show_advanced_section(&self) -> bool {
-        let show_lora = !self.fast
-            && self.mode != Mode::ViggleSwap
-            && !self.mode.upscale()
-            && self.mode != Mode::RefModBake;
-        let show_manual = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
+        let show_lora = self.form.mode.supports_lora(self.form.fast);
+        let show_manual =
+            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
         show_lora || show_manual
     }
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let show_lora = !self.fast
-            && self.mode != Mode::ViggleSwap
-            && !self.mode.upscale()
-            && self.mode != Mode::RefModBake;
-        let show_manual = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
+        let show_lora = self.form.mode.supports_lora(self.form.fast);
+        let show_manual =
+            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
         let mut content = div().flex().flex_col().gap(px(6.));
         if show_manual {
             content = content.child(btn(
@@ -319,17 +334,17 @@ impl Studio {
             content = content.child(self.choose_row(
                 Slot::Lora,
                 tr!("ui.choose_lora"),
-                self.lora.as_deref(),
+                self.form.lora.as_deref(),
                 cx,
             ));
-            if self.lora.is_some() {
+            if self.form.lora.is_some() {
                 content = content.child(btn(
                     "clear-lora",
                     tr!("ui.clear_lora"),
                     false,
                     cx,
                     |u, _, cx| {
-                        u.lora = None;
+                        u.form.lora = None;
                         cx.notify();
                     },
                 ));
@@ -351,11 +366,11 @@ impl Studio {
                     .cursor_pointer()
                     .hover(move |s| s.bg(theme.button_secondary_hover))
                     .on_click(cx.listener(|u, _, _, cx| {
-                        u.advanced = !u.advanced;
+                        u.form.advanced = !u.form.advanced;
                         cx.notify();
                     }))
                     .child(glyph(
-                        if self.advanced {
+                        if self.form.advanced {
                             IconName::ChevronDown
                         } else {
                             IconName::ChevronRight
@@ -377,7 +392,7 @@ impl Studio {
                             .child(tr!("ui.inspector_advanced_meta")),
                     ),
             );
-        if self.advanced {
+        if self.form.advanced {
             section = section.child(content);
         }
         section
@@ -385,14 +400,15 @@ impl Studio {
 
     fn inspector_footer(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let width = self.width.read(cx).value();
-        let height = self.height.read(cx).value();
-        let frames = self.frames.read(cx).value();
-        let seconds = self.seconds.read(cx).value();
-        let timed = self.mode == Mode::TextVideo && self.workflow.duration_seconds.is_some();
-        let spec = if self.mode.upscale() || self.mode == Mode::RefModBake {
-            self.mode.name().to_owned()
-        } else if self.mode == Mode::Image {
+        let width = self.form.width.read(cx).value();
+        let height = self.form.height.read(cx).value();
+        let frames = self.form.frames.read(cx).value();
+        let seconds = self.form.seconds.read(cx).value();
+        let timed =
+            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+        let spec = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
+            self.form.mode.name().to_owned()
+        } else if self.form.mode == Mode::Image {
             format!("{width} × {height} · {}", tr!("ui.still"))
         } else if timed {
             format!(
@@ -405,18 +421,16 @@ impl Studio {
                 tr!("ui.frames_unit", @n = frames.as_ref())
             )
         };
-        let steps = if self.mode.upscale() || self.mode == Mode::RefModBake {
+        let steps = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
             None
-        } else if matches!(
-            self.mode,
-            Mode::TextVideo | Mode::FirstLast | Mode::LongClip
-        ) {
-            self.step_select
+        } else if self.form.mode.supports_fast() {
+            self.form
+                .step_select
                 .read(cx)
                 .selected_value()
                 .and_then(|value| value.parse::<u32>().ok())
         } else {
-            self.steps.read(cx).value().trim().parse::<u32>().ok()
+            self.form.steps.read(cx).value().trim().parse::<u32>().ok()
         };
         let mut footer = div()
             .h(px(32.))

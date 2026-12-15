@@ -1,4 +1,6 @@
 //! Shared serializable configuration and request model.
+mod capabilities;
+
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -29,34 +31,6 @@ pub enum Mode {
     RefModVideo,
 }
 
-impl Mode {
-    pub fn upscale(self) -> bool {
-        matches!(self, Self::SeedVR2 | Self::RelayVSR)
-    }
-    pub fn workflow(self) -> bool {
-        matches!(
-            self,
-            Self::ViggleSwap | Self::Replace | Self::Repaint | Self::LongClip
-        ) || self.upscale()
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::TextVideo => tr!("mode.text_video"),
-            Self::FirstLast => tr!("mode.first_last"),
-            Self::Reference => tr!("mode.reference"),
-            Self::Image => tr!("mode.image"),
-            Self::ViggleSwap => tr!("mode.viggle"),
-            Self::Replace => tr!("mode.replace"),
-            Self::Repaint => tr!("mode.repaint"),
-            Self::LongClip => tr!("mode.longclip"),
-            Self::SeedVR2 => tr!("mode.seedvr2"),
-            Self::RefModBake => tr!("mode.refmod_bake"),
-            Self::RefModVideo => tr!("mode.refmod_video"),
-            Self::RelayVSR => tr!("mode.relayvsr"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Request {
     pub mode: Mode,
@@ -84,7 +58,7 @@ impl Default for Request {
             width: 672,
             height: 384,
             frames: 73,
-            steps: 20,
+            steps: Mode::TextVideo.default_steps(),
             seed: 42,
             first: None,
             last: None,

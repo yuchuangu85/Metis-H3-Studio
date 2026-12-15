@@ -161,7 +161,7 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
     .arg(r.height.to_string())
     .arg("--seed")
     .arg(r.seed.to_string());
-    if r.mode != Mode::Image || r.steps != 6 {
+    if r.mode != Mode::Image || r.steps != r.mode.default_steps() {
         c.arg("--steps").arg(r.steps.to_string());
     }
     if r.mode == Mode::Image {

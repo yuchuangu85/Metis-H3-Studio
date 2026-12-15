@@ -155,6 +155,26 @@ mod tests {
     }
 
     #[test]
+    fn missing_session_handshake_falls_back_to_native_joint_command() {
+        let settings = Settings {
+            engine: "/usr/bin/true".into(),
+            reuse_model: true,
+            ..Default::default()
+        };
+        let mut session = EngineSession::new(true, &settings);
+        let mut cmd = Command::new(&settings.engine);
+        cmd.args([
+            "generate",
+            "--metis-joint-window",
+            "22",
+            "--metis-overlap",
+            "5",
+        ]);
+        session.execute(&settings, cmd, "joint").unwrap();
+        assert!(!session.enabled && session.child.is_none());
+    }
+
+    #[test]
     fn one_child_accepts_multiple_requests_and_reports_errors() {
         let mut child = Command::new("/bin/sh")
             .args(["-c", r#"

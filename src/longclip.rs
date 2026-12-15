@@ -103,7 +103,7 @@ pub fn run_to(
             .arg(r.advanced.window.to_string())
             .arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
-        execute(&mut c, tr!("longclip.06"))?;
+        session.execute(s, c, tr!("longclip.06"))?;
         if let Some(target) = delivery {
             // Joint inference works on the engine's native grid. The timed
             // delivery still needs the exact output canvas and frame count.
@@ -257,6 +257,64 @@ fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn joint_shot_uses_the_existing_short_shot_session() {
+        use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+        let dir = std::env::temp_dir().join(format!("metis-joint-session-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let engine = dir.join("engine");
+        // The sentinel response avoids encoding a movie and identifies the exact session.
+        fs::write(
+            &engine,
+            r#"#!/usr/bin/env python3
+import struct, sys
+if sys.argv[1:] != ["metis-local-session-v1"]:
+    sys.exit(2)
+print("METIS_LOCAL_SESSION_V1", flush=True)
+def number():
+    return struct.unpack("<I", sys.stdin.buffer.read(4))[0]
+for index in range(2):
+    args = [sys.stdin.buffer.read(number()).decode() for _ in range(number())]
+    if index == 0 and "--metis-joint-window" not in args:
+        print("METIS_LOCAL_OK_V1", flush=True)
+    elif index == 1 and args[-4:] == ["--metis-joint-window", "22", "--metis-overlap", "5"]:
+        print("METIS_LOCAL_ERROR_V1 joint-on-same-session", flush=True)
+    else:
+        sys.exit(3)
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700)).unwrap();
+        let settings = Settings {
+            engine,
+            reuse_model: true,
+            ..Default::default()
+        };
+        let mut session = crate::engine_session::EngineSession::new(true, &settings);
+        let mut short = Command::new(&settings.engine);
+        short.args(["generate", "--frames", "22"]);
+        session.execute(&settings, short, "short").unwrap();
+        let mut joint = Request {
+            frames: 39,
+            prompt: "long shot".into(),
+            ..Default::default()
+        };
+        joint.advanced.joint_window = true;
+        joint.advanced.window = 22;
+        let error = run_to(
+            &settings,
+            &joint,
+            &dir,
+            &dir.join("clip.mp4"),
+            None,
+            &mut session,
+        )
+        .unwrap_err();
+        drop(session);
+        fs::remove_dir_all(dir).unwrap();
+        assert!(error.contains("joint-on-same-session"), "{error}");
+    }
+
     #[test]
     fn grid() {
         let mut r = Request {

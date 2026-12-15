@@ -4,57 +4,59 @@ use gpui_kit::prelude::FluentBuilder;
 
 impl Studio {
     pub(super) fn sr_mode(&self) -> Option<Mode> {
-        if self.mode.upscale() {
-            Some(self.mode)
+        if self.form.mode.upscale() {
+            Some(self.form.mode)
         } else {
-            self.workflow.post_upscale
+            self.form.workflow.post_upscale
         }
     }
 
     pub(super) fn source_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if matches!(self.mode, Mode::FirstLast | Mode::LongClip) {
+        if self.form.mode.supports_endpoints() {
             prompt = prompt
                 .child(self.choose_row(
                     Slot::First,
                     tr!("ui.choose_first"),
-                    self.first.as_deref(),
+                    self.form.first.as_deref(),
                     cx,
                 ))
                 .child(self.choose_row(
                     Slot::Last,
                     tr!("ui.choose_last"),
-                    self.last.as_deref(),
+                    self.form.last.as_deref(),
                     cx,
                 ));
-            if self.first.is_some() || self.last.is_some() {
+            if self.form.first.is_some() || self.form.last.is_some() {
                 prompt = prompt.child(btn(
                     "clear-fl",
                     tr!("ui.clear_keyframes"),
                     false,
                     cx,
                     |u, _, cx| {
-                        u.first = None;
-                        u.last = None;
+                        u.form.first = None;
+                        u.form.last = None;
                         cx.notify()
                     },
                 ));
             }
         }
-        if matches!(self.mode, Mode::Repaint | Mode::Replace | Mode::ViggleSwap)
-            || self.mode.upscale()
+        if matches!(
+            self.form.mode,
+            Mode::Repaint | Mode::Replace | Mode::ViggleSwap
+        ) || self.form.mode.upscale()
         {
             prompt = prompt.child(self.choose_row(
                 Slot::Source,
-                if self.mode.upscale() {
+                if self.form.mode.upscale() {
                     tr!("ui.source_media")
                 } else {
                     tr!("ui.source_video")
                 },
-                self.workflow.source.as_deref(),
+                self.form.workflow.source.as_deref(),
                 cx,
             ));
         }
-        match self.mode {
+        match self.form.mode {
             Mode::RefModBake => prompt = prompt.child(label(cx, tr!("ui.bake_refmod_help"))),
             Mode::RefModVideo => {
                 prompt = prompt
@@ -62,7 +64,7 @@ impl Studio {
                     .child(self.choose_row(
                         Slot::Source,
                         tr!("ui.choose_refmod"),
-                        self.workflow.source.as_deref(),
+                        self.form.workflow.source.as_deref(),
                         cx,
                     ))
             }
@@ -72,7 +74,7 @@ impl Studio {
                     .child(self.choose_row(
                         Slot::Mask,
                         tr!("ui.mask"),
-                        self.workflow.mask.as_deref(),
+                        self.form.workflow.mask.as_deref(),
                         cx,
                     ))
             }
@@ -80,7 +82,7 @@ impl Studio {
                 prompt = prompt.child(label(cx, tr!("ui.viggle_help"))).child(num(
                     cx,
                     tr!("ui.pins"),
-                    &self.pins,
+                    &self.form.pins,
                 ))
             }
             Mode::Replace => {
@@ -89,16 +91,16 @@ impl Studio {
                     .child(self.choose_row(
                         Slot::Character,
                         tr!("ui.character"),
-                        self.refs.first().map(|p| p.as_path()),
+                        self.form.refs.first().map(|p| p.as_path()),
                         cx,
                     ))
             }
             Mode::LongClip => {
                 prompt = prompt.child(label(cx, tr!("ui.longclip_help"))).child(
                     row()
-                        .child(num(cx, tr!("ui.total_frames"), &self.frames))
-                        .child(num(cx, tr!("ui.window_frames"), &self.window_frames))
-                        .child(num(cx, tr!("ui.overlap_frames"), &self.overlap)),
+                        .child(num(cx, tr!("ui.total_frames"), &self.form.frames))
+                        .child(num(cx, tr!("ui.window_frames"), &self.form.window_frames))
+                        .child(num(cx, tr!("ui.overlap_frames"), &self.form.overlap)),
                 )
             }
             _ => {}
@@ -121,13 +123,13 @@ impl Studio {
                 .child(self.choose_row(
                     Slot::Helper,
                     tr!("ui.mlx_executable"),
-                    self.workflow.helper.as_deref(),
+                    self.form.workflow.helper.as_deref(),
                     cx,
                 ))
                 .child(self.choose_row(
                     Slot::Weights,
                     tr!("ui.mlx_weights"),
-                    self.workflow.weights.as_deref(),
+                    self.form.workflow.weights.as_deref(),
                     cx,
                 ))
                 .child(
@@ -136,20 +138,20 @@ impl Studio {
                         .child(btn(
                             "sr2",
                             "2×",
-                            self.workflow.scale == 2,
+                            self.form.workflow.scale == 2,
                             cx,
                             |u, _, cx| {
-                                u.workflow.scale = 2;
+                                u.form.workflow.scale = 2;
                                 cx.notify()
                             },
                         ))
                         .child(btn(
                             "sr4",
                             "4×",
-                            self.workflow.scale == 4,
+                            self.form.workflow.scale == 4,
                             cx,
                             |u, _, cx| {
-                                u.workflow.scale = 4;
+                                u.form.workflow.scale = 4;
                                 cx.notify()
                             },
                         )),
@@ -159,10 +161,10 @@ impl Studio {
     }
 
     pub(super) fn refmod_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if matches!(self.mode, Mode::RefModVideo | Mode::RefModBake) {
+        if matches!(self.form.mode, Mode::RefModVideo | Mode::RefModBake) {
             let mut weights = row().child(label(
                 cx,
-                if self.mode == Mode::RefModBake {
+                if self.form.mode == Mode::RefModBake {
                     tr!("ui.retention")
                 } else {
                     tr!("ui.refmod_strength")
@@ -172,16 +174,16 @@ impl Studio {
                 weights = weights.child(btn(
                     format!("ref-strength-{n}"),
                     format!("{n}%"),
-                    self.workflow.ref_strength == n,
+                    self.form.workflow.ref_strength == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.ref_strength = n;
+                        u.form.workflow.ref_strength = n;
                         cx.notify()
                     },
                 ));
             }
             prompt = prompt.child(weights);
-            if self.mode == Mode::RefModVideo {
+            if self.form.mode == Mode::RefModVideo {
                 prompt = prompt.child(btn(
                     "more-refmods",
                     tr!("ui.add_modules"),
@@ -189,7 +191,7 @@ impl Studio {
                     cx,
                     |u, _, cx| u.choose(Slot::Modules, cx),
                 ));
-                for (i, (p, level)) in self.workflow.extra_modules.iter().enumerate() {
+                for (i, (p, level)) in self.form.workflow.extra_modules.iter().enumerate() {
                     let mut r = row().child(label(cx, p.display().to_string()));
                     for n in [15, 40, 70, 100] {
                         r = r.child(btn(
@@ -198,7 +200,7 @@ impl Studio {
                             *level == n,
                             cx,
                             move |u, _, cx| {
-                                if let Some(m) = u.workflow.extra_modules.get_mut(i) {
+                                if let Some(m) = u.form.workflow.extra_modules.get_mut(i) {
                                     m.1 = n;
                                 }
                                 cx.notify()
@@ -211,8 +213,8 @@ impl Studio {
                         false,
                         cx,
                         move |u, _, cx| {
-                            if i < u.workflow.extra_modules.len() {
-                                u.workflow.extra_modules.remove(i);
+                            if i < u.form.workflow.extra_modules.len() {
+                                u.form.workflow.extra_modules.remove(i);
                             }
                             cx.notify()
                         },
@@ -224,14 +226,14 @@ impl Studio {
     }
 
     pub(super) fn repaint_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.mode == Mode::Repaint {
+        if self.form.mode == Mode::Repaint {
             prompt = prompt.child(btn(
                 "facefix",
                 tr!("ui.facefix"),
-                self.workflow.facefix,
+                self.form.workflow.facefix,
                 cx,
                 |u, _, cx| {
-                    u.workflow.facefix = !u.workflow.facefix;
+                    u.form.workflow.facefix = !u.form.workflow.facefix;
                     cx.notify()
                 },
             ));
@@ -240,23 +242,23 @@ impl Studio {
                 r = r.child(btn(
                     format!("denoise-{n}"),
                     format!("{n}%"),
-                    self.workflow.denoise == n,
+                    self.form.workflow.denoise == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.denoise = n;
+                        u.form.workflow.denoise = n;
                         cx.notify()
                     },
                 ));
             }
             prompt = prompt.child(r);
-            if self.workflow.mask.is_some() {
+            if self.form.workflow.mask.is_some() {
                 prompt = prompt.child(btn(
                     "clear-mask",
                     tr!("ui.clear_mask"),
                     false,
                     cx,
                     |u, _, cx| {
-                        u.workflow.mask = None;
+                        u.form.workflow.mask = None;
                         cx.notify()
                     },
                 ));
@@ -266,26 +268,26 @@ impl Studio {
     }
 
     pub(super) fn longclip_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.mode == Mode::LongClip {
+        if self.form.mode == Mode::LongClip {
             prompt = prompt.child(
                 row()
                     .child(btn(
                         "joint",
                         tr!("ui.joint"),
-                        self.workflow.joint_window,
+                        self.form.workflow.joint_window,
                         cx,
                         |u, _, cx| {
-                            u.workflow.joint_window = true;
+                            u.form.workflow.joint_window = true;
                             cx.notify()
                         },
                     ))
                     .child(btn(
                         "carry",
                         tr!("ui.sequential"),
-                        !self.workflow.joint_window,
+                        !self.form.workflow.joint_window,
                         cx,
                         |u, _, cx| {
-                            u.workflow.joint_window = false;
+                            u.form.workflow.joint_window = false;
                             cx.notify()
                         },
                     )),
@@ -295,28 +297,28 @@ impl Studio {
     }
 
     pub(super) fn viggle_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.mode == Mode::ViggleSwap {
+        if self.form.mode == Mode::ViggleSwap {
             prompt = prompt.child(
                 row()
                     .child(btn(
                         "use-swap",
                         tr!("ui.swap"),
-                        !self.workflow.viggle_edit,
+                        !self.form.workflow.viggle_edit,
                         cx,
                         |u, _, cx| {
-                            u.workflow.viggle_edit = false;
-                            u.download_review = None;
+                            u.form.workflow.viggle_edit = false;
+                            u.models.download_review = None;
                             cx.notify()
                         },
                     ))
                     .child(btn(
                         "use-edit",
                         tr!("ui.edit"),
-                        self.workflow.viggle_edit,
+                        self.form.workflow.viggle_edit,
                         cx,
                         |u, _, cx| {
-                            u.workflow.viggle_edit = true;
-                            u.download_review = None;
+                            u.form.workflow.viggle_edit = true;
+                            u.models.download_review = None;
                             cx.notify()
                         },
                     )),
@@ -337,12 +339,12 @@ impl Studio {
                     r = r.child(btn(
                         format!("viggle-{x}-{y}"),
                         ratio,
-                        self.width.read(cx).value().as_ref() == x.to_string()
-                            && self.height.read(cx).value().as_ref() == y.to_string(),
+                        self.form.width.read(cx).value().as_ref() == x.to_string()
+                            && self.form.height.read(cx).value().as_ref() == y.to_string(),
                         cx,
                         move |u, w, cx| {
-                            u.width = field(x, w, cx);
-                            u.height = field(y, w, cx);
+                            u.form.width = field(x, w, cx);
+                            u.form.height = field(y, w, cx);
                             cx.notify()
                         },
                     ));
@@ -354,10 +356,10 @@ impl Studio {
                 opts = opts.child(btn(
                     format!("pin-until-{n}"),
                     format!("{n}%"),
-                    self.workflow.keyframe_until == n,
+                    self.form.workflow.keyframe_until == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.keyframe_until = n;
+                        u.form.workflow.keyframe_until = n;
                         cx.notify()
                     },
                 ));
@@ -377,10 +379,10 @@ impl Studio {
                 presets = presets.child(btn(
                     format!("relay-{n}"),
                     tr!("ui.frames_unit", @n = n),
-                    self.workflow.relay_interval == n,
+                    self.form.workflow.relay_interval == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.relay_interval = n;
+                        u.form.workflow.relay_interval = n;
                         cx.notify()
                     },
                 ));
@@ -392,10 +394,10 @@ impl Studio {
                 detail = detail.child(btn(
                     format!("detail-{n}"),
                     format!("{n}%"),
-                    self.workflow.relay_detail == n,
+                    self.form.workflow.relay_detail == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.relay_detail = n;
+                        u.form.workflow.relay_detail = n;
                         cx.notify()
                     },
                 ));
@@ -403,7 +405,7 @@ impl Studio {
             prompt = prompt.child(presets).child(detail).child(num(
                 cx,
                 tr!("ui.upscale_seed"),
-                &self.seed,
+                &self.form.seed,
             ));
         } else if sr_mode == Some(Mode::SeedVR2) {
             let mut windows = row()
@@ -413,10 +415,10 @@ impl Studio {
                 windows = windows.child(btn(
                     format!("srw-{n}"),
                     n.to_string(),
-                    self.workflow.sr_window == n,
+                    self.form.workflow.sr_window == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.sr_window = n;
+                        u.form.workflow.sr_window = n;
                         cx.notify()
                     },
                 ));
@@ -426,11 +428,11 @@ impl Studio {
                 tiles = tiles.child(btn(
                     format!("srt-{n}"),
                     format!("{n}/{k}"),
-                    self.workflow.tile_size == n,
+                    self.form.workflow.tile_size == n,
                     cx,
                     move |u, _, cx| {
-                        u.workflow.tile_size = n;
-                        u.workflow.tile_overlap = k;
+                        u.form.workflow.tile_size = n;
+                        u.form.workflow.tile_overlap = k;
                         cx.notify()
                     },
                 ));
@@ -438,13 +440,13 @@ impl Studio {
             prompt = prompt.child(windows).child(tiles).child(num(
                 cx,
                 tr!("ui.upscale_seed"),
-                &self.seed,
+                &self.form.seed,
             ));
             prompt = prompt.child(
                 row()
                     .child(btn(
                         "seed-quant",
-                        if self.workflow.seed_fp16 {
+                        if self.form.workflow.seed_fp16 {
                             tr!("ui.fp16")
                         } else {
                             tr!("ui.int8")
@@ -452,17 +454,17 @@ impl Studio {
                         true,
                         cx,
                         |u, _, cx| {
-                            u.workflow.seed_fp16 = !u.workflow.seed_fp16;
+                            u.form.workflow.seed_fp16 = !u.form.workflow.seed_fp16;
                             cx.notify()
                         },
                     ))
                     .child(btn(
                         "seed-color",
                         tr!("ui.color_correction"),
-                        !self.workflow.no_color_correct,
+                        !self.form.workflow.no_color_correct,
                         cx,
                         |u, _, cx| {
-                            u.workflow.no_color_correct = !u.workflow.no_color_correct;
+                            u.form.workflow.no_color_correct = !u.form.workflow.no_color_correct;
                             cx.notify()
                         },
                     )),
@@ -473,7 +475,7 @@ impl Studio {
 
     pub(super) fn reference_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if matches!(
-            self.mode,
+            self.form.mode,
             Mode::Reference | Mode::Image | Mode::RefModBake | Mode::ViggleSwap | Mode::Repaint
         ) {
             prompt = prompt.child(
@@ -483,12 +485,12 @@ impl Studio {
                     }))
                     .child(label(
                         cx,
-                        if self.mode == Mode::Image {
+                        if self.form.mode == Mode::Image {
                             tr!("ui.optional_images")
                         } else {
-                            if self.mode == Mode::Repaint {
+                            if self.form.mode == Mode::Repaint {
                                 tr!("ui.repaint_refs")
-                            } else if self.mode == Mode::ViggleSwap {
+                            } else if self.form.mode == Mode::ViggleSwap {
                                 tr!("ui.viggle_refs")
                             } else {
                                 tr!("ui.numbered_refs")
@@ -496,7 +498,7 @@ impl Studio {
                         },
                     )),
             );
-            for (i, p) in self.refs.iter().enumerate() {
+            for (i, p) in self.form.refs.iter().enumerate() {
                 prompt = prompt.child(
                     row()
                         .child(label(cx, format!("{:02}   {}", i + 1, p.display())))
@@ -507,23 +509,23 @@ impl Studio {
                                 false,
                                 cx,
                                 move |u, w, cx| {
-                                    if i < u.refs.len() {
-                                        u.refs.swap(i - 1, i);
+                                    if i < u.form.refs.len() {
+                                        u.form.refs.swap(i - 1, i);
                                         u.clear_pins(w, cx);
                                     }
                                     cx.notify()
                                 },
                             ))
                         })
-                        .when(i + 1 < self.refs.len(), |r| {
+                        .when(i + 1 < self.form.refs.len(), |r| {
                             r.child(btn(
                                 format!("down-ref-{i}"),
                                 "↓",
                                 false,
                                 cx,
                                 move |u, w, cx| {
-                                    if i + 1 < u.refs.len() {
-                                        u.refs.swap(i, i + 1);
+                                    if i + 1 < u.form.refs.len() {
+                                        u.form.refs.swap(i, i + 1);
                                         u.clear_pins(w, cx);
                                     }
                                     cx.notify()
@@ -536,8 +538,8 @@ impl Studio {
                             false,
                             cx,
                             move |u, w, cx| {
-                                if i < u.refs.len() {
-                                    u.refs.remove(i);
+                                if i < u.form.refs.len() {
+                                    u.form.refs.remove(i);
                                     u.clear_pins(w, cx);
                                 }
                                 cx.notify()

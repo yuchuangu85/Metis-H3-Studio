@@ -158,7 +158,7 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
                 let it = s.jobs.iter_mut().find(|it| it.id == j.id).unwrap();
                 if it.message != msg {
                     it.message = msg;
-                    sh.changes.mark(JOBS);
+                    sh.changes.mark(crate::changes::PROGRESS);
                 }
             }
         }

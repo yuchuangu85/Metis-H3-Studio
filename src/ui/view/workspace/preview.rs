@@ -11,8 +11,8 @@ impl Studio {
         if backend::image_output(request) {
             format!("{dimensions} · {aspect}")
         } else {
-            let fps = if self.preview_video.is_some() {
-                self.preview_video_fps
+            let fps = if self.preview.player.is_some() {
+                self.preview.fps
             } else {
                 24.0
             };
@@ -24,113 +24,87 @@ impl Studio {
     /// preview. Frames are pulled while playing; metadata follows the player
     /// so the transport never crosses files.
     pub(crate) fn sync_preview_video(&mut self, window: &mut Window) {
-        let target = if matches!(self.page, Page::Create | Page::Board) {
+        let target = if matches!(self.workspace.page, Page::Create | Page::Board) {
             self.preview_job()
-                .as_ref()
                 .and_then(|job| video_output(job).map(|path| (path, video_duration_hint(job))))
         } else {
             None
         };
-        let same_target = match (&target, &self.preview_video_path) {
-            (Some((path, _)), Some(current)) => path == current,
-            (None, None) => true,
-            _ => false,
-        };
-        if !same_target {
-            self.stop_preview_video();
-            if let Some((path, hint)) = target {
-                self.preview_video_path = Some(path);
-                self.preview_video_duration = hint;
-                self.preview_video_fps = 24.0;
-                self.preview_video_time = 0.0;
-            }
-        }
-        if self.preview_video_path.is_none() {
+        self.preview.set_target(target);
+        if self.preview.path.is_none() {
             return;
         }
-        let Some(player) = self.preview_video.as_ref() else {
+        let Some(player) = self.preview.player.as_ref() else {
             return;
         };
         let duration = player.duration();
         if duration.is_finite() && duration > 0.0 {
-            self.preview_video_duration = duration;
+            self.preview.duration = duration;
         }
         let fps = player.fps();
         if fps.is_finite() && fps > 0.0 {
-            self.preview_video_fps = fps;
+            self.preview.fps = fps;
         }
         if player.failed() {
-            self.preview_video = None;
-            self.preview_video_frame = None;
-            self.preview_video_playing = false;
-            self.preview_video_time = 0.0;
-            self.preview_video_refresh = 0;
+            self.preview.player = None;
+            self.preview.frame = None;
+            self.preview.playing = false;
+            self.preview.time = 0.0;
+            self.preview.refresh = 0;
             self.notice = tr!("ui.video_failed").into();
             return;
         }
         if player.ended() {
-            self.preview_video_playing = false;
-            if self.preview_video_duration > 0.0 {
-                self.preview_video_time = self.preview_video_duration;
+            self.preview.playing = false;
+            if self.preview.duration > 0.0 {
+                self.preview.time = self.preview.duration;
             }
             return;
         }
-        if self.preview_video_playing {
+        if self.preview.playing {
             let time = player.time();
             if time.is_finite() {
-                self.preview_video_time = time;
+                self.preview.time = time;
             }
             if let Some(frame) = player.next_frame() {
-                self.preview_video_frame = Some(frame);
+                self.preview.frame = Some(frame);
             }
             window.request_animation_frame();
-        } else if self.preview_video_refresh > 0 {
-            let target = self.preview_video_time;
+        } else if self.preview.refresh > 0 {
+            let target = self.preview.time;
             if let Some(frame) = player.frame_at(target) {
-                self.preview_video_frame = Some(frame);
-                self.preview_video_refresh = 0;
+                self.preview.frame = Some(frame);
+                self.preview.refresh = 0;
             } else {
-                self.preview_video_refresh -= 1;
-                if self.preview_video_refresh > 0 {
+                self.preview.refresh -= 1;
+                if self.preview.refresh > 0 {
                     window.request_animation_frame();
                 }
             }
         }
     }
 
-    pub(crate) fn stop_preview_video(&mut self) {
-        self.preview_video = None;
-        self.preview_video_path = None;
-        self.preview_video_frame = None;
-        self.preview_video_playing = false;
-        self.preview_video_time = 0.0;
-        self.preview_video_duration = 0.0;
-        self.preview_video_fps = 24.0;
-        self.preview_video_refresh = 0;
-        self.preview_maximized = false;
-    }
-
     fn ensure_preview_player(&mut self) -> bool {
-        if self.preview_video.is_some() {
+        if self.preview.player.is_some() {
             return true;
         }
-        let Some(path) = self.preview_video_path.clone() else {
+        let Some(path) = self.preview.path.clone() else {
             return false;
         };
         let Some(player) = crate::video::Player::open(&path) else {
             self.notice = tr!("ui.video_failed").into();
             return false;
         };
-        player.set_muted(self.preview_video_muted);
+        player.set_muted(self.preview.muted);
         let duration = player.duration();
         if duration.is_finite() && duration > 0.0 {
-            self.preview_video_duration = duration;
+            self.preview.duration = duration;
         }
         let fps = player.fps();
         if fps.is_finite() && fps > 0.0 {
-            self.preview_video_fps = fps;
+            self.preview.fps = fps;
         }
-        self.preview_video = Some(player);
+        self.preview.player = Some(player);
         true
     }
 
@@ -139,24 +113,24 @@ impl Studio {
             cx.notify();
             return;
         }
-        if self.preview_video_playing {
-            if let Some(player) = self.preview_video.as_ref() {
+        if self.preview.playing {
+            if let Some(player) = self.preview.player.as_ref() {
                 let time = player.time();
                 if time.is_finite() {
-                    self.preview_video_time = time;
+                    self.preview.time = time;
                 }
                 player.pause();
             }
-            self.preview_video_playing = false;
-        } else if let Some(player) = self.preview_video.as_ref() {
+            self.preview.playing = false;
+        } else if let Some(player) = self.preview.player.as_ref() {
             if player.ended() {
                 player.seek(0.0);
-                self.preview_video_time = 0.0;
-                self.preview_video_frame = None;
-                self.preview_video_refresh = 0;
+                self.preview.time = 0.0;
+                self.preview.frame = None;
+                self.preview.refresh = 0;
             }
             player.play();
-            self.preview_video_playing = true;
+            self.preview.playing = true;
         }
         cx.notify();
     }
@@ -166,25 +140,26 @@ impl Studio {
             cx.notify();
             return;
         }
-        let duration = if self.preview_video_duration > 0.0 {
-            self.preview_video_duration
+        let duration = if self.preview.duration > 0.0 {
+            self.preview.duration
         } else {
-            self.preview_video
+            self.preview
+                .player
                 .as_ref()
                 .map_or(0.0, |player| player.duration())
         };
         if duration <= 0.0 {
-            self.preview_video_refresh = 16;
+            self.preview.refresh = 16;
             cx.notify();
             return;
         }
         let target = (fraction.clamp(0.0, 1.0) as f64) * duration;
-        if let Some(player) = self.preview_video.as_ref() {
+        if let Some(player) = self.preview.player.as_ref() {
             player.seek(target);
         }
-        self.preview_video_time = target;
-        if !self.preview_video_playing {
-            self.preview_video_refresh = 24;
+        self.preview.time = target;
+        if !self.preview.playing {
+            self.preview.refresh = 24;
         }
         cx.notify();
     }
@@ -194,44 +169,44 @@ impl Studio {
             cx.notify();
             return;
         }
-        let fps = if self.preview_video_fps > 0.5 {
-            self.preview_video_fps
+        let fps = if self.preview.fps > 0.5 {
+            self.preview.fps
         } else {
             24.0
         };
-        if self.preview_video_playing
-            && let Some(player) = self.preview_video.as_ref()
+        if self.preview.playing
+            && let Some(player) = self.preview.player.as_ref()
         {
             player.pause();
         }
-        self.preview_video_playing = false;
-        let mut target = self.preview_video_time + direction as f64 / fps;
-        if self.preview_video_duration > 0.0 {
-            target = target.clamp(0.0, self.preview_video_duration);
+        self.preview.playing = false;
+        let mut target = self.preview.time + direction as f64 / fps;
+        if self.preview.duration > 0.0 {
+            target = target.clamp(0.0, self.preview.duration);
         } else {
             target = target.max(0.0);
         }
-        if let Some(player) = self.preview_video.as_ref() {
+        if let Some(player) = self.preview.player.as_ref() {
             player.seek(target);
         }
-        self.preview_video_time = target;
-        self.preview_video_refresh = 24;
+        self.preview.time = target;
+        self.preview.refresh = 24;
         cx.notify();
     }
 
     fn toggle_preview_mute(&mut self, cx: &mut Context<Self>) {
-        self.preview_video_muted = !self.preview_video_muted;
-        if let Some(player) = self.preview_video.as_ref() {
-            player.set_muted(self.preview_video_muted);
+        self.preview.muted = !self.preview.muted;
+        if let Some(player) = self.preview.player.as_ref() {
+            player.set_muted(self.preview.muted);
         }
         cx.notify();
     }
 
     fn toggle_preview_maximized(&mut self, cx: &mut Context<Self>) {
-        if self.preview_video_path.is_none() {
+        if self.preview.path.is_none() {
             return;
         }
-        self.preview_maximized = !self.preview_maximized;
+        self.preview.maximized = !self.preview.maximized;
         cx.notify();
     }
 
@@ -331,14 +306,14 @@ impl Studio {
 
     fn viewer_controls(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let duration = self.preview_video_duration.max(0.0);
-        let fps = if self.preview_video_fps > 0.5 {
-            self.preview_video_fps
+        let duration = self.preview.duration.max(0.0);
+        let fps = if self.preview.fps > 0.5 {
+            self.preview.fps
         } else {
             24.0
         };
-        let time = if self.preview_video_time.is_finite() {
-            self.preview_video_time.max(0.0)
+        let time = if self.preview.time.is_finite() {
+            self.preview.time.max(0.0)
         } else {
             0.0
         };
@@ -396,7 +371,7 @@ impl Studio {
                         |u, _, _, cx| u.preview_step_frame(-1, cx),
                     ))
                     .child(viewer_play_button(
-                        self.preview_video_playing,
+                        self.preview.playing,
                         cx,
                         |u, _, _, cx| u.toggle_preview_video(cx),
                     ))
@@ -417,13 +392,13 @@ impl Studio {
                     .gap(px(1.))
                     .child(transport_icon_button(
                         "viewer-volume",
-                        if self.preview_video_muted {
+                        if self.preview.muted {
                             IconName::VolumeX
                         } else {
                             IconName::Volume
                         },
-                        self.preview_video_muted,
-                        if self.preview_video_muted {
+                        self.preview.muted,
+                        if self.preview.muted {
                             tr!("ui.unmute")
                         } else {
                             tr!("ui.mute")
@@ -433,13 +408,13 @@ impl Studio {
                     ))
                     .child(transport_icon_button(
                         "viewer-maximize",
-                        if self.preview_maximized {
+                        if self.preview.maximized {
                             IconName::Minimize
                         } else {
                             IconName::Maximize
                         },
-                        self.preview_maximized,
-                        if self.preview_maximized {
+                        self.preview.maximized,
+                        if self.preview.maximized {
                             tr!("ui.restore_preview")
                         } else {
                             tr!("ui.maximize_preview")
@@ -469,12 +444,11 @@ impl Studio {
     pub(super) fn viewer_panel(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let job = self.preview_job();
-        let video_path = job.as_ref().and_then(video_output);
+        let video_path = job.and_then(video_output);
         let video_current = video_path
             .as_ref()
-            .is_some_and(|path| self.preview_video_path.as_deref() == Some(path.as_path()));
+            .is_some_and(|path| self.preview.path.as_deref() == Some(path.as_path()));
         let meta = job
-            .as_ref()
             .map(|job| self.viewer_meta(job))
             .unwrap_or_else(|| tr!("ui.no_preview").to_owned());
         let mut stage = div()
@@ -487,16 +461,16 @@ impl Studio {
             .py(px(10.))
             .bg(viewer_bg(cx));
 
-        if let Some(job) = &job {
+        if let Some(job) = job {
             let mut visual = div()
                 .relative()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center();
-            if video_current && let Some(frame) = self.preview_video_frame.clone() {
+            if video_current && let Some(frame) = self.preview.frame.clone() {
                 visual = visual.child(surface(frame).size_full().object_fit(ObjectFit::Contain));
-            } else if let Some(file) = poster(job) {
+            } else if let Some(file) = self.jobs.snapshot.poster(job) {
                 visual = visual.child(img(file).size_full().object_fit(ObjectFit::Contain));
             } else {
                 visual = visual.child(
@@ -536,7 +510,7 @@ impl Studio {
             );
         }
 
-        let open = job.as_ref().and_then(|job| {
+        let open = job.and_then(|job| {
             job.output.as_ref().map(|output| {
                 (
                     output.clone(),
@@ -607,13 +581,9 @@ impl Studio {
         viewer
     }
 
-    fn preview_job(&self) -> Option<Job> {
-        let (_, jobs) = self.queue.recent_jobs(120, false);
-        if let Some(id) = &self.selected_job
-            && let Some(job) = jobs.iter().find(|job| &job.id == id)
-        {
-            return Some(job.clone());
-        }
-        jobs.into_iter().find(|job| job.status == Status::Done)
+    fn preview_job(&self) -> Option<&Job> {
+        self.jobs
+            .snapshot
+            .preview(self.jobs.selected_job.as_deref())
     }
 }

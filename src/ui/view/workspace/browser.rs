@@ -3,7 +3,7 @@ use super::*;
 impl Studio {
     pub(super) fn browser_panel(&self, width: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, recent) = self.queue.recent_browser_jobs(8);
+        let (total, recent) = self.jobs.snapshot.recent_browser_jobs(8);
         let mut list = div()
             .id("shot-browser-scroll")
             .flex_1()
@@ -13,13 +13,13 @@ impl Studio {
             .pb(px(6.))
             .child(self.current_workbench_row(cx));
 
-        if !self.shots.is_empty() {
+        if !self.board.shots.is_empty() {
             list = list.child(section_label(
                 cx,
                 tr!("ui.board_shots"),
-                Some(self.shots.len()),
+                Some(self.board.shots.len()),
             ));
-            for (i, shot) in self.shots.iter().enumerate() {
+            for (i, shot) in self.board.shots.iter().enumerate() {
                 let title = title_from_prompt(&shot.prompt, shot.mode);
                 let spec = tr!("ui.job_specs", shot.width, shot.height, shot.steps);
                 let request = shot.clone();
@@ -86,15 +86,15 @@ impl Studio {
                     .child(tr!("ui.queue_empty_short")),
             );
         }
-        for job in &recent {
+        for job in recent {
             let id = job.id.clone();
             let row = self
                 .browser_row(
                     format!("browser-job-{}", job.id),
-                    self.selected_job.as_deref() == Some(job.id.as_str()),
+                    self.jobs.selected_job.as_deref() == Some(job.id.as_str()),
                     cx,
                     move |u, _, _, cx| {
-                        u.selected_job = Some(id.clone());
+                        u.jobs.selected_job = Some(id.clone());
                         cx.notify();
                     },
                 )
@@ -109,10 +109,10 @@ impl Studio {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when_some(poster(job), |p, file| {
+                        .when_some(self.jobs.snapshot.poster(job), |p, file| {
                             p.child(img(file).size_full().object_fit(poster_fit(job)))
                         })
-                        .when(poster(job).is_none(), |p| {
+                        .when(self.jobs.snapshot.poster(job).is_none(), |p| {
                             p.child(glyph(
                                 mode_icon(job.request.mode),
                                 15.,
@@ -205,7 +205,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(glyph(mode_icon(self.mode), 15., theme.link)),
+                    .child(glyph(mode_icon(self.form.mode), 15., theme.link)),
             )
             .child(
                 div()
@@ -226,7 +226,7 @@ impl Studio {
                             .text_size(px(10.))
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(format!("{} · {}", self.mode.name(), tr!("ui.draft"))),
+                            .child(format!("{} · {}", self.form.mode.name(), tr!("ui.draft"))),
                     ),
             )
     }

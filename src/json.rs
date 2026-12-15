@@ -7,11 +7,40 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+#[cfg(test)]
+thread_local! {
+    static FAIL_SYNC: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn fail_next_sync(name: &'static str) {
+    FAIL_SYNC.set(Some(name));
+}
+
 pub(crate) fn write_json<T: Serialize + ?Sized>(
     dir: &Path,
     name: &str,
     value: &T,
 ) -> Result<(), String> {
+    // The rename is the commit point. Returning an ordinary error afterward
+    // would let callers roll back memory while the new file is already visible.
+    if let Durability::Unconfirmed(e) = commit_json(dir, name, value)? {
+        eprintln!("Metis H3 Studio: {name}.json committed, directory sync failed: {e}");
+    }
+    Ok(())
+}
+
+#[must_use]
+pub(crate) enum Durability {
+    Synced,
+    Unconfirmed(std::io::Error),
+}
+
+pub(crate) fn commit_json<T: Serialize + ?Sized>(
+    dir: &Path,
+    name: &str,
+    value: &T,
+) -> Result<Durability, String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // Unique per writer so a leftover from a crashed write can never be reused.
@@ -32,10 +61,18 @@ pub(crate) fn write_json<T: Serialize + ?Sized>(
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
+    #[cfg(test)]
+    if FAIL_SYNC.get() == Some(name) {
+        FAIL_SYNC.set(None);
+        return Ok(Durability::Unconfirmed(std::io::Error::other(
+            "injected directory sync failure",
+        )));
+    }
     // Make the rename itself durable across a power loss.
-    File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| e.to_string())
+    Ok(match File::open(dir).and_then(|d| d.sync_all()) {
+        Ok(()) => Durability::Synced,
+        Err(e) => Durability::Unconfirmed(e),
+    })
 }
 
 pub(crate) fn read_json<T: DeserializeOwned>(p: &Path) -> Result<Option<T>, String> {

@@ -6,7 +6,6 @@ use gpui_kit::{
 
 use super::*;
 
-pub(super) const PAGE_GAP: f32 = 8.;
 pub(super) const BUTTON_HEIGHT: f32 = 26.;
 pub(super) fn col() -> Div {
     div().flex().flex_col().gap_2()
@@ -28,26 +27,6 @@ pub(super) fn label(cx: &Context<Studio>, t: impl Into<SharedString>) -> Div {
         .text_color(cx.theme().muted_foreground)
         .child(t.into())
 }
-pub(super) fn title(t: &'static str) -> Div {
-    div()
-        .text_size(px(14.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(t)
-}
-
-pub(super) fn section_heading(cx: &Context<Studio>, icon: IconName, name: &'static str) -> Div {
-    row()
-        .min_w_0()
-        .child(glyph(icon, 13., cx.theme().muted_foreground))
-        .child(
-            div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(cx.theme().foreground)
-                .child(name),
-        )
-}
-
 pub(super) fn badge(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
     div()
         .px(px(6.))
@@ -211,10 +190,11 @@ pub(super) fn appearance_option(
     cx: &Context<Studio>,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    let foreground = if selected {
-        theme.button_primary_foreground
+    let foreground = theme.foreground;
+    let accent = if selected {
+        theme.link
     } else {
-        theme.foreground
+        theme.muted_foreground
     };
     let (icon, show_dark, show_light) = match mode {
         Appearance::Dark => (IconName::Moon, true, false),
@@ -224,7 +204,7 @@ pub(super) fn appearance_option(
     let preview = div()
         .flex()
         .w_full()
-        .h(px(38.))
+        .h(px(44.))
         .border_1()
         .border_color(theme.border)
         .rounded_md()
@@ -233,21 +213,21 @@ pub(super) fn appearance_option(
         .when(show_light, |p| p.child(theme_sample(false)));
     col()
         .id(format!("appearance-{mode:?}"))
-        .gap_2()
-        .p_2()
-        .w(px(156.))
+        .gap(px(10.))
+        .p(px(12.))
+        .w_full()
         .cursor_pointer()
-        .rounded_lg()
+        .rounded(px(7.))
         .border_1()
         .border_color(if selected {
-            theme.button_primary_hover
+            theme.link.opacity(0.55)
         } else {
             theme.border
         })
         .bg(if selected {
-            theme.button_primary
+            theme.link.opacity(0.10)
         } else {
-            theme.background
+            theme.group_box
         })
         .text_color(foreground)
         .hover(|s| s.border_color(theme.link))
@@ -255,11 +235,17 @@ pub(super) fn appearance_option(
         .child(
             row()
                 .h(px(20.))
-                .text_sm()
-                .child(glyph(icon, 16., foreground))
-                .child(div().flex_1().child(name))
+                .gap(px(8.))
+                .text_size(px(12.))
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .child(glyph(icon, 16., accent))
+                .child(div().flex_1().min_w_0().child(name))
                 .when(selected, |p| {
-                    p.child(glyph(IconName::Check, 14., foreground))
+                    p.child(glyph(IconName::Check, 14., theme.link))
                 }),
         )
         .child(preview)

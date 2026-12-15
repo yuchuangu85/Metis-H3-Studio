@@ -46,3 +46,40 @@ fn cli_respects_saved_language_and_process_override() {
     assert_eq!(help(None), simplified);
     assert_eq!(fs::read_to_string(&preference).unwrap(), "invalid JSON");
 }
+
+#[test]
+fn cli_never_moves_models_or_rewrites_settings() {
+    let home = StateDir(std::env::temp_dir().join(format!("metis-cli-{}", std::process::id())));
+    let state = home.0.join("state");
+    let legacy = state.join("models");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("weight"), b"fixture").unwrap();
+    let path = state.join("settings.json");
+    let settings =
+        serde_json::json!({"models":legacy,"engine":"/bin/echo","outputs":"/tmp"}).to_string();
+    fs::write(&path, &settings).unwrap();
+    for arg in ["--help", "--doctor", "--unknown"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_metis-h3-studio"))
+            .env("METIS_STUDIO_HOME", &state)
+            .env("HOME", &home.0)
+            .arg(arg)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), arg != "--unknown");
+        assert_eq!(fs::read_to_string(&path).unwrap(), settings, "{arg}");
+        assert_eq!(fs::read(legacy.join("weight")).unwrap(), b"fixture");
+        assert!(!home.0.join(".metis-h3-studio").exists());
+        assert!(!state.join("queue.lock").exists());
+    }
+    fs::write(&path, b"invalid JSON").unwrap();
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_metis-h3-studio"))
+            .env("METIS_STUDIO_HOME", &state)
+            .env("HOME", &home.0)
+            .arg("--help")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}

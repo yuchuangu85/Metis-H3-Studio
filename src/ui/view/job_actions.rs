@@ -34,7 +34,7 @@ impl Studio {
                 cx,
                 move |u, w, cx| {
                     u.mode(Mode::RefModVideo, w, cx);
-                    u.workflow.source = Some(p.clone());
+                    u.form.workflow.source = Some(p.clone());
                     u.go_workspace(Page::Create, cx);
                 },
             ));
@@ -69,7 +69,7 @@ impl Studio {
                     cx,
                     move |u, w, cx| {
                         u.mode(m, w, cx);
-                        u.workflow.source = Some(src.clone());
+                        u.form.workflow.source = Some(src.clone());
                         u.go_workspace(Page::Create, cx);
                     },
                 ));

@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 """Exercise the actual Metal DiT, canvas VAE, RefMod and overlap path using pinned tiny checkpoints.
 Offline; expects the five pinned mmh3 fixtures named below (video_encoder_tiny may be named golden)."""
+import argparse
 import array
 import json
 import math
 import pathlib
 import struct
 import subprocess
-import sys
+import runpy
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-fixtures = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else root / ".build/validation").resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("fixtures", type=pathlib.Path, nargs="?", default=root / ".build/validation")
+parser.add_argument("--reuse-evidence", type=pathlib.Path, help="also benchmark short, joint and mixed pairs")
+parser.add_argument("--rounds", type=int, default=2)
+options = parser.parse_args()
+if options.rounds < 1:
+    parser.error("expected a positive round count")
+fixtures = options.fixtures.resolve()
 engine = root / ".build/metis-engine-target/release"
 def fixture(name, digest):
     p = fixtures / name
@@ -171,6 +179,21 @@ with tempfile.TemporaryDirectory(prefix="metis-metal-") as work:
     assert (d/"session-carry").read_bytes() == (d/"carry").read_bytes()
     for name in ["session-first.mp4", "session-second.mp4"]:
         run("ffmpeg", "-v", "error", "-xerror", "-i", d/name, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-")
+    # A joint plan changes evaluation windows only. Both shapes must share the same DiT.
+    joint_args = [*common[2:], "--seed", 3, "--metis-joint-window", 22,
+                  "--metis-overlap", 5, "--out", d/"session-joint.mp4"]
+    joint_args[joint_args.index("--frames") + 1] = 39
+    short_args = [*common[2:], "--seed", 2, "--out", d/"session-short.mp4"]
+    mixed = subprocess.check_output([engine/"mmh3", "metis-local-session-v1"],
+                                    input=packet(short_args) + packet(joint_args))
+    assert mixed.count(b"METIS_LOCAL_OK_V1\n") == 2
+    # Low-memory devices may deliberately decline to keep the loaded model.
+    if b"Metis local session: reused DiT" in log:
+        assert b"Metis local session: reused DiT" in mixed, mixed.decode()
+    if options.reuse_evidence:
+        benchmark = runpy.run_path(str(root / "scripts/benchmark-model-reuse.py"))
+        benchmark["tiny_benchmark"](engine / "mmh3", short_args, joint_args, packet,
+                                    options.reuse_evidence, options.rounds)
     failed = subprocess.run([engine/"mmh3", "metis-local-session-v1"], input=packet(["--frames", "invalid"]), capture_output=True)
     assert failed.returncode != 0 and b"METIS_LOCAL_ERROR_V1 " in failed.stdout
     print("PASS · local Metal session spans two carry windows and reports request errors")

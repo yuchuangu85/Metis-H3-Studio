@@ -10,17 +10,20 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     let timed = r.advanced.duration_seconds.is_some();
     if timed {
         validate_timed(r)?;
-    } else if matches!(r.mode, Mode::TextVideo | Mode::FirstLast | Mode::LongClip)
-        && !crate::timeline::parse(&r.prompt)?.is_empty()
-    {
-        return Err(tr!("timeline.timed_mode").into());
+    } else if r.mode.supports_timeline() || r.mode.supports_endpoints() {
+        if !timeline::parse(&r.prompt)?.is_empty() {
+            return Err(tr!("timeline.timed_mode").into());
+        }
+        if r.mode != Mode::LongClip && r.prompt.contains("||") {
+            return Err(tr!("longclip.03").into());
+        }
     }
     if r.mode == Mode::RefModBake {
         if r.advanced.ref_strength > 100 {
             return Err(tr!("backend.14").into());
         }
         let p = bake_sources(r);
-        if !(1..=9).contains(&p.len()) {
+        if !(1..=r.mode.max_references()).contains(&p.len()) {
             return Err(tr!("backend.15").into());
         }
         for path in p {
@@ -44,7 +47,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
             return Err(tr!("backend.18").into());
         }
         let mut bytes = 0;
-        let mut enabled = false;
+        let mut active = 0;
         for (f, n) in std::iter::once((path, r.advanced.ref_strength)).chain(
             r.advanced
                 .extra_modules
@@ -58,14 +61,15 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
             if bytes > 256 << 20 {
                 return Err(tr!("backend.20").into());
             }
-            crate::refmod::check(f)?;
-            enabled |= n > 0;
+            active += crate::refmod::active_members(f, n)?;
         }
-        if !enabled {
+        if !(1..=16).contains(&active) {
             return Err(tr!("backend.21").into());
         }
     }
-    if r.mode == Mode::ViggleSwap && (r.steps != 6 || r.fast || r.lora.is_some()) {
+    if r.mode == Mode::ViggleSwap
+        && (r.steps != r.mode.default_steps() || r.fast || r.lora.is_some())
+    {
         return Err(tr!("backend.22").into());
     }
     if r.mode.workflow() {
@@ -94,19 +98,15 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("backend.26").into());
     }
-    if r.fast
-        && (!matches!(r.mode, Mode::TextVideo | Mode::FirstLast | Mode::LongClip)
-            || r.steps != 4
-            || r.lora.is_some())
+    if r.fast && (!r.mode.supports_fast() || !Mode::step_enabled(r.steps, true))
+        || (r.lora.is_some() && !r.mode.supports_lora(r.fast))
     {
         return Err(tr!("backend.27").into());
     }
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
         return Err(tr!("backend.28").into());
     }
-    if !matches!(r.mode, Mode::FirstLast | Mode::LongClip)
-        && (r.first.is_some() || r.last.is_some())
-    {
+    if !r.mode.supports_endpoints() && (r.first.is_some() || r.last.is_some()) {
         return Err(tr!("backend.29").into());
     }
     for p in [&r.first, &r.last].into_iter().flatten() {
@@ -117,11 +117,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if r.mode == Mode::Reference && r.references.is_empty() {
         return Err(tr!("backend.31").into());
     }
-    if !matches!(
-        r.mode,
-        Mode::Reference | Mode::Image | Mode::Repaint | Mode::Replace | Mode::ViggleSwap
-    ) && !r.references.is_empty()
-    {
+    if r.mode.max_references() == 0 && !r.references.is_empty() {
         return Err(tr!("backend.32").into());
     }
     let (mut images, mut clips, mut sounds) = (0, 0, 0);
@@ -136,13 +132,12 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
             _ => sounds += 1,
         }
     }
-    if clips > 3
-        || sounds > 3
-        || (r.mode == Mode::Repaint && (clips > 1 || sounds > 1 || images > 6))
+    let (max_images, max_clips, max_sounds) = r.mode.reference_limits();
+    if clips > max_clips || sounds > max_sounds || (r.mode == Mode::Repaint && images > max_images)
     {
         return Err(tr!("backend.34").into());
     }
-    if images > 9 || r.references.len() > 16 {
+    if images > max_images || r.references.len() > r.mode.max_references() {
         return Err(tr!("backend.35").into());
     }
     if let Some(p) = &r.lora
@@ -175,9 +170,7 @@ fn check_workflow(r: &Request) -> Result<(), String> {
         }
         Mode::Replace | Mode::ViggleSwap => {
             source(r)?;
-            if r.references.is_empty()
-                || r.references.len() > if r.mode == Mode::ViggleSwap { 9 } else { 1 }
-            {
+            if r.references.is_empty() || r.references.len() > r.mode.max_references() {
                 return Err(tr!("advanced.07").into());
             }
             for p in &r.references {
@@ -223,4 +216,134 @@ fn validate_timed(r: &Request) -> Result<(), String> {
         timed::validate_segment(&delivery)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    use std::{fs, path::Path};
+
+    #[test]
+    fn historical_base_steps_remain_valid_while_fast_is_fixed() {
+        let mut r = Request {
+            prompt: "test".into(),
+            ..Default::default()
+        };
+        for steps in [1, 4, 6, 8, 12, 16, 20, 37, 200] {
+            r.steps = steps;
+            r.fast = false;
+            assert!(validate(&r).is_ok(), "{steps}");
+            r.fast = true;
+            assert_eq!(validate(&r).is_ok(), steps == 4, "{steps}");
+        }
+        r.steps = 4;
+        r.lora = Some("custom.safetensors".into());
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.27"));
+        r.lora = None;
+        r.fast = false;
+        for steps in [0, 201] {
+            r.steps = steps;
+            assert_eq!(validate(&r).unwrap_err(), tr!("backend.25"));
+        }
+    }
+
+    #[test]
+    fn reference_limits_and_endpoints_follow_the_mode() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/Metis.png");
+        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/av64.mp4");
+        let mut r = Request {
+            prompt: "test".into(),
+            first: Some(image.clone()),
+            ..Default::default()
+        };
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.29"));
+        r.mode = Mode::FirstLast;
+        assert!(validate(&r).is_ok());
+        r.first = None;
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.28"));
+        for (mode, count) in [
+            (Mode::Image, 9),
+            (Mode::Reference, 9),
+            (Mode::RefModBake, 9),
+            (Mode::Repaint, 6),
+            (Mode::ViggleSwap, 9),
+            (Mode::Replace, 1),
+        ] {
+            r.mode = mode;
+            r.steps = 6;
+            r.advanced.source = mode.workflow().then(|| video.clone());
+            r.references = vec![image.clone(); count];
+            assert!(validate(&r).is_ok(), "{mode:?}");
+            r.references.push(image.clone());
+            assert!(validate(&r).is_err(), "{mode:?}");
+        }
+        r.mode = Mode::Reference;
+        r.references = vec![video.clone(); 3];
+        assert!(validate(&r).is_ok());
+        r.references.push(video);
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.34"));
+    }
+
+    #[test]
+    fn manual_single_window_rejects_relay_syntax() {
+        let mut r = Request {
+            prompt: "first || second".into(),
+            ..Default::default()
+        };
+        assert!(validate(&r).is_err());
+        r.prompt = "one scene".into();
+        assert!(validate(&r).is_ok());
+    }
+
+    fn bundle(path: &Path, active: usize) {
+        let mut header = json!({});
+        let mut members = Vec::new();
+        for i in 0..9 {
+            let config = if i < active {
+                json!({"retention":"weak_reference"})
+            } else {
+                json!({"retention":0})
+            };
+            let config = if i % 2 == 0 {
+                Value::String(config.to_string())
+            } else {
+                config
+            };
+            members.push(json!({"kind":"audio","refmod_config":config}));
+            header[format!("ref_{i}")] =
+                json!({"shape":[1,32,2,1],"dtype":"F32","data_offsets":[i*256,(i+1)*256]});
+        }
+        header["__metadata__"] = json!({"refmod_meta":json!({"_format_version":5,"kind":"bundle","members":members}).to_string()});
+        let header = serde_json::to_vec(&header).unwrap();
+        let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+        bytes.extend(header);
+        bytes.extend([0; 9 * 256]);
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn refmod_counts_active_members_across_bundles() {
+        let dir = std::env::temp_dir().join(format!("metis-active-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let first = dir.join("first.safetensors");
+        let second = dir.join("second.safetensors");
+        let mut r = Request {
+            mode: Mode::RefModVideo,
+            prompt: "test".into(),
+            ..Default::default()
+        };
+        r.advanced.source = Some(first.clone());
+        r.advanced.extra_modules.push((second.clone(), 1));
+        bundle(&first, 9);
+        for (active, valid) in [(7, true), (8, false), (9, false)] {
+            bundle(&second, active);
+            assert_eq!(validate(&r).is_ok(), valid, "second bundle: {active}");
+        }
+        r.advanced.extra_modules[0].1 = 0;
+        assert!(validate(&r).is_ok());
+        bundle(&first, 0);
+        assert!(validate(&r).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

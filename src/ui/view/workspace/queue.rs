@@ -3,7 +3,7 @@ use super::*;
 impl Studio {
     pub(super) fn queue_dock(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, jobs) = self.queue.recent_jobs(3, false);
+        let (total, jobs) = self.jobs.snapshot.recent_jobs(3, false);
         let head = row()
             .h(px(30.))
             .flex_shrink_0()
@@ -48,7 +48,7 @@ impl Studio {
                 tr!("ui.queue_collapse"),
                 cx,
                 |u, _, _, cx| {
-                    u.queue_open = false;
+                    u.workspace.queue_open = false;
                     cx.notify();
                 },
             ));
@@ -66,9 +66,9 @@ impl Studio {
                     .child(tr!("ui.queue_empty")),
             );
         }
-        for (i, job) in jobs.iter().enumerate() {
+        for (i, job) in jobs.into_iter().enumerate() {
             let id = job.id.clone();
-            let selected_job = self.selected_job.as_deref() == Some(job.id.as_str());
+            let selected_job = self.jobs.selected_job.as_deref() == Some(job.id.as_str());
             rows = rows.child(
                 div()
                     .id(format!("queue-row-{}", job.id))
@@ -83,7 +83,7 @@ impl Studio {
                     .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
                     .hover(move |s| s.bg(theme.button_secondary_hover))
                     .on_click(cx.listener(move |u, _, _, cx| {
-                        u.selected_job = Some(id.clone());
+                        u.jobs.selected_job = Some(id.clone());
                         cx.notify();
                     }))
                     .child(
@@ -111,10 +111,10 @@ impl Studio {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .when_some(poster(job), |p, file| {
+                                    .when_some(self.jobs.snapshot.poster(job), |p, file| {
                                         p.child(img(file).size_full().object_fit(poster_fit(job)))
                                     })
-                                    .when(poster(job).is_none(), |p| {
+                                    .when(self.jobs.snapshot.poster(job).is_none(), |p| {
                                         p.child(glyph(
                                             mode_icon(job.request.mode),
                                             11.,
@@ -155,8 +155,8 @@ impl Studio {
 
     pub(super) fn queue_strip(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, jobs) = self.queue.recent_jobs(1, false);
-        let shown = jobs.first();
+        let (total, jobs) = self.jobs.snapshot.recent_jobs(1, false);
+        let shown = jobs.into_iter().next();
         let mut left = row().gap(px(6.)).min_w_0().child(glyph(
             IconName::ListVideo,
             12.,
@@ -205,7 +205,7 @@ impl Studio {
                         tr!("ui.queue_expand"),
                         cx,
                         |u, _, _, cx| {
-                            u.queue_open = true;
+                            u.workspace.queue_open = true;
                             cx.notify();
                         },
                     ))

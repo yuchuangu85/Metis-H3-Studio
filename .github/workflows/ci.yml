@@ -23,6 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check Rust module boundaries
+        run: |
+          python3 -B scripts/test-architecture.py
+          python3 -B scripts/check-architecture.py
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -30,6 +35,14 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+
+      - name: Ensure media tools and ShellCheck
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+          if ! command -v shellcheck; then brew install shellcheck; fi
+          ffmpeg -version
+          ffprobe -version
+          shellcheck scripts/*.sh
 
       - name: Format
         run: cargo fmt --check
@@ -39,3 +52,9 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      - name: Offline script tests
+        run: |
+          python3 -B scripts/test-build.py
+          python3 -B scripts/test-local-render.py
+          python3 -B scripts/test-production-h3.py

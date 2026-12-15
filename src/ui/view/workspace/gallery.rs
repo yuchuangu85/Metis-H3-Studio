@@ -2,13 +2,13 @@ use super::*;
 
 impl Studio {
     pub(super) fn gallery_selected_job(&self) -> Option<Job> {
-        let (_, jobs) = self.queue.recent_jobs(120, true);
-        if let Some(id) = &self.selected_job
-            && let Some(job) = jobs.iter().find(|job| &job.id == id)
+        let (_, jobs) = self.jobs.snapshot.recent_jobs(120, true);
+        if let Some(id) = &self.jobs.selected_job
+            && let Some(job) = jobs.iter().copied().find(|job| &job.id == id)
         {
             return Some(job.clone());
         }
-        jobs.into_iter().next()
+        jobs.into_iter().next().cloned()
     }
 
     pub(super) fn gallery_grid(
@@ -18,7 +18,7 @@ impl Studio {
         cx: &Context<Self>,
     ) -> Div {
         let theme = cx.theme();
-        let (count, jobs) = self.queue.recent_jobs(120, true);
+        let (count, jobs) = self.jobs.snapshot.recent_jobs(120, true);
         if count == 0 {
             return div()
                 .flex_1()
@@ -52,7 +52,7 @@ impl Studio {
             .grid_cols(columns)
             .gap(px(GALLERY_GAP))
             .w_full();
-        for job in &jobs {
+        for job in jobs {
             let selected = selected.is_some_and(|current| current.id == job.id);
             let id = job.id.clone();
             let duration = duration_label(job);
@@ -65,7 +65,7 @@ impl Studio {
                 .bg(theme.muted)
                 .border_1()
                 .border_color(if selected { theme.link } else { theme.border });
-            if let Some(file) = poster(job) {
+            if let Some(file) = self.jobs.snapshot.poster(job) {
                 cover = cover.child(img(file).size_full().object_fit(poster_fit(job)));
             } else {
                 cover = cover.child(
@@ -120,7 +120,7 @@ impl Studio {
                     .gap(px(4.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |u, _, _, cx| {
-                        u.selected_job = Some(id.clone());
+                        u.jobs.selected_job = Some(id.clone());
                         cx.notify();
                     }))
                     .child(cover)

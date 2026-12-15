@@ -6,7 +6,7 @@ impl Studio {
     }
 
     fn prompt_hint_visible(&self, cx: &Context<Self>) -> bool {
-        self.is_prompt_notice() && self.prompt.read(cx).value().trim().is_empty()
+        self.is_prompt_notice() && self.form.prompt.read(cx).value().trim().is_empty()
     }
 
     pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
@@ -17,9 +17,10 @@ impl Studio {
         } else {
             tr!("ui.check_models")
         };
-        let (counts, current) = self
-            .queue
-            .status_overview(self.selected_job.as_deref(), self.page == Page::Jobs);
+        let (counts, current) = self.jobs.snapshot.status_overview(
+            self.jobs.selected_job.as_deref(),
+            self.workspace.page == Page::Jobs,
+        );
         let mut counts_row = row().items_center().gap(px(9.));
         for (status, count) in counts {
             let color = status_color(status, cx);
@@ -260,7 +261,7 @@ impl Studio {
         ]
         .into_iter()
         .map(|(page, label, icon)| {
-            let active = self.page == page;
+            let active = self.workspace.page == page;
             let theme = cx.theme();
             let color = if active {
                 theme.foreground
@@ -302,7 +303,7 @@ impl Studio {
     }
 
     pub(super) fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {
-        match self.page {
+        match self.workspace.page {
             Page::Create => self.generate_toolbar(width, cx),
             Page::Board => self.storyboard_toolbar(width, cx),
             Page::Library => self.gallery_toolbar(cx),
@@ -331,7 +332,7 @@ impl Studio {
                     .gap(px(4.))
                     .child(glyph(IconName::Clapperboard, 13., theme.muted_foreground))
                     .child(
-                        Select::new(&self.mode_select)
+                        Select::new(&self.form.mode_select)
                             .id("mode-select")
                             .appearance(false)
                             .small()
@@ -371,7 +372,7 @@ impl Studio {
                 "submit",
                 IconName::Sparkles,
                 tr!("ui.submit"),
-                !self.submitting,
+                !self.jobs.submitting,
                 cx,
                 |u, _, _, cx| u.submit(cx),
             ))
@@ -392,7 +393,7 @@ impl Studio {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr!("ui.storyboard")),
             )
-            .child(badge(cx, self.shots.len().to_string()))
+            .child(badge(cx, self.board.shots.len().to_string()))
             .child(
                 div()
                     .min_w_0()
@@ -414,7 +415,7 @@ impl Studio {
                 "board-submit",
                 IconName::ListVideo,
                 tr!("ui.queue_board"),
-                !self.shots.is_empty() && !self.submitting,
+                self.can_submit_board(),
                 cx,
                 |u, _, _, cx| u.submit_board(cx),
             ))
@@ -423,7 +424,7 @@ impl Studio {
 
     fn gallery_toolbar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (count, _) = self.queue.recent_jobs(120, true);
+        let (count, _) = self.jobs.snapshot.recent_jobs(0, true);
         self.toolbar_root(cx)
             .child(
                 row()
@@ -449,33 +450,33 @@ impl Studio {
             .child(icon_button(
                 "panel-browser",
                 IconName::PanelLeft,
-                self.browser_open,
+                self.workspace.browser_open,
                 tr!("ui.panel_browser"),
                 cx,
                 |u, _, _, cx| {
-                    u.browser_open = !u.browser_open;
+                    u.workspace.browser_open = !u.workspace.browser_open;
                     cx.notify();
                 },
             ))
             .child(icon_button(
                 "panel-inspector",
                 IconName::SlidersHorizontal,
-                self.inspector_open,
+                self.workspace.inspector_open,
                 tr!("ui.panel_inspector"),
                 cx,
                 |u, _, _, cx| {
-                    u.inspector_open = !u.inspector_open;
+                    u.workspace.inspector_open = !u.workspace.inspector_open;
                     cx.notify();
                 },
             ))
             .child(icon_button(
                 "panel-queue",
                 IconName::ListVideo,
-                self.queue_open,
+                self.workspace.queue_open,
                 tr!("ui.panel_queue"),
                 cx,
                 |u, _, _, cx| {
-                    u.queue_open = !u.queue_open;
+                    u.workspace.queue_open = !u.workspace.queue_open;
                     cx.notify();
                 },
             ))

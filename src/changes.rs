@@ -7,6 +7,7 @@ use std::{
 pub const JOBS: u8 = 1;
 pub const GALLERY: u8 = 2;
 pub const MODELS: u8 = 4;
+pub const PROGRESS: u8 = 8;
 
 /// One UI consumer; concurrent producers merge updates until it wakes.
 #[derive(Clone, Default)]

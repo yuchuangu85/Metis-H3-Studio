@@ -141,6 +141,25 @@ macro_rules! tr {
 macro_rules! lprintln { ($($arg:tt)*) => { println!("{}",tr!($($arg)*)) }; }
 macro_rules! leprintln { ($($arg:tt)*) => { eprintln!("{}",tr!($($arg)*)) }; }
 
+impl crate::model::Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TextVideo => tr!("mode.text_video"),
+            Self::FirstLast => tr!("mode.first_last"),
+            Self::Reference => tr!("mode.reference"),
+            Self::Image => tr!("mode.image"),
+            Self::ViggleSwap => tr!("mode.viggle"),
+            Self::Replace => tr!("mode.replace"),
+            Self::Repaint => tr!("mode.repaint"),
+            Self::LongClip => tr!("mode.longclip"),
+            Self::SeedVR2 => tr!("mode.seedvr2"),
+            Self::RefModBake => tr!("mode.refmod_bake"),
+            Self::RefModVideo => tr!("mode.refmod_video"),
+            Self::RelayVSR => tr!("mode.relayvsr"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{catalogs, index, interpolate};

@@ -1,13 +1,13 @@
 use super::*;
 
 impl Studio {
-    fn selected_or_latest_job(&self, jobs: &[Job]) -> Option<Job> {
-        if let Some(id) = &self.selected_job
-            && let Some(job) = jobs.iter().find(|job| &job.id == id)
+    fn selected_or_latest_job(&self, jobs: &[&Job]) -> Option<Job> {
+        if let Some(id) = &self.jobs.selected_job
+            && let Some(job) = jobs.iter().copied().find(|job| &job.id == id)
         {
             return Some(job.clone());
         }
-        jobs.first().cloned()
+        jobs.first().copied().cloned()
     }
 
     pub(super) fn job_side_panel(
@@ -104,10 +104,10 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when_some(poster(job), |p, file| {
+                    .when_some(self.jobs.snapshot.poster(job), |p, file| {
                         p.child(img(file).size_full().object_fit(ObjectFit::Contain))
                     })
-                    .when(poster(job).is_none(), |p| {
+                    .when(self.jobs.snapshot.poster(job).is_none(), |p| {
                         p.child(glyph(
                             mode_icon(job.request.mode),
                             24.,
@@ -225,16 +225,28 @@ impl Studio {
         panel
     }
 
+    fn show_job_page(&mut self, index: usize, cx: &mut Context<Self>) {
+        let page = self.jobs.snapshot.job_page(index);
+        self.jobs.page_index = page.index;
+        self.jobs.selected_job = page
+            .jobs
+            .iter()
+            .find(|job| job.status != Status::Running)
+            .map(|job| job.id.clone());
+        cx.notify();
+    }
+
     pub(super) fn jobs_page(&self, width: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, jobs) = self.queue.recent_jobs(120, false);
-        let selected = self.selected_or_latest_job(&jobs);
+        let page = self.jobs.snapshot.job_page(self.jobs.page_index);
+        let index = page.index;
+        let selected = self.selected_or_latest_job(&page.jobs);
         let inspector_width = if width < 1120. {
             INSPECTOR_COMPACT_WIDTH
         } else {
             INSPECTOR_WIDTH
         };
-        let list: AnyElement = if jobs.is_empty() {
+        let list: AnyElement = if page.jobs.is_empty() {
             div()
                 .flex_1()
                 .min_h_0()
@@ -250,14 +262,16 @@ impl Studio {
                 ))
                 .into_any_element()
         } else {
+            let mut pinned = None;
             let mut rows = div().flex().flex_col();
-            for job in &jobs {
+            for job in page.jobs {
                 let id = job.id.clone();
                 let selected_job = selected
                     .as_ref()
                     .is_some_and(|current| current.id == job.id);
                 let row = div()
                     .id(format!("job-row-{}", job.id))
+                    .flex_shrink_0()
                     .min_w_0()
                     .flex()
                     .items_center()
@@ -270,7 +284,7 @@ impl Studio {
                     .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
                     .hover(move |s| s.bg(theme.button_secondary_hover))
                     .on_click(cx.listener(move |u, _, _, cx| {
-                        u.selected_job = Some(id.clone());
+                        u.jobs.selected_job = Some(id.clone());
                         cx.notify();
                     }))
                     .child(
@@ -284,10 +298,10 @@ impl Studio {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when_some(poster(job), |p, file| {
+                            .when_some(self.jobs.snapshot.poster(job), |p, file| {
                                 p.child(img(file).size_full().object_fit(poster_fit(job)))
                             })
-                            .when(poster(job).is_none(), |p| {
+                            .when(self.jobs.snapshot.poster(job).is_none(), |p| {
                                 p.child(glyph(
                                     mode_icon(job.request.mode),
                                     17.,
@@ -324,20 +338,31 @@ impl Studio {
                                         Self::job_specs(job)
                                     )),
                             ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(status_color(job.status, cx))
+                            .child(crate::ui::status(job.status)),
                     );
-                rows = rows.child(row);
+                if job.status == Status::Running {
+                    pinned = Some(row);
+                } else {
+                    rows = rows.child(row);
+                }
             }
             div()
-                .id("jobs-scroll")
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
                 .child(
                     div()
                         .h(px(30.))
+                        .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .justify_between()
+                        .gap(px(5.))
                         .px(px(10.))
                         .bg(header_bg(cx))
                         .border_b_1()
@@ -353,18 +378,39 @@ impl Studio {
                                         .child(tr!("ui.jobs")),
                                 ),
                         )
-                        .child(badge(cx, total.to_string())),
+                        .child(badge(cx, page.total.to_string()))
+                        .child(div().flex_1())
+                        .when(page.pages > 1, |p| {
+                            p.when(index > 0, |p| {
+                                p.child(small_icon_button(
+                                    "jobs-prev",
+                                    IconName::ChevronLeft,
+                                    tr!("ui.previous_page"),
+                                    cx,
+                                    move |u, _, _, cx| u.show_job_page(index - 1, cx),
+                                ))
+                            })
+                            .child(badge(cx, format!("{} / {}", index + 1, page.pages)))
+                            .when(index + 1 < page.pages, |p| {
+                                p.child(small_icon_button(
+                                    "jobs-next",
+                                    IconName::ChevronRight,
+                                    tr!("ui.next_page"),
+                                    cx,
+                                    move |u, _, _, cx| u.show_job_page(index + 1, cx),
+                                ))
+                            })
+                        }),
                 )
-                .child(rows)
-                .when(total > 120, |p| {
-                    p.child(
-                        div()
-                            .p(px(10.))
-                            .text_size(px(10.5))
-                            .text_color(theme.muted_foreground)
-                            .child(tr!("ui.recent_count", total)),
-                    )
-                })
+                .children(pinned)
+                .child(
+                    div()
+                        .id(format!("jobs-scroll-{index}"))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(rows),
+                )
                 .into_any_element()
         };
 

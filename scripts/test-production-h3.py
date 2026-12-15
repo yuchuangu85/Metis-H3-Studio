@@ -3,7 +3,9 @@
 import json
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,7 +26,18 @@ class Acceptance(unittest.TestCase):
 
     def test_missing_weights_never_launch(self):
         with tempfile.TemporaryDirectory() as tmp:
-            p = subprocess.run(["python3", script, "all", Path(tmp) / "models", tmp],
+            # cargo test builds the CLI but CI has no signed bundle or Metal helpers.
+            cli = root / "target/debug/metis-h3-studio"
+            if not cli.is_file():
+                cli = harness["CONTENTS"] / "MacOS/metis-h3-studio"
+            binary = Path(tmp) / "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
+            binary.parent.mkdir(parents=True)
+            binary.symlink_to(cli)
+            copy = Path(tmp) / "scripts" / script.name
+            copy.parent.mkdir()
+            shutil.copy(script, copy)
+            shutil.copy(script.with_name("media_contract.py"), copy.parent)
+            p = subprocess.run([sys.executable, "-B", copy, "all", Path(tmp) / "models", tmp],
                                text=True, capture_output=True)
             self.assertNotEqual(p.returncode, 0)
             report = json.loads(Path(p.stdout.strip()).read_text())

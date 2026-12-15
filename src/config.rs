@@ -2,6 +2,7 @@
 use crate::{backend, model::Settings};
 use std::{
     env, fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -11,33 +12,59 @@ pub(crate) fn models_dir(home: &Path) -> PathBuf {
     home.join(".metis-h3-studio").join("models")
 }
 
-/// Move models from the old Application Support location into the hidden home directory.
-/// Never replace a non-empty destination and never move a directory twice.
-pub(crate) fn migrate_legacy_models(home: &Path, state: &Path) -> Result<(), String> {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Migration {
+    Moved,
+    AlreadyMoved,
+    Missing,
+    Conflict,
+}
+
+/// Only rename real directories. POSIX rename replaces an empty directory atomically,
+/// but will fail if another writer has populated it since the check.
+pub(crate) fn migrate_legacy_models(home: &Path, state: &Path) -> std::io::Result<Migration> {
     let legacy = state.join("models");
     let target = models_dir(home);
-    if legacy == target || !legacy.is_dir() {
-        return Ok(());
+    if legacy == target {
+        return Ok(Migration::Missing);
     }
-    if target.exists() && !target.is_dir() {
-        return Err(format!("{} is not a directory", target.display()));
-    }
-    let target_empty = if target.is_dir() {
-        let mut entries = fs::read_dir(&target).map_err(|e| e.to_string())?;
-        entries.next().is_none()
-    } else {
-        true
+    let source = match fs::symlink_metadata(&legacy) {
+        Ok(meta) if meta.is_dir() => meta,
+        Ok(_) => return Ok(Migration::Conflict),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Only resume if the target is the directory we previously moved.
+            let intent = crate::json::read_json::<(u64, u64)>(&state.join("models-migration.json"))
+                .map_err(std::io::Error::other)?;
+            return Ok(
+                if fs::symlink_metadata(&target)
+                    .is_ok_and(|m| m.is_dir() && intent == Some((m.dev(), m.ino())))
+                {
+                    Migration::AlreadyMoved
+                } else {
+                    Migration::Missing
+                },
+            );
+        }
+        Err(e) => return Err(e),
     };
-    if !target_empty {
-        return Ok(());
+    match fs::symlink_metadata(&target) {
+        Ok(meta) if !meta.is_dir() || fs::read_dir(&target)?.next().transpose()?.is_some() => {
+            return Ok(Migration::Conflict);
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(target.parent().unwrap())?;
+        }
+        Err(e) => return Err(e),
     }
-    if target.is_dir() {
-        fs::remove_dir(&target).map_err(|e| e.to_string())?;
+    let id = (source.dev(), source.ino());
+    if let crate::json::Durability::Unconfirmed(e) =
+        crate::json::commit_json(state, "models-migration", &id).map_err(std::io::Error::other)?
+    {
+        return Err(e);
     }
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    fs::rename(&legacy, &target).map_err(|e| e.to_string())
+    fs::rename(legacy, target)?;
+    Ok(Migration::Moved)
 }
 
 pub(crate) fn defaults(home: &Path, state: &Path) -> Settings {
@@ -82,7 +109,12 @@ mod tests {
         let state = Path::new("/Users/example/Library/Application Support/Metis H3 Studio");
         let settings = defaults(home, state);
         assert_eq!(models_dir(home), home.join(".metis-h3-studio/models"));
-        assert_eq!(settings.models, models_dir(home));
+        assert_eq!(
+            settings.models,
+            env::var_os("MMH3_MODELS")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| models_dir(home))
+        );
     }
 
     #[test]

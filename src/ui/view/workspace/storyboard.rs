@@ -23,7 +23,7 @@ impl Studio {
             .items_center()
             .gap(px(10.))
             .p(px(10.));
-        if self.shots.is_empty() {
+        if self.board.shots.is_empty() {
             strip = strip.child(
                 div()
                     .flex()
@@ -44,7 +44,7 @@ impl Studio {
                     ),
             );
         }
-        for (i, shot) in self.shots.iter().enumerate() {
+        for (i, shot) in self.board.shots.iter().enumerate() {
             let position = i;
             let load = shot.clone();
             let mut footer = row()
@@ -82,7 +82,7 @@ impl Studio {
                     },
                 ));
             }
-            if i + 1 < self.shots.len() {
+            if i + 1 < self.board.shots.len() {
                 footer = footer.child(small_icon_button(
                     format!("shot-down-{i}"),
                     IconName::ArrowDown,
@@ -213,7 +213,7 @@ impl Studio {
                                     .child(tr!("ui.storyboard")),
                             ),
                     )
-                    .child(badge(cx, self.shots.len().to_string()))
+                    .child(badge(cx, self.board.shots.len().to_string()))
                     .child(
                         div()
                             .min_w_0()

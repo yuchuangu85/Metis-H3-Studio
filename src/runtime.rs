@@ -104,7 +104,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
     run_stage(&s, &r, &scratch, out)
 }
 fn post_request(r: &Request, mode: Mode, source: PathBuf) -> Result<Request, String> {
-    if !mode.upscale() || r.mode.upscale() || r.mode == Mode::RefModBake {
+    if !mode.upscale() || !r.mode.supports_post_upscale() {
         return Err(tr!("advanced.13").into());
     }
     let mut post = r.clone();
@@ -169,6 +169,28 @@ mod tests {
         r.steps = 4;
         assert!(args(&r).contains(&"--patch".into()));
     }
+    #[test]
+    fn post_upscale_requires_a_generated_source_and_an_upscaler() {
+        let mut r = req();
+        assert!(post_request(&r, Mode::Reference, PathBuf::new()).is_err());
+        for target in [Mode::SeedVR2, Mode::RelayVSR] {
+            for source in [Mode::RefModBake, Mode::SeedVR2, Mode::RelayVSR] {
+                r.mode = source;
+                assert!(post_request(&r, target, PathBuf::new()).is_err());
+            }
+            for source in [Mode::TextVideo, Mode::Image, Mode::RefModVideo] {
+                r.mode = source;
+                let post = post_request(&r, target, "generated".into()).unwrap();
+                assert_eq!(post.mode, target);
+                assert_eq!(
+                    post.advanced.source.as_deref(),
+                    Some(Path::new("generated"))
+                );
+                assert!(post.advanced.post_upscale.is_none());
+            }
+        }
+    }
+
     #[test]
     fn refuses_missing_conditions_and_off_grid() {
         let mut r = req();

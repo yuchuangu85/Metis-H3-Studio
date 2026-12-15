@@ -1,5 +1,5 @@
-use super::store::save;
 use super::*;
+use crate::json::{Durability, commit_json};
 
 // A single durable intent, protected by the queue lock. The presence of the
 // job in queue.json is the commit decision when recovering an interrupted delete.
@@ -117,6 +117,8 @@ pub(super) fn recover_delete(dir: &Path, jobs: &[Job]) -> Result<(), String> {
         if existing.is_some_and(|j| j.status != Status::Done || j.output != job.output) {
             return Err(tr!("queue.delete_invalid").into());
         }
+        // A previous delete may have committed without a confirmed directory sync.
+        File::open(dir).and_then(|d| d.sync_all()).map_err(err)?;
         finish_delete(dir, &files, existing.is_some())?;
     }
     Ok(())
@@ -171,25 +173,31 @@ impl Queue {
         if directory(&files.stage, true)? {
             return Err(tr!("queue.delete_unsafe_path", files.stage.display()));
         }
-        crate::storage::write_json(&sh.dir, DELETION, job)?;
+        if let Durability::Unconfirmed(e) = commit_json(&sh.dir, DELETION, job)? {
+            // No file has moved yet. Recovery can safely discard this intent.
+            return Err(err(e));
+        }
         if let Err(e) = fs::create_dir(&files.stage) {
             fs::remove_file(sh.dir.join(format!("{DELETION}.json"))).map_err(err)?;
             return Err(err(e));
         }
         let result = files.stage().and_then(|()| {
             let job = s.jobs.remove(index);
-            if let Err(e) = save(sh, &s.jobs) {
-                s.jobs.insert(index, job);
+            commit_json(&sh.dir, "queue", &s.jobs).inspect_err(|_| s.jobs.insert(index, job))
+        });
+        let durability = match result {
+            Ok(durability) => durability,
+            Err(e) => {
+                finish_delete(&sh.dir, &files, true)
+                    .map_err(|restore| tr!("queue.delete_restore_error", e, restore))?;
                 return Err(e);
             }
-            Ok(())
-        });
-        if let Err(e) = result {
-            finish_delete(&sh.dir, &files, true)
-                .map_err(|restore| tr!("queue.delete_restore_error", e, restore))?;
-            return Err(e);
-        }
+        };
         sh.changes.mark(JOBS | GALLERY);
+        if let Durability::Unconfirmed(e) = durability {
+            // Keep both the intent and staged files for recovery. Do not undo a visible commit.
+            return Err(tr!("queue.delete_cleanup_error", @e = e));
+        }
         finish_delete(&sh.dir, &files, false).map_err(|e| tr!("queue.delete_cleanup_error", @e = e))
     }
 }

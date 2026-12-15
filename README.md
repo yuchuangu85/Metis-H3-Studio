@@ -16,7 +16,11 @@
 4. 选择顶部工具栏的 **加入生成队列**。任务逐个运行，进度显示在底部队列；底部状态栏汇总引擎状态、各任务状态数量和当前选中任务状态；点击队列的展开按钮进入 **生成任务**，可取消、查看任务信息，在历史中复用参数。**故事板**可保存当前参数、排序和整板提交；每镜独立成片，不自动拼接。
 5. 成功结果在 **作品** 工作区出现缩略图。选中作品后，在右侧信息面板的「删除」中确认，可永久移除该作品的本地文件、缩略图和任务记录；正在被排队或运行任务使用的文件不会删除。生成页与故事板预览中的视频可直接播放、暂停、逐帧查看、拖动进度、静音和最大化预览（在应用窗口内放大视频，不切换窗口全屏），也可从系统播放器打开；静态图使用系统查看器。缺失、不可解码或尺寸不符的结果不作为成功作品发布。
 
-默认数据：`~/Library/Application Support/Metis H3 Studio/`（设置、故事板和队列），模型默认在 `~/.metis-h3-studio/models/`，旧版默认模型目录中的文件会在启动时迁入新位置，作品在 `~/Movies/Metis H3 Studio/`。**引擎与模型** 可更换模型和作品目录；右上角齿轮的 **设置** 可切换外观与界面语言。建议使用本地 APFS 卷（原子发布用硬链接）。模型下载可能需要数十 GB，网络不可达时可改选已有的兼容权重。不要把 NVFP4 或任意 MLX 同名文件当成兼容模型。
+默认数据：`~/Library/Application Support/Metis H3 Studio/`（设置、故事板和队列），模型默认在 `~/.metis-h3-studio/models/`，作品在 `~/Movies/Metis H3 Studio/`。**引擎与模型** 可更换模型和作品目录；右上角齿轮的 **设置** 可切换外观与界面语言。建议使用本地 APFS 卷（原子发布用硬链接）。模型下载可能需要数十 GB，网络不可达时可改选已有的兼容权重。不要把 NVFP4 或任意 MLX 同名文件当成兼容模型。
+
+仅桌面启动会在取得队列锁后迁移旧版默认模型目录。目标为空或不存在时，迁移后同步更新待执行任务的默认模型路径。若目标非空或迁移失败，保留旧目录并在工作台提示，不合并或覆盖模型。自定义目录不自动迁移。查看 `--help` 或 `--doctor` 不会迁移模型或改写设置。
+
+生成任务页固定显示运行项，其余任务按最近优先每页 120 条展示。故事板保存完成后才能提交整板。
 
 ## 按脚本时间轴生成
 
@@ -27,7 +31,11 @@
 5–10秒：切到店内。店主将热咖啡递给坐在窗边的客人。
 ```
 
-从 0 秒起按顺序填写连续、不重叠的整数秒时间段；最后一镜必须在所选时长结束。不同镜头各自推理，按时点硬切；镜内长段在联合去噪上限内自动联合，超出时需拆成更短镜头。时间轴不自动延长音轨，也不保证跨镜人物身份一致。表格之外的全片备注不会自动分配到每镜；必要的环境、人物、台词或声音条件请写进对应镜头。`||` 接力仍可用，但每个窗口必须对应一个分段。
+从 0 秒起按顺序填写连续、不重叠的整数秒时间段；最后一镜必须在所选时长结束。不同镜头各自推理，按时点硬切；镜内长段在联合去噪上限内自动联合，超出时需拆成更短镜头。时间轴不自动延长音轨，也不保证跨镜人物身份一致。表格之外的全片备注不会自动分配到每镜；必要的环境、人物、台词或声音条件请写进对应镜头。`||` 接力仍可用，但每个窗口必须对应一个分段。时间轴和单窗口任务不能使用 `||`，表格中的空列请用 `| |` 表示。
+
+## 模块与性能
+
+[架构与依赖检查](docs/architecture.md) 说明 UI 六组状态、模式规则、队列快照与分镜调度。[性能验证记录](docs/reuse_and_queue.md) 列出队列读测试和 Metal 短镜头、联合分窗、混合镜头对照的复测命令和适用范围。
 
 ## 构建与检查
 
@@ -39,7 +47,7 @@
 
 用新版引擎运行同一请求时，设置 `METIS_DIT_PROFILE=1` 可在后端日志中查看每个本地 DiT 前向的 `metis-dit-profile` 记录。该开关会同步 GPU，仅用于定位瓶颈；基准脚本会关闭它。同一 480p 样本的 4 步剖析中，注意力段（含归一化、打包和投影）合计 45.4 秒，MLP 段（含归一化和残差更新）合计 32.4 秒，其余记录约 0.2 秒。该样本未启用权重流式加载。剖析输出的解码音视频哈希与原样本一致，不代表其他配方也具有相同耗时分布。
 
-Apple Silicon，建议 macOS 26+、完整 Xcode 和支持 Edition 2024、标准库文件锁的 Rust（本机使用 Rust 1.100）。从项目根目录运行：
+Apple Silicon，构建脚本需要 Python 3 读取 Cargo 产物信息。建议 macOS 26+、完整 Xcode 和支持 Edition 2024、标准库文件锁的 Rust（本机使用 Rust 1.100）。从项目根目录运行：
 
 ```sh
 ./scripts/build-app.sh                   # Release .app，含 Metal 引擎与两款 MLX 执行器，不下载权重
@@ -47,9 +55,13 @@ open "dist/Metis H3 Studio.app"
 "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
+shellcheck scripts/*.sh
+python3 -B scripts/test-build.py
+python3 -B scripts/test-local-render.py
+python3 -B scripts/test-production-h3.py
 ```
 
-CI 在 `.github/workflows/ci.yml` 中对 `main` 推送和 PR 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行，可在 Actions 手动触发 `Local media integration`（`workflow_dispatch`，文件内注释说明如何开启 nightly 定时）。
+CI 在 `.github/workflows/ci.yml` 中对 `main` 推送和 PR 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行，可在 Actions 手动触发 `Local media integration`（`workflow_dispatch`，文件内注释说明如何开启 nightly 定时）。
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在「引擎与模型」指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
 

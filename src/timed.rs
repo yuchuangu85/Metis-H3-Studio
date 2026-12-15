@@ -93,7 +93,7 @@ fn internal(r: &Request) -> Result<Request, String> {
 
 fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
     if resolution(r.width, r.height).is_none()
-        || r.mode != Mode::TextVideo
+        || !r.mode.supports_timeline()
         || r.frames != seconds * 24
     {
         return Err(tr!("timed.04").into());
@@ -110,6 +110,9 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     base.advanced = Default::default();
     (base.width, base.height) = canvas;
     base.frames = frames;
+    if frames <= 124 && r.prompt.contains("||") {
+        return Err(tr!("longclip.03").into());
+    }
     if frames > 124 {
         base.mode = Mode::LongClip;
         base.advanced.window = 124;
@@ -301,6 +304,8 @@ mod tests {
 
     #[test]
     fn explicit_relay_requires_one_prompt_segment_per_window() {
+        assert!(internal(&timed_request(5, 480, "first || second")).is_err());
+        assert!(internal(&timed_request(5, 480, "first ||")).is_err());
         let ten = internal(&timed_request(10, 480, "puppet")).unwrap();
         assert_eq!(ten.mode, Mode::LongClip);
         assert!(ten.advanced.joint_window);

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Offline production-weight smoke: verify pinned bytes, render, then decode every frame and audio track."""
 import argparse
-from fractions import Fraction
 import hashlib
 import json
 import os
@@ -10,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from media_contract import verify_media
 
 CONTENTS = Path(__file__).resolve().parents[1] / "dist/Metis H3 Studio.app/Contents"
 PROFILES = ("h3", "swap", "edit")
@@ -36,23 +37,6 @@ def specification(profile, models, dest, source, character, prompt):
                references=[str(character)] if viggle else [],
                advanced=dict(source=str(source), viggle_edit=profile == "edit") if viggle else {})
     return [dict(engine=str(CONTENTS / "Helpers/mmh3"), models=str(models), outputs=str(dest)), req]
-
-
-def verify_media(result, req):
-    streams = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", result
-    ]))["streams"]
-    video, = (s for s in streams if s["codec_type"] == "video")
-    audio, = (s for s in streams if s["codec_type"] == "audio")
-    if (video["width"], video["height"], int(video["nb_read_frames"]), Fraction(video["avg_frame_rate"])) != (
-            req["width"], req["height"], req["frames"], 24):
-        raise ValueError("decoded video does not match the requested dimensions, frames or frame rate")
-    if (int(audio["nb_read_frames"]) < 1 or
-            not abs(float(audio["duration"]) - req["frames"] / 24) <= 0.125):
-        raise ValueError("empty audio or unexpected audio duration")
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", result,
-                    "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"], check=True)
-    return streams
 
 
 def main():
@@ -100,7 +84,7 @@ def main():
             run["streams"] = verify_media(result, spec[1])
             run.update(media_verified=True, output_sha256=sha256(result))
         report["verified"] = True
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, ZeroDivisionError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
     finally:
         path = d / "report.json"

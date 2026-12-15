@@ -6,7 +6,12 @@ sha=63594b5070ac7a83403418362c759aab006e207f
 engine=.build/mmh3
 if [[ ! -d "$engine/.git" ]]; then
   mkdir -p "$engine"; git -C "$engine" init -q
-  git -C "$engine" remote add origin https://github.com/mmh3-org/mmh3.git
+fi
+# An interrupted first fetch leaves .git in place without a usable checkout.
+if ! git -C "$engine" rev-parse -q --verify HEAD >/dev/null; then
+  if ! git -C "$engine" remote get-url origin >/dev/null 2>&1; then
+    git -C "$engine" remote add origin https://github.com/mmh3-org/mmh3.git
+  fi
   git -C "$engine" fetch --depth 1 --filter=blob:none origin "$sha"
   git -C "$engine" sparse-checkout init --cone
   git -C "$engine" sparse-checkout set src crates

@@ -4,17 +4,39 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo 'Requires Apple Silicon macOS' >&2; exit 1; }
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-profile="${1:-release}"
-case "$profile" in debug) cargo build --locked;; release) cargo build --locked --release;; *) echo 'Usage: build-app.sh [debug|release]' >&2; exit 2;; esac
+case "${1:-release}" in
+  debug) set -- ;;
+  release) set -- --release ;;
+  *) echo 'Usage: build-app.sh [debug|release]' >&2; exit 2 ;;
+esac
+# Cargo may choose a custom target directory or target triple. Use its actual artifact.
+binary="$(cargo build --locked --bin metis-h3-studio --message-format=json-render-diagnostics "$@" |
+  python3 -c '
+import json, sys
+binary, = (msg["executable"] for msg in map(json.loads, sys.stdin)
+           if msg["reason"] == "compiler-artifact" and msg["target"]["name"] == "metis-h3-studio"
+           and "bin" in msg["target"]["kind"] and msg.get("executable"))
+print(binary)
+')"
 scripts/build-engine.sh
 for engine in relayvsr seedvr2; do scripts/build-mlx-helper.sh "$engine"; done
-app='dist/Metis H3 Studio.app'; contents="$app/Contents"; src=.build/mmh3
+mkdir -p dist
+stage="$(mktemp -d dist/.metis-build.XXXXXXXX)"
+dest='dist/Metis H3 Studio.app'
+cleanup() {
+  if [[ -d "$stage/previous.app" && ! -e "$dest" ]]; then
+    mv "$stage/previous.app" "$dest" || return 1
+  fi
+  rm -rf "$stage"
+}
+trap cleanup EXIT
+app="$stage/Metis H3 Studio.app"; contents="$app/Contents"; src=.build/mmh3
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
 install -d "$contents/Resources/locales"
 for catalog in assets/locales/*.json; do
     install -m 644 "$catalog" "$contents/Resources/locales/"
 done
-install -m 755 "target/$profile/metis-h3-studio" "$contents/MacOS/metis-h3-studio"
+install -m 755 "$binary" "$contents/MacOS/metis-h3-studio"
 install -m 755 ".build/metis-engine-target/release/mmh3" "$contents/Helpers/mmh3"
 install -m 644 "$src/LICENSE" "$contents/Resources/mmh3-LICENSE"
 install -m 644 "$src/NOTICE" "$contents/Resources/mmh3-NOTICE"
@@ -30,10 +52,10 @@ for engine in relayvsr seedvr2; do
   install -m 644 "$product/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" "$dst/mlx.metallib"
   for dep in ".build/$repo" ".build/$repo/.build/checkouts/"*; do
     test -d "$dep" || continue
-    dest="$contents/Resources/Licenses/$repo/$(basename "$dep")"
+    license_dir="$contents/Resources/Licenses/$repo/$(basename "$dep")"
     for license in "$dep"/LICENSE* "$dep"/NOTICE* "$dep"/COPYING*; do
       test -f "$license" || continue
-      mkdir -p "$dest"; install -m 644 "$license" "$dest/"
+      mkdir -p "$license_dir"; install -m 644 "$license" "$license_dir/"
     done
   done
   codesign --force --sign - "$dst/$exe"
@@ -46,4 +68,10 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$contents/Resources/engines/mlx-relayvsr-swift/relayvsr-smoke" metis-device
 "$contents/Resources/engines/mlx-seedvr2-swift/seedvr2-package-smoke" --metis-device --out /dev/null
-printf '%s\n' "$PWD/$app"
+# Do not disturb the previous app until signing and both device probes succeeded.
+if [[ -e "$dest" || -L "$dest" ]]; then
+  [[ -d "$dest" && ! -L "$dest" ]] || { echo "Unexpected app destination" >&2; exit 1; }
+  mv "$dest" "$stage/previous.app"
+fi
+mv "$app" "$dest"
+printf '%s\n' "$PWD/$dest"

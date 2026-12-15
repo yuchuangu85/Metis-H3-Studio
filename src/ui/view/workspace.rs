@@ -10,6 +10,7 @@ use crate::model::Mode;
 use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -163,11 +164,6 @@ fn status_color(status: Status, cx: &Context<Studio>) -> Hsla {
     }
 }
 
-fn poster(job: &Job) -> Option<PathBuf> {
-    let path = job.poster_path();
-    path.is_file().then_some(path)
-}
-
 fn poster_fit(job: &Job) -> ObjectFit {
     if job.request.width < job.request.height {
         ObjectFit::Contain
@@ -276,6 +272,7 @@ fn icon_button(
     f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let label = label.into();
     let color = if active {
         theme.link
     } else {
@@ -291,7 +288,8 @@ fn icon_button(
         .flex_shrink_0()
         .cursor_pointer()
         .text_color(color)
-        .aria_label(label.into())
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .when(active, |p| p.bg(theme.link.opacity(0.14)))
         .hover(move |s| s.bg(theme.button_secondary_hover))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -307,6 +305,7 @@ fn small_icon_button(
     f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let label = label.into();
     let color = theme.muted_foreground;
     div()
         .id(id.into())
@@ -318,7 +317,8 @@ fn small_icon_button(
         .flex_shrink_0()
         .cursor_pointer()
         .text_color(color)
-        .aria_label(label.into())
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .hover(move |s| s.bg(theme.button_secondary_hover))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
@@ -331,6 +331,11 @@ fn viewer_play_button(
     f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let label: SharedString = if playing {
+        tr!("ui.pause_video").into()
+    } else {
+        tr!("ui.play_video").into()
+    };
     let icon = if playing {
         IconName::Pause
     } else {
@@ -349,11 +354,8 @@ fn viewer_play_button(
         .border_color(theme.border)
         .bg(theme.button_secondary)
         .text_color(theme.foreground)
-        .aria_label(if playing {
-            tr!("ui.pause_video")
-        } else {
-            tr!("ui.play_video")
-        })
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .hover(move |s| s.bg(theme.button_secondary_hover))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
@@ -369,6 +371,7 @@ fn transport_icon_button(
     f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let label = label.into();
     let color = if active {
         theme.link
     } else {
@@ -383,7 +386,8 @@ fn transport_icon_button(
         .justify_center()
         .flex_shrink_0()
         .cursor_pointer()
-        .aria_label(label.into())
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .when(active, |p| p.bg(theme.link.opacity(0.14)))
         .hover(move |s| s.bg(theme.button_secondary_hover))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -541,7 +545,7 @@ impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let show_notice = !self.notice.is_empty() && !self.is_prompt_notice();
-        if self.preview_maximized && matches!(self.page, Page::Create | Page::Board) {
+        if self.preview.maximized && matches!(self.workspace.page, Page::Create | Page::Board) {
             return div()
                 .size_full()
                 .flex()
@@ -568,16 +572,17 @@ impl Studio {
     }
 
     fn work_area(&self, width: f32, cx: &Context<Self>) -> Div {
-        if !self.page.workspace() {
-            if self.page == Page::Jobs {
+        if !self.workspace.page.workspace() {
+            if matches!(self.workspace.page, Page::Setup | Page::Preferences) {
+                return self.settings_view(cx);
+            }
+            if self.workspace.page == Page::Jobs {
                 return self.jobs_page(width, cx);
             }
-            let content = match self.page {
-                Page::Setup => self.setup(cx),
-                Page::Guide => self.guide(cx),
-                Page::Preferences => self.preferences(cx),
-                _ => div(),
-            };
+            if self.workspace.page == Page::Guide {
+                return self.guide_view(cx);
+            }
+            let content = div();
             return div().flex_1().min_h_0().flex().flex_col().child(
                 div()
                     .id("aux-scroll")
@@ -597,8 +602,8 @@ impl Studio {
             );
         }
 
-        let browser_open = self.browser_open;
-        let inspector_open = self.inspector_open;
+        let browser_open = self.workspace.browser_open;
+        let inspector_open = self.workspace.inspector_open;
         let compact = width < 1120.;
         let browser_width = if compact {
             BROWSER_COMPACT_WIDTH
@@ -613,7 +618,7 @@ impl Studio {
         let center_width = width
             - if browser_open { browser_width } else { 0. }
             - if inspector_open { inspector_width } else { 0. };
-        let gallery_selected = (self.page == Page::Library)
+        let gallery_selected = (self.workspace.page == Page::Library)
             .then(|| self.gallery_selected_job())
             .flatten();
 
@@ -625,13 +630,13 @@ impl Studio {
             .when(browser_open, |p| {
                 p.child(self.browser_panel(browser_width, cx))
             })
-            .child(match self.page {
+            .child(match self.workspace.page {
                 Page::Board => self.storyboard_center(cx),
                 Page::Library => self.gallery_grid(gallery_selected.as_ref(), center_width, cx),
                 _ => self.viewer_panel(cx),
             })
             .when(inspector_open, |p| {
-                p.child(match self.page {
+                p.child(match self.workspace.page {
                     Page::Library => {
                         self.job_side_panel(gallery_selected.as_ref(), true, inspector_width, cx)
                     }
@@ -645,7 +650,7 @@ impl Studio {
             .flex()
             .flex_col()
             .child(row)
-            .child(if self.queue_open {
+            .child(if self.workspace.queue_open {
                 self.queue_dock(cx)
             } else {
                 self.queue_strip(cx)
@@ -665,6 +670,38 @@ mod layout_tests {
         assert_eq!(gallery_columns(four - 1.), 3);
         assert_eq!(gallery_columns(four), 4);
         assert_eq!(gallery_columns(120.), 1);
+    }
+
+    #[test]
+    fn preview_keeps_video_duration_separate_from_stills_and_upscales() {
+        use crate::{
+            model::{Mode, Request},
+            queue::{Job, Status},
+        };
+        let mut job = Job {
+            id: String::from("fixture"),
+            settings: Default::default(),
+            request: Request {
+                frames: 72,
+                ..Request::default()
+            }
+            .into(),
+            status: Status::Done,
+            message: String::new(),
+            output: Some("clip.mp4".into()),
+        };
+        assert_eq!(super::video_output(&job), job.output);
+        assert_eq!(super::video_duration_hint(&job), 3.);
+        std::sync::Arc::make_mut(&mut job.request)
+            .advanced
+            .duration_seconds = Some(5);
+        assert_eq!(super::video_duration_hint(&job), 5.);
+        std::sync::Arc::make_mut(&mut job.request).mode = Mode::SeedVR2;
+        assert_eq!(super::video_duration_hint(&job), 0.);
+        for mode in [Mode::Image, Mode::RefModBake] {
+            std::sync::Arc::make_mut(&mut job.request).mode = mode;
+            assert!(super::video_output(&job).is_none());
+        }
     }
 
     #[test]

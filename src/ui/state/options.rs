@@ -17,12 +17,12 @@ fn resolution_title(resolution: Resolution) -> String {
 impl Studio {
     pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
         SearchableVec::new(
-            [4, 8, 12, 16, 20]
+            Mode::STEP_PRESETS
                 .into_iter()
                 .map(|value| StepChoice {
                     value: value.to_string(),
                     title: value.to_string().into(),
-                    disabled: if fast { value != 4 } else { value == 4 },
+                    disabled: !Mode::step_enabled(value, fast),
                 })
                 .collect::<Vec<_>>(),
         )

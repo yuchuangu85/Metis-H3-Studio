@@ -28,6 +28,11 @@ impl Page {
         matches!(self, Self::Create | Self::Board | Self::Library)
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SettingsSection {
+    Appearance,
+    Language,
+}
 #[derive(Debug, Clone, Copy)]
 enum Slot {
     Engine,
@@ -46,61 +51,16 @@ enum Slot {
 }
 struct Studio {
     _refresh_task: Task<()>,
-    deleting_work: bool,
-    verifying_weights: bool,
-    submitting: bool,
-    board_busy: bool,
-    downloads: crate::download::Downloads,
-    download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
-    shots: Vec<Request>,
     queue: Queue,
     settings: Settings,
     state_dir: PathBuf,
-    page: Page,
-    last_workspace: Page,
-    selected_job: Option<String>,
-    preview_video: Option<crate::video::Player>,
-    preview_video_path: Option<PathBuf>,
-    preview_video_frame: Option<crate::video::Frame>,
-    preview_video_playing: bool,
-    preview_video_muted: bool,
-    preview_video_time: f64,
-    preview_video_duration: f64,
-    preview_video_fps: f64,
-    preview_video_refresh: u8,
-    preview_maximized: bool,
-    browser_open: bool,
-    inspector_open: bool,
-    queue_open: bool,
-    appearance: Appearance,
-    guide_index: usize,
-    advanced: bool,
-    custom_duration: bool,
-    mode: Mode,
-    workflow: crate::model::Options,
-    window_frames: Entity<InputState>,
-    overlap: Entity<InputState>,
-    pins: Entity<InputState>,
-    prompt: Entity<TextareaState>,
-    width: Entity<InputState>,
-    height: Entity<InputState>,
-    frames: Entity<InputState>,
-    seconds: Entity<InputState>,
-    steps: Entity<InputState>,
-    step_select: Entity<SelectState<SearchableVec<StepChoice>>>,
-    mode_select: Entity<SelectState<SearchableVec<ModeChoice>>>,
-    recipe_select: Entity<SelectState<SearchableVec<RecipeChoice>>>,
-    post_select: Entity<SelectState<SearchableVec<PostChoice>>>,
-    duration_select: Entity<SelectState<SearchableVec<DurationChoice>>>,
-    resolution_select: Entity<SelectState<SearchableVec<ResolutionChoice>>>,
-    seed: Entity<InputState>,
-    first: Option<PathBuf>,
-    last: Option<PathBuf>,
-    refs: Vec<PathBuf>,
-    fast: bool,
-    lora: Option<PathBuf>,
     notice: String,
-    _subscriptions: Vec<Subscription>,
+    workspace: state::WorkspaceState,
+    form: state::GenerationForm,
+    preview: state::PreviewState,
+    board: state::StoryboardState,
+    jobs: state::JobViewState,
+    models: state::ModelManagerState,
 }
 
 /// One entry for the Studio dropdowns: a stable value plus its localized label.
@@ -175,6 +135,7 @@ gpui_kit::assets::icon_assets!(
         ArrowLeft,
         ArrowUp,
         BookmarkPlus,
+        Box,
         Check,
         ChevronDown,
         ChevronUp,
@@ -184,8 +145,11 @@ gpui_kit::assets::icon_assets!(
         Clapperboard,
         Clock,
         Cpu,
+        Download,
         ExternalLink,
         Film,
+        FolderOpen,
+        HardDrive,
         Image,
         ImageOff,
         Info,
@@ -199,6 +163,7 @@ gpui_kit::assets::icon_assets!(
         Monitor,
         Moon,
         PanelLeft,
+        Palette,
         Pause,
         Play,
         Plus,
@@ -215,7 +180,7 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
+pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf, warning: String) {
     let exit = queue.clone();
     gpui_kit::application()
         .with_assets(StudioIcons)
@@ -232,7 +197,7 @@ pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(opts, cx, move |w, cx| {
-                cx.new(|cx| Studio::new(queue, settings, state_dir, w, cx))
+                cx.new(|cx| Studio::new(queue, settings, state_dir, warning, w, cx))
             })
             .expect(tr!("common.open_failed"));
             cx.on_window_closed(|cx, _| {
@@ -244,4 +209,19 @@ pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf) {
             cx.activate(true);
         });
     exit.shutdown();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Page;
+
+    #[test]
+    fn utility_pages_do_not_replace_the_active_workspace() {
+        for page in [Page::Create, Page::Board, Page::Library] {
+            assert!(page.workspace());
+        }
+        for page in [Page::Setup, Page::Jobs, Page::Preferences, Page::Guide] {
+            assert!(!page.workspace());
+        }
+    }
 }

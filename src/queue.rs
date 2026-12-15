@@ -16,6 +16,7 @@ use std::{
 };
 mod delete;
 mod job;
+mod list;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ mod worker;
 use delete::recover_delete;
 pub use job::{Job, Status};
 use job::{STATUS_ORDER, status_index};
+pub(crate) use list::QueueSnapshot;
 use store::{recover_published, save};
 use validate::generated_video;
 use worker::worker;
@@ -73,13 +75,18 @@ impl Drop for Owner {
     }
 }
 impl Queue {
-    pub fn open(dir: PathBuf) -> Result<Self, String> {
-        Self::open_with(dir, |s, r, p| {
+    pub fn open(dir: PathBuf, home: &Path) -> Result<(Self, Settings, String), String> {
+        Self::start(dir, home, |s, r, p| {
             runtime::preflight(s, r)?;
             runtime::command(s, r, p)
         })
     }
+    #[cfg(test)]
     fn open_with(dir: PathBuf, build: Build) -> Result<Self, String> {
+        let home = dir.join("home");
+        Self::start(dir, &home, build).map(|(queue, _, _)| queue)
+    }
+    fn start(dir: PathBuf, home: &Path, build: Build) -> Result<(Self, Settings, String), String> {
         fs::create_dir_all(&dir).map_err(err)?;
         let guard = File::options()
             .read(true)
@@ -92,6 +99,7 @@ impl Queue {
         let mut jobs: Vec<Job> =
             crate::storage::read_json(&dir.join("queue.json"))?.unwrap_or_default();
         recover_delete(&dir, &jobs)?;
+        let (settings, warning) = store::startup_settings(home, &dir, &mut jobs)?;
         recover_published(&mut jobs);
         for j in &mut jobs {
             if j.status == Status::Running {
@@ -119,10 +127,11 @@ impl Queue {
             .name("metis-render".into())
             .spawn(move || worker(&w))
             .map_err(err)?;
-        Ok(Self(Arc::new(Owner {
+        let queue = Self(Arc::new(Owner {
             shared: sh,
             worker: Mutex::new(Some(h)),
-        })))
+        }));
+        Ok((queue, settings, warning))
     }
     pub fn submit(&self, s: Settings, r: Request) -> Result<String, String> {
         self.submit_batch(s, vec![r]).map(|mut ids| ids.remove(0))
@@ -189,70 +198,14 @@ impl Queue {
     pub fn changes(&self) -> Changes {
         self.0.shared.changes.clone()
     }
-    pub fn recent_jobs(&self, limit: usize, completed_only: bool) -> (usize, Vec<Job>) {
-        let state = lock(&self.0.shared.state);
-        let matching = state
+    #[cfg(test)]
+    fn jobs(&self) -> Vec<Job> {
+        lock(&self.0.shared.state)
             .jobs
             .iter()
             .rev()
-            .filter(|job| !completed_only || job.status == Status::Done);
-        let total = if completed_only {
-            matching.clone().count()
-        } else {
-            state.jobs.len()
-        };
-        (total, matching.take(limit).cloned().collect())
-    }
-    /// Jobs that the left browser can actually offer as recent work. Failed,
-    /// cancelled and missing outputs stay in the task history but must not
-    /// look like available results after a deletion.
-    pub fn recent_browser_jobs(&self, limit: usize) -> (usize, Vec<Job>) {
-        let state = lock(&self.0.shared.state);
-        let matching = state.jobs.iter().rev().filter(|job| match job.status {
-            Status::Queued | Status::Running => true,
-            Status::Done => job.output.as_ref().is_some_and(|path| path.is_file()),
-            Status::Failed | Status::Cancelled | Status::Interrupted => false,
-        });
-        let total = matching.clone().count();
-        (total, matching.take(limit).cloned().collect())
-    }
-    /// Per-status task counts plus the status of the selected task. When no
-    /// task is selected, use the newest finished task (or the newest task on
-    /// the full task list) so the status bar always describes what is shown.
-    pub fn status_overview(
-        &self,
-        selected: Option<&str>,
-        latest_any: bool,
-    ) -> ([(Status, usize); 6], Option<Status>) {
-        let state = lock(&self.0.shared.state);
-        let mut counts = [0usize; 6];
-        for job in &state.jobs {
-            counts[status_index(job.status)] += 1;
-        }
-        let mut current = selected
-            .and_then(|id| state.jobs.iter().find(|job| job.id == id))
-            .map(|job| job.status);
-        if current.is_none() {
-            current = if latest_any {
-                state.jobs.last().map(|job| job.status)
-            } else {
-                state
-                    .jobs
-                    .iter()
-                    .rev()
-                    .find(|job| job.status == Status::Done)
-                    .or_else(|| state.jobs.last())
-                    .map(|job| job.status)
-            };
-        }
-        (
-            STATUS_ORDER.map(|status| (status, counts[status_index(status)])),
-            current,
-        )
-    }
-    #[cfg(test)]
-    fn jobs(&self) -> Vec<Job> {
-        self.recent_jobs(usize::MAX, false).1
+            .cloned()
+            .collect()
     }
     pub fn cancel(&self, id: &str) -> Result<(), String> {
         let sh = &self.0.shared;

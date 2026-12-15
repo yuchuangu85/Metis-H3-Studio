@@ -8,37 +8,38 @@ struct Latent {
     shape: Vec<u64>,
     data_offsets: [u64; 2],
 }
-fn retention_ok(m: &Value) -> bool {
+fn retention(m: &Value) -> Option<f32> {
     let Some(v) = m.get("refmod_config") else {
-        return true;
+        return Some(1.);
     };
     let decoded;
     let cfg = if let Some(s) = v.as_str() {
-        let Ok(v) = serde_json::from_str::<Value>(s) else {
-            return false;
-        };
-        decoded = v;
+        decoded = serde_json::from_str::<Value>(s).ok()?;
         &decoded
     } else {
         v
     };
-    cfg.as_object().is_some_and(|c| {
-        c.iter().all(|(k, v)| {
-            k == "retention"
-                && (v.as_f64().is_some_and(|n| (0.0..=1.).contains(&n))
-                    || matches!(
-                        v.as_str(),
-                        Some(
-                            "fully_preserved"
-                                | "partially_preserved"
-                                | "attribute_transfer"
-                                | "weak_reference"
-                        )
-                    ))
-        })
-    })
+    if cfg.as_object()?.keys().any(|key| key != "retention") {
+        return None;
+    }
+    let Some(value) = cfg.get("retention") else {
+        return Some(1.);
+    };
+    // Match the Metal adapter's f32 retention and preset values.
+    let weight = match value.as_str() {
+        Some("fully_preserved") => 1.,
+        Some("partially_preserved") => 0.7,
+        Some("attribute_transfer") => 0.4,
+        Some("weak_reference") => 0.15,
+        _ => value.as_f64()? as f32,
+    };
+    (0.0..=1.).contains(&weight).then_some(weight)
 }
 pub fn check(p: &Path) -> Result<(), String> {
+    active_members(p, 100).map(|_| ())
+}
+
+pub(crate) fn active_members(p: &Path, strength: u32) -> Result<usize, String> {
     let fail = || tr!("refmod.01").to_string();
     let mut f = File::open(p).map_err(|e| e.to_string())?;
     let size = f.metadata().map_err(|e| e.to_string())?.len();
@@ -80,9 +81,11 @@ pub fn check(p: &Path) -> Result<(), String> {
         return Err(fail());
     }
     let mut ranges = vec![];
+    let mut active = 0;
     for (name, m) in members {
-        if !retention_ok(m) {
-            return Err(fail());
+        let weight = strength as f32 / 100. * retention(m).ok_or_else(fail)?;
+        if weight > 0. {
+            active += 1;
         }
         let t: Latent =
             serde_json::from_value(h.get(&name).ok_or_else(fail)?.clone()).map_err(|_| fail())?;
@@ -120,7 +123,7 @@ pub fn check(p: &Path) -> Result<(), String> {
     if end != size - 8 - n {
         return Err(fail());
     }
-    Ok(())
+    Ok(active)
 }
 #[cfg(test)]
 mod tests {
