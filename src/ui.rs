@@ -1,6 +1,7 @@
 use crate::{
     backend::{self, Mode, Request, Settings},
     queue::{Queue, Status},
+    timed::Resolution,
 };
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -114,7 +115,7 @@ type ModeChoice = SelectChoice<Mode>;
 type RecipeChoice = SelectChoice<&'static str>;
 type PostChoice = SelectChoice<Option<Mode>>;
 type DurationChoice = SelectChoice<String>;
-type ResolutionChoice = SelectChoice<String>;
+type ResolutionChoice = SelectChoice<Resolution>;
 
 impl<V: Clone + PartialEq> SearchableListItem for SelectChoice<V> {
     type Value = V;

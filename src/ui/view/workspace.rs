@@ -156,6 +156,14 @@ fn poster(job: &Job) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+fn poster_fit(job: &Job) -> ObjectFit {
+    if job.request.width < job.request.height {
+        ObjectFit::Contain
+    } else {
+        ObjectFit::Cover
+    }
+}
+
 fn title_from_prompt(prompt: &str, mode: Mode) -> String {
     let trimmed = prompt.trim_start();
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
@@ -1195,7 +1203,7 @@ impl Studio {
                         .items_center()
                         .justify_center()
                         .when_some(poster(job), |p, file| {
-                            p.child(img(file).size_full().object_fit(ObjectFit::Cover))
+                            p.child(img(file).size_full().object_fit(poster_fit(job)))
                         })
                         .when(poster(job).is_none(), |p| {
                             p.child(glyph(
@@ -2222,7 +2230,7 @@ impl Studio {
                 false,
                 cx,
                 |u, w, cx| {
-                    u.timed_preset(5, 480, w, cx);
+                    u.timed_preset(5, crate::timed::Resolution::default(), w, cx);
                     cx.notify();
                 },
             )));
@@ -2696,7 +2704,7 @@ impl Studio {
                 .border_1()
                 .border_color(if selected { theme.link } else { theme.border });
             if let Some(file) = poster(job) {
-                cover = cover.child(img(file).size_full().object_fit(ObjectFit::Cover));
+                cover = cover.child(img(file).size_full().object_fit(poster_fit(job)));
             } else {
                 cover = cover.child(
                     div()
@@ -3093,7 +3101,7 @@ impl Studio {
                             .items_center()
                             .justify_center()
                             .when_some(poster(job), |p, file| {
-                                p.child(img(file).size_full().object_fit(ObjectFit::Cover))
+                                p.child(img(file).size_full().object_fit(poster_fit(job)))
                             })
                             .when(poster(job).is_none(), |p| {
                                 p.child(glyph(
@@ -3304,7 +3312,7 @@ impl Studio {
                                     .items_center()
                                     .justify_center()
                                     .when_some(poster(job), |p, file| {
-                                        p.child(img(file).size_full().object_fit(ObjectFit::Cover))
+                                        p.child(img(file).size_full().object_fit(poster_fit(job)))
                                     })
                                     .when(poster(job).is_none(), |p| {
                                         p.child(glyph(
@@ -3430,8 +3438,10 @@ mod layout_tests {
     fn viewer_meta_uses_recognisable_aspect_ratios() {
         assert_eq!(aspect_ratio_label(854, 480), "16:9");
         assert_eq!(aspect_ratio_label(1280, 720), "16:9");
+        assert_eq!(aspect_ratio_label(3840, 2160), "16:9");
         assert_eq!(aspect_ratio_label(2048, 2048), "1:1");
         assert_eq!(aspect_ratio_label(720, 1280), "9:16");
+        assert_eq!(aspect_ratio_label(2160, 3840), "9:16");
     }
 
     #[test]

@@ -7,14 +7,60 @@ use crate::{
 use std::path::Path;
 
 pub const DURATIONS: [u32; 8] = [5, 10, 20, 30, 45, 60, 120, 300];
-pub const HEIGHTS: [u32; 3] = [480, 720, 1080];
 type Size = (u32, u32);
-pub fn sizes(height: u32) -> Result<(Size, Size), String> {
-    Ok(match height {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub short_side: u32,
+    pub portrait: bool,
+}
+impl Resolution {
+    pub const fn new(short_side: u32, portrait: bool) -> Self {
+        Self {
+            short_side,
+            portrait,
+        }
+    }
+    pub fn sizes(self) -> Result<(Size, Size), String> {
+        sizes(self.short_side, self.portrait)
+    }
+}
+impl Default for Resolution {
+    fn default() -> Self {
+        Self::new(480, false)
+    }
+}
+pub const RESOLUTIONS: [Resolution; 8] = [
+    Resolution::new(480, false),
+    Resolution::new(480, true),
+    Resolution::new(720, false),
+    Resolution::new(720, true),
+    Resolution::new(1080, false),
+    Resolution::new(1080, true),
+    Resolution::new(2160, false),
+    Resolution::new(2160, true),
+];
+fn orient((width, height): Size, portrait: bool) -> Size {
+    if portrait {
+        (height, width)
+    } else {
+        (width, height)
+    }
+}
+pub fn sizes(short_side: u32, portrait: bool) -> Result<(Size, Size), String> {
+    let (canvas, output) = match short_side {
         480 => ((864, 480), (854, 480)),
         720 => ((1280, 736), (1280, 720)),
         1080 => ((1920, 1088), (1920, 1080)),
+        2160 => ((3840, 2176), (3840, 2160)),
         _ => return Err(tr!("timed.01").into()),
+    };
+    Ok((orient(canvas, portrait), orient(output, portrait)))
+}
+pub fn resolution(width: u32, height: u32) -> Option<Resolution> {
+    RESOLUTIONS.into_iter().find(|resolution| {
+        resolution
+            .sizes()
+            .is_ok_and(|(_, output)| output == (width, height))
     })
 }
 pub fn grid_frames(seconds: u32) -> Result<u32, String> {
@@ -44,8 +90,10 @@ fn internal(r: &Request) -> Result<Request, String> {
 }
 
 fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
-    let (_, output) = sizes(r.height)?;
-    if r.mode != Mode::TextVideo || (r.width, r.height) != output || r.frames != seconds * 24 {
+    if resolution(r.width, r.height).is_none()
+        || r.mode != Mode::TextVideo
+        || r.frames != seconds * 24
+    {
         return Err(tr!("timed.04").into());
     }
     Ok(())
@@ -54,7 +102,8 @@ fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
 fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     let frames = align(seconds);
     validate_timed_request(r, seconds)?;
-    let (canvas, _) = sizes(r.height)?;
+    let resolution = resolution(r.width, r.height).ok_or_else(|| tr!("timed.04").to_owned())?;
+    let (canvas, _) = resolution.sizes()?;
     let mut base = r.clone();
     base.advanced = Default::default();
     (base.width, base.height) = canvas;
@@ -168,8 +217,12 @@ pub fn audio_filter(r: &Request) -> String {
 mod tests {
     use super::*;
 
-    fn timed_request(seconds: u32, height: u32, prompt: &str) -> Request {
-        let (_, (width, height)) = sizes(height).unwrap();
+    fn timed_request(seconds: u32, short_side: u32, prompt: &str) -> Request {
+        timed_request_for(seconds, Resolution::new(short_side, false), prompt)
+    }
+
+    fn timed_request_for(seconds: u32, resolution: Resolution, prompt: &str) -> Request {
+        let (_, (width, height)) = resolution.sizes().unwrap();
         let mut r = Request {
             width,
             height,
@@ -219,7 +272,45 @@ mod tests {
         for sec in [0, 4, 301, u32::MAX] {
             assert!(grid_frames(sec).is_err())
         }
-        assert!(sizes(1440).is_err());
+        assert!(sizes(1440, false).is_err());
+    }
+
+    #[test]
+    fn resolution_presets_cover_4k_and_portrait() {
+        assert_eq!(sizes(2160, false).unwrap(), ((3840, 2176), (3840, 2160)));
+        assert_eq!(sizes(2160, true).unwrap(), ((2176, 3840), (2160, 3840)));
+        for preset in RESOLUTIONS {
+            let (canvas, output) = preset.sizes().unwrap();
+            assert_eq!(super::resolution(output.0, output.1), Some(preset));
+            assert!(canvas.0.is_multiple_of(32) && canvas.1.is_multiple_of(32));
+        }
+        let four_k = internal(&timed_request_for(
+            5,
+            Resolution::new(2160, false),
+            "puppet",
+        ))
+        .unwrap();
+        assert_eq!(four_k.mode, Mode::TextVideo);
+        assert_eq!((four_k.width, four_k.height), (3840, 2176));
+
+        let portrait = internal(&timed_request_for(
+            10,
+            Resolution::new(2160, true),
+            "puppet",
+        ))
+        .unwrap();
+        assert_eq!(portrait.mode, Mode::LongClip);
+        assert!(portrait.advanced.joint_window);
+        assert_eq!((portrait.width, portrait.height), (2176, 3840));
+
+        assert!(
+            internal(&timed_request_for(
+                30,
+                Resolution::new(2160, true),
+                "puppet"
+            ))
+            .is_err()
+        );
     }
 
     #[test]

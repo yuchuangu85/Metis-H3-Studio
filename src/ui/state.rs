@@ -1,4 +1,19 @@
 use super::*;
+use crate::timed::Resolution;
+
+fn resolution_title(resolution: Resolution) -> String {
+    let base = if resolution.short_side == 2160 {
+        "4K".to_owned()
+    } else {
+        format!("{}p", resolution.short_side)
+    };
+    if resolution.portrait {
+        format!("{base} · {}", tr!("ui.portrait"))
+    } else {
+        base
+    }
+}
+
 impl Studio {
     pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
         SearchableVec::new(
@@ -37,11 +52,11 @@ impl Studio {
 
     pub(super) fn resolution_options() -> SearchableVec<ResolutionChoice> {
         SearchableVec::new(
-            crate::timed::HEIGHTS
+            crate::timed::RESOLUTIONS
                 .into_iter()
-                .map(|height| ResolutionChoice {
-                    value: height.to_string(),
-                    title: format!("{height}p").into(),
+                .map(|resolution| ResolutionChoice {
+                    value: resolution,
+                    title: resolution_title(resolution).into(),
                     disabled: false,
                 })
                 .collect::<Vec<_>>(),
@@ -254,8 +269,7 @@ impl Studio {
             w,
             |this, _, event: &SelectEvent<SearchableVec<ResolutionChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event
-                    && let Ok(height) = value.parse::<u32>()
-                    && let Ok((_, (width, _))) = crate::timed::sizes(height)
+                    && let Ok((_, (width, height))) = value.sizes()
                 {
                     this.width = field(width, window, cx);
                     this.height = field(height, window, cx);
@@ -715,13 +729,13 @@ impl Studio {
         }
         let duration = options.duration_seconds;
         let (width, height) = if duration.is_some() {
-            let selected = self
+            let resolution = self
                 .resolution_select
                 .read(cx)
                 .selected_value()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(480);
-            let (_, output) = crate::timed::sizes(selected)?;
+                .copied()
+                .unwrap_or_default();
+            let (_, output) = resolution.sizes()?;
             output
         } else {
             (
@@ -994,7 +1008,7 @@ impl Studio {
             state.set_selected_value(&"5".to_owned(), w, cx);
         });
         self.resolution_select.update(cx, |state, cx| {
-            state.set_selected_value(&"480".to_owned(), w, cx);
+            state.set_selected_value(&Resolution::default(), w, cx);
         });
         if m == Mode::ViggleSwap {
             self.width = field(1024, w, cx);
@@ -1018,7 +1032,7 @@ impl Studio {
             self.prompt = prompt(tr!("state.default_swap_prompt").into(), w, cx);
         }
         if m == Mode::TextVideo {
-            self.timed_preset(5, 480, w, cx);
+            self.timed_preset(5, Resolution::default(), w, cx);
         }
         self.download_review = None;
         self.mode = m;
@@ -1031,11 +1045,11 @@ impl Studio {
     pub(super) fn timed_preset(
         &mut self,
         seconds: u32,
-        height: u32,
+        resolution: Resolution,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Ok((_, (width, height))) = crate::timed::sizes(height) else {
+        let Ok((_, (width, height))) = resolution.sizes() else {
             return;
         };
         self.workflow.duration_seconds = Some(seconds);
@@ -1047,15 +1061,19 @@ impl Studio {
         self.width = field(width, w, cx);
         self.height = field(height, w, cx);
         self.resolution_select.update(cx, |state, cx| {
-            state.set_selected_value(&height.to_string(), w, cx);
+            state.set_selected_value(&resolution, w, cx);
         });
         self.frames = field(seconds * 24, w, cx);
     }
     pub(super) fn manual_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // Manual text-to-video uses one native H3 window, not a timed multi-window job.
-        let Ok((canvas, _)) =
-            crate::timed::sizes(self.height.read(cx).value().parse().unwrap_or(480))
-        else {
+        let resolution = self
+            .resolution_select
+            .read(cx)
+            .selected_value()
+            .copied()
+            .unwrap_or_default();
+        let Ok((canvas, _)) = resolution.sizes() else {
             return;
         };
         let frames = self
@@ -1110,11 +1128,8 @@ impl Studio {
         self.width = field(r.width, w, cx);
         self.height = field(r.height, w, cx);
         self.resolution_select.update(cx, |state, cx| {
-            let value = crate::timed::HEIGHTS
-                .into_iter()
-                .find(|height| *height == r.height)
-                .unwrap_or(480);
-            state.set_selected_value(&value.to_string(), w, cx);
+            let value = crate::timed::resolution(r.width, r.height).unwrap_or_default();
+            state.set_selected_value(&value, w, cx);
         });
         self.steps = field(r.steps, w, cx);
         self.step_select.update(cx, |state, cx| {

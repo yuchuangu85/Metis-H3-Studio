@@ -267,12 +267,14 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
         &d.join("script-multi-batch"),
         true,
     );
-    // Exercise exact A/V delivery (including multi-batch overlap, the 720p/1080p
-    // 32-pixel canvas mismatch, and a non-preset integer duration) with a fake DiT only.
+    // Exercise exact A/V delivery (including multi-batch overlap, the portrait
+    // and 4K canvas mismatch, and a non-preset integer duration) with a fake DiT only.
     for (sec, width, height) in [
         (5, 854, 480),
+        (5, 480, 854),
         (5, 1280, 720),
         (5, 1920, 1080),
+        (5, 3840, 2160),
         (46, 854, 480),
         (300, 854, 480),
     ] {
