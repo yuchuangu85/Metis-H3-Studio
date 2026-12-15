@@ -14,7 +14,7 @@
 
 - Apple Silicon、Xcode 与 MetalToolchain。运行打包好的 App 无需安装 Rust、Swift 或 Python。视频工作流需要本地 FFmpeg / ffprobe；图片独立超分不依赖 FFmpeg。
 - `scripts/build-app.sh` 固定版本构建 mmh3 和两款 Swift helper，分别携带自己的 Metal 库，执行签名检查及 MLX 运算探针；不下载生产模型。App 是开发者本地 ad-hoc 签名，不是已公证发行版。
-- H3 / Viggle 文件及 SHA-256 见 `assets/checkpoints.json`。默认模型根目录为 `~/Library/Application Support/Metis H3 Studio/models/`；通过「引擎与模型」检查、选择或按需下载。勿将同名 NVFP4、GGUF、MLX 权重当成 INT8 ConvRot。
+- H3 / Viggle 文件及 SHA-256 见 `assets/checkpoints.json`。默认模型根目录为 `~/.metis-h3-studio/models/`；通过「引擎与模型」检查、选择或按需下载。勿将同名 NVFP4、GGUF、MLX 权重当成 INT8 ConvRot。
 - MLX 快照另选本地目录：[RelayVSR BF16](https://huggingface.co/mlx-community/RelayVSR-bf16)、[SeedVR2 3B INT8](https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8)、[7B INT8](https://huggingface.co/benc0/SeedVR2-7B-mlx-int8)、[7B Sharp FP16](https://huggingface.co/benc0/SeedVR2-7B-sharp-mlx)。Relay 需要 config、generator、decoder、prompt；Seed 需要 config、transformer、pos_emb、vae。文件预检不是 checksum 或质量验收。Swift 上游和精确版本见 `scripts/build-mlx-helper.sh` 和 `packaging/mlx-locks/`。
 
 ## 怎样复核

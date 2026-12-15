@@ -20,7 +20,7 @@
 
 ```sh
 APP="$PWD/dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
-MODELS="$HOME/Library/Application Support/Metis H3 Studio/models"
+MODELS="$HOME/.metis-h3-studio/models"
 "$APP" --verify-production-weights all "$MODELS"    # 只读，JSON；缺失或不匹配即非零退出
 ```
 
