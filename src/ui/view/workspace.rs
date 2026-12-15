@@ -3,12 +3,14 @@
 //! The workbench is built around a persistent set of panels rather than a
 //! sidebar that swaps entire pages. Selection, preview and queue context stay
 //! visible while the user moves between Generate, Storyboard and Works.
+use super::components::*;
 use super::*;
 use crate::backend::Mode;
 use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_kit::component::{ActiveTheme, Sizable};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
 };
