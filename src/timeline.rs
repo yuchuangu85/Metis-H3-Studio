@@ -119,6 +119,31 @@ mod tests {
     }
 
     #[test]
+    fn parses_bracketed_leading_time_ranges() {
+        let dragon = "MiniMax H3 RTX3060 12G VRAM\n\n冰川下的远古巨龙苏醒\n\n(0-5秒)电影级照片写实。镜头缓缓下降。\n\n(5-10秒)冰川开始剧烈震动。\n续写同一镜头。\n\n（10–15秒）巨龙破冰而出。\n\n[15-20s] **巨龙腾空而起。**";
+        let shots = parse(dragon).unwrap();
+        assert_eq!(
+            shots.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>(),
+            [(0, 5), (5, 10), (10, 15), (15, 20)]
+        );
+        assert_eq!(shots[0].prompt, "电影级照片写实。镜头缓缓下降。");
+        assert_eq!(shots[1].prompt, "冰川开始剧烈震动。\n续写同一镜头。");
+        assert_eq!(shots[3].prompt, "巨龙腾空而起。");
+        let body_only = parse("(0-3秒)\n雨夜街角\n(3-5秒)：店内").unwrap();
+        assert_eq!(body_only[0].prompt, "雨夜街角");
+        assert_eq!(body_only[1].prompt, "店内");
+
+        // Gaps, empty shots and relay delimiters still fail closed.
+        for prompt in ["(0-5秒)A\n(6-10秒)B", "(0-5秒)", "(0-5秒)A || B", "(0-5秒A"] {
+            assert!(parse(prompt).is_err(), "{prompt}");
+        }
+        // Parentheses that are not time ranges stay ordinary prose.
+        for prompt in ["(close-up) a lake", "(16:9) wide shot", "（2-3人）街头对话"] {
+            assert!(parse(prompt).unwrap().is_empty(), "{prompt}");
+        }
+    }
+
+    #[test]
     fn relay_delimiters_cannot_be_consumed_as_timeline_columns() {
         for prompt in [
             "0–5s: A || B",

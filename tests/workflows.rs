@@ -241,6 +241,40 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
         let rgb = color(frame);
         assert!(rgb[2] > 200 && rgb[0] < 50, "{frame}: {rgb:?}");
     }
+    // Bracketed leading ranges must split into shots instead of one replayed prompt.
+    let mut bracketed = timeline.clone();
+    bracketed["prompt"] = json!("Title line\n\n(0-6秒)timeline-red\n\n（6–8秒）timeline-blue");
+    let bracketed = launch(
+        json!([settings, bracketed]),
+        &d.join("script-bracketed"),
+        true,
+    );
+    let bracketed_color = |frame: u32| {
+        let output = Command::new(f)
+            .args(["-v", "error", "-i"])
+            .arg(&bracketed)
+            .args([
+                "-vf",
+                &format!("select=eq(n\\,{frame}),scale=1:1,format=rgb24"),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    for frame in [0, 143] {
+        let rgb = bracketed_color(frame);
+        assert!(rgb[0] > 200 && rgb[2] < 50, "bracketed {frame}: {rgb:?}");
+    }
+    for frame in [144, 191] {
+        let rgb = bracketed_color(frame);
+        assert!(rgb[2] > 200 && rgb[0] < 50, "bracketed {frame}: {rgb:?}");
+    }
     let parts = timed.parent().unwrap().join("parts");
     assert!(parts.join("shot-0/result.mp4").is_file());
     assert!(parts.join("shot-1/grid.mp4").is_file());

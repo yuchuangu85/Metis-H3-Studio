@@ -6,6 +6,9 @@ const MAX_SECONDS: u32 = 300;
 
 enum Marker<'a> {
     Header(u32, u32, &'a str),
+    /// A bracketed time range opening a line, e.g. "(0-5秒) prompt". The inline
+    /// text starts the shot and following untimed lines continue it.
+    Lead(u32, u32, &'a str),
     Row(u32, u32, &'a str),
     Invalid,
     None,
@@ -88,6 +91,27 @@ fn marker(line: &str) -> Marker<'_> {
             return Marker::Invalid;
         }
     }
+    if let Some(field) = folded.strip_prefix(['(', '（', '[', '【']) {
+        match field.split_once([')', '）', ']', '】']) {
+            Some((time, rest)) if looks_timed(time) => {
+                let content = rest
+                    .trim_start_matches([':', '：'])
+                    .trim()
+                    .trim_matches('*')
+                    .trim();
+                return range(time).map_or(Marker::Invalid, |(a, b)| Marker::Lead(a, b, content));
+            }
+            // An opened time range that never closes is a malformed marker, not prose.
+            None if field
+                .char_indices()
+                .filter(|&(_, c)| matches!(c, 's' | 'S' | '秒'))
+                .any(|(at, c)| looks_timed(&field[..at + c.len_utf8()])) =>
+            {
+                return Marker::Invalid;
+            }
+            _ => {}
+        }
+    }
     let row = folded.strip_prefix('|').unwrap_or(folded).trim_start();
     if let Some((first, rest)) = row.split_once(['\t', '|', '｜']) {
         if let Some((a, b)) = range(first) {
@@ -110,17 +134,32 @@ fn marker(line: &str) -> Marker<'_> {
     Marker::None
 }
 
+/// Heading names are replaced by their body; inline shot text is continued by it.
+fn finish(shot: &mut Shot, body: String, append: bool) {
+    if body.is_empty() {
+        return;
+    }
+    if append && !shot.prompt.is_empty() {
+        shot.prompt.push('\n');
+        shot.prompt.push_str(&body);
+    } else {
+        shot.prompt = body;
+    }
+}
+
 /// Unstructured prompts and legacy || keep their original semantics. Once a
 /// timed marker is found, malformed/gapped timelines never fall back silently.
 pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
     let mut shots: Vec<Shot> = Vec::new();
     let mut block = false;
+    let mut append = false;
     let mut body = String::new();
     let mut invalid = false;
     for line in prompt.lines() {
         let line = line.trim();
-        let (start, end, first, new_block) = match marker(line) {
-            Marker::Header(a, b, name) => (a, b, name.to_owned(), true),
+        let (start, end, first, new_block, inline) = match marker(line) {
+            Marker::Header(a, b, name) => (a, b, name.to_owned(), true, false),
+            Marker::Lead(a, b, content) => (a, b, content.to_owned(), true, true),
             Marker::Row(a, b, cells) => (
                 a,
                 b,
@@ -130,6 +169,7 @@ pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n"),
+                false,
                 false,
             ),
             Marker::Invalid => {
@@ -147,11 +187,8 @@ pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
                 continue;
             }
         };
-        if block
-            && !body.is_empty()
-            && let Some(last) = shots.last_mut()
-        {
-            last.prompt = std::mem::take(&mut body);
+        if block && let Some(last) = shots.last_mut() {
+            finish(last, std::mem::take(&mut body), append);
         }
         if end <= start
             || end > MAX_SECONDS
@@ -166,12 +203,10 @@ pub(crate) fn parse(prompt: &str) -> Result<Vec<Shot>, String> {
             prompt: first,
         });
         block = new_block;
+        append = inline;
     }
-    if block
-        && !body.is_empty()
-        && let Some(last) = shots.last_mut()
-    {
-        last.prompt = body;
+    if block && let Some(last) = shots.last_mut() {
+        finish(last, body, append);
     }
     // Check the original text because parsing table columns consumes pipe characters.
     if invalid
