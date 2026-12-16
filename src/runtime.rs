@@ -77,6 +77,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     if (!r.mode.workflow()
         && !matches!(r.mode, Mode::RefModVideo | Mode::TextVideo)
+        && r.advanced.duration_seconds.is_none()
         && r.advanced.post_upscale.is_none())
         || out.exists()
     {
@@ -123,6 +124,9 @@ fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<()
             } else {
                 crate::timeline::run(s, r, scratch, out, &shots)
             }
+        }
+        Mode::FirstLast | Mode::Reference if r.advanced.duration_seconds.is_some() => {
+            crate::timed::run(s, r, scratch, out)
         }
         Mode::Repaint | Mode::Replace | Mode::ViggleSwap => crate::repaint::run(s, r, scratch, out),
         Mode::LongClip => crate::longclip::run(s, r, scratch, out),

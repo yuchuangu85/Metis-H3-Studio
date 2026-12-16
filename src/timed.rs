@@ -111,7 +111,7 @@ fn internal(r: &Request) -> Result<Request, String> {
 
 fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
     if sizes_for_output(r.width, r.height).is_none()
-        || !r.mode.supports_timeline()
+        || !r.mode.supports_duration()
         || r.frames != seconds * 24
     {
         return Err(tr!("timed.04").into());
@@ -132,7 +132,9 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
         return Err(tr!("longclip.03").into());
     }
     if frames > 124 {
-        base.mode = Mode::LongClip;
+        if r.mode != Mode::Reference {
+            base.mode = Mode::LongClip;
+        }
         base.advanced.window = 124;
         base.advanced.overlap = 5;
         if r.prompt.contains("||") {
@@ -183,7 +185,7 @@ pub(crate) fn render_clip(
         base.height,
         base.frames
     );
-    if base.mode == Mode::LongClip {
+    if base.frames > 124 {
         longclip::run_to(s, &base, work, out, Some(r), session)?;
         return Ok(out.into());
     }
@@ -329,6 +331,23 @@ mod tests {
         assert_eq!((base.width, base.height), (960, 544));
         custom.width = 950;
         assert!(validate_shape(&custom).is_err());
+    }
+
+    #[test]
+    fn first_last_and_reference_keep_timed_endpoints_and_long_reference_mode() {
+        let mut first_last = timed_request(5, 480, "puppet");
+        first_last.mode = Mode::FirstLast;
+        first_last.first = Some("first.png".into());
+        let base = internal(&first_last).unwrap();
+        assert_eq!(base.mode, Mode::FirstLast);
+        assert_eq!(base.first, first_last.first);
+
+        let mut reference = timed_request(10, 480, "puppet");
+        reference.mode = Mode::Reference;
+        reference.references = vec!["ref.png".into()];
+        let base = internal(&reference).unwrap();
+        assert_eq!(base.mode, Mode::Reference);
+        assert_eq!(base.references, reference.references);
     }
 
     #[test]

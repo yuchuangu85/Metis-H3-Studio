@@ -227,7 +227,7 @@ impl Studio {
             return;
         }
         let timed =
-            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let (width, height) = preset.size(timed);
         self.form.width = field(width, w, cx);
         self.form.height = field(height, w, cx);
@@ -343,7 +343,7 @@ impl Studio {
             None
         };
         if was_timed
-            && !m.supports_timeline()
+            && !m.supports_duration()
             && let Some(seconds) = previous_seconds
         {
             if previous_preset.is_custom() {
@@ -396,19 +396,6 @@ impl Studio {
         {
             self.form.prompt = prompt(tr!("state.default_swap_prompt").into(), w, cx);
         }
-        if let Some((seconds, resolution)) = timed_target {
-            self.timed_preset(seconds, resolution, w, cx);
-            let custom = !crate::timed::DURATIONS.contains(&seconds);
-            self.form.custom_duration = custom;
-            self.form.duration_select.update(cx, |state, cx| {
-                let value = if custom {
-                    "custom".to_owned()
-                } else {
-                    seconds.to_string()
-                };
-                state.set_selected_value(&value, w, cx);
-            });
-        }
         self.models.download_review = None;
         self.form.mode = m;
         self.form.mode_select.update(cx, |state, cx| {
@@ -438,6 +425,34 @@ impl Studio {
             state.set_items(Self::resolution_options(m), w, cx);
             state.set_selected_value(&selected, w, cx);
         });
+        let timed_seconds = if let Some((seconds, _)) = timed_target {
+            Some(seconds)
+        } else if m.supports_duration()
+            && (was_timed || matches!(m, Mode::FirstLast | Mode::Reference))
+        {
+            Some(
+                previous_seconds
+                    .filter(|seconds| (5..=300).contains(seconds))
+                    .unwrap_or(5),
+            )
+        } else {
+            None
+        };
+        if let Some(seconds) = timed_seconds {
+            self.form.workflow.duration_seconds = Some(seconds);
+            let custom = !crate::timed::DURATIONS.contains(&seconds);
+            self.form.custom_duration = custom;
+            self.form.seconds = field(seconds, w, cx);
+            self.form.duration_select.update(cx, |state, cx| {
+                let value = if custom {
+                    "custom".to_owned()
+                } else {
+                    seconds.to_string()
+                };
+                state.set_selected_value(&value, w, cx);
+            });
+            self.form.frames = field(seconds * 24, w, cx);
+        }
         if !selected.is_custom() {
             let timed = self.form.workflow.duration_seconds.is_some();
             let (width, height) = selected.size(timed);
@@ -563,7 +578,7 @@ impl Studio {
         self.form.width = field(r.width, w, cx);
         self.form.height = field(r.height, w, cx);
         let presets = Self::resolution_presets(r.mode);
-        let timed = r.mode.supports_timeline() && r.advanced.duration_seconds.is_some();
+        let timed = r.mode.supports_duration() && r.advanced.duration_seconds.is_some();
         let selected = presets
             .iter()
             .copied()

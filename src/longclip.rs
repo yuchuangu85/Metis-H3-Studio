@@ -127,7 +127,9 @@ pub fn run_to(
         if i + 1 < spans.len() {
             part.last = None;
         }
-        part.mode = if part.first.is_some() || part.last.is_some() {
+        part.mode = if r.mode == Mode::Reference {
+            Mode::Reference
+        } else if part.first.is_some() || part.last.is_some() {
             Mode::FirstLast
         } else {
             Mode::TextVideo

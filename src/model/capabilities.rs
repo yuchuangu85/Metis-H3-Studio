@@ -48,6 +48,10 @@ impl Mode {
         self == Self::TextVideo
     }
 
+    pub fn supports_duration(self) -> bool {
+        matches!(self, Self::TextVideo | Self::FirstLast | Self::Reference)
+    }
+
     pub fn supports_lora(self, fast: bool) -> bool {
         !fast && !self.upscale() && !matches!(self, Self::ViggleSwap | Self::RefModBake)
     }
@@ -109,5 +113,11 @@ mod tests {
         assert!(!Mode::ViggleSwap.supports_lora(false));
         assert!(!Mode::Image.supports_fast());
         assert!(Mode::Image.supports_lora(false));
+        for mode in [Mode::TextVideo, Mode::FirstLast, Mode::Reference] {
+            assert!(mode.supports_duration());
+        }
+        for mode in [Mode::Image, Mode::Replace, Mode::LongClip] {
+            assert!(!mode.supports_duration());
+        }
     }
 }

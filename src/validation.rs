@@ -10,7 +10,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     let timed = r.advanced.duration_seconds.is_some();
     if timed {
         validate_timed(r)?;
-    } else if r.mode.supports_timeline() || r.mode.supports_endpoints() {
+    } else if r.mode.supports_duration() || r.mode.supports_endpoints() {
         if !timeline::parse(&r.prompt)?.is_empty() {
             return Err(tr!("timeline.timed_mode").into());
         }
@@ -206,6 +206,9 @@ fn check_workflow(r: &Request) -> Result<(), String> {
 fn validate_timed(r: &Request) -> Result<(), String> {
     timed::validate_shape(r)?;
     let shots = timeline::shots(r)?;
+    if !shots.is_empty() && r.mode != Mode::TextVideo {
+        return Err(tr!("timeline.timed_mode").into());
+    }
     if shots.is_empty() {
         return timed::check(r);
     }

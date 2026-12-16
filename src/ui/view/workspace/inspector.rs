@@ -185,7 +185,7 @@ impl Studio {
     fn inspector_canvas(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let timed =
-            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let selected = self
             .form
             .seconds
@@ -325,7 +325,7 @@ impl Studio {
             .border_color(theme.border)
             .child(inspector_head(cx, tr!("ui.inspector_canvas")))
             .child(grid);
-        if self.form.mode.supports_timeline() {
+        if self.form.mode.supports_duration() {
             section = if timed {
                 section.child(div().pt(px(4.)).child(btn(
                     "manual-canvas",
@@ -351,10 +351,20 @@ impl Studio {
                             .selected_value()
                             .copied()
                             .unwrap_or_else(|| CanvasPreset::custom());
+                        let seconds = u
+                            .form
+                            .seconds
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|seconds| (5..=300).contains(seconds))
+                            .unwrap_or(5);
                         if let Some(resolution) = selected.resolution {
-                            u.timed_preset(5, resolution, w, cx);
+                            u.timed_preset(seconds, resolution, w, cx);
                         } else {
-                            u.timed_custom_preset(5, w, cx);
+                            u.timed_custom_preset(seconds, w, cx);
                         }
                         cx.notify();
                     },
@@ -429,7 +439,7 @@ impl Studio {
         let frames = self.form.frames.read(cx).value();
         let seconds = self.form.seconds.read(cx).value();
         let timed =
-            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let spec = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
             self.form.mode.name().to_owned()
         } else if self.form.mode == Mode::Image {
