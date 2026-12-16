@@ -194,8 +194,14 @@ impl Studio {
             .trim()
             .parse::<u32>()
             .ok();
-        let custom = self.form.custom_duration
+        let custom_duration = self.form.custom_duration
             || selected.is_some_and(|seconds| !crate::timed::DURATIONS.contains(&seconds));
+        let custom_resolution = self
+            .form
+            .resolution_select
+            .read(cx)
+            .selected_value()
+            .is_some_and(|preset| preset.is_custom());
         let mut fields: Vec<AnyElement> = Vec::new();
         if timed {
             fields.push(
@@ -220,12 +226,28 @@ impl Studio {
                 )
                 .into_any_element(),
             );
-            if custom {
+            if custom_resolution {
+                fields.push(
+                    inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
+                        .into_any_element(),
+                );
+                fields.push(
+                    inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
+                        .into_any_element(),
+                );
+            }
+            if custom_duration {
+                let unit = tr!("ui.seconds", @sec = "").trim().to_owned();
                 fields.push(
                     inspector_field(
                         cx,
                         tr!("ui.custom_seconds"),
-                        inspector_input(&self.form.seconds),
+                        inspector_input(&self.form.seconds).suffix(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(theme.muted_foreground)
+                                .child(unit),
+                        ),
                     )
                     .into_any_element(),
                 );
@@ -242,6 +264,16 @@ impl Studio {
                 )
                 .into_any_element(),
             );
+            if custom_resolution {
+                fields.push(
+                    inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
+                        .into_any_element(),
+                );
+                fields.push(
+                    inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
+                        .into_any_element(),
+                );
+            }
             if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
                 fields.push(
                     inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
@@ -293,53 +325,53 @@ impl Studio {
             .border_color(theme.border)
             .child(inspector_head(cx, tr!("ui.inspector_canvas")))
             .child(grid);
-        if self.form.mode.supports_timeline() && !timed {
-            section = section.child(div().pt(px(4.)).child(btn(
-                "timed-canvas",
-                tr!("ui.preset_grid"),
-                false,
-                cx,
-                |u, w, cx| {
-                    let resolution = u
-                        .form
-                        .resolution_select
-                        .read(cx)
-                        .selected_value()
-                        .and_then(|preset| preset.resolution)
-                        .unwrap_or_default();
-                    u.timed_preset(5, resolution, w, cx);
-                    cx.notify();
-                },
-            )));
+        if self.form.mode.supports_timeline() {
+            section = if timed {
+                section.child(div().pt(px(4.)).child(btn(
+                    "manual-canvas",
+                    tr!("ui.native_grid"),
+                    false,
+                    cx,
+                    |u, w, cx| {
+                        u.manual_canvas(w, cx);
+                        cx.notify();
+                    },
+                )))
+            } else {
+                section.child(div().pt(px(4.)).child(btn(
+                    "timed-canvas",
+                    tr!("ui.preset_grid"),
+                    false,
+                    cx,
+                    |u, w, cx| {
+                        let selected = u
+                            .form
+                            .resolution_select
+                            .read(cx)
+                            .selected_value()
+                            .copied()
+                            .unwrap_or_else(|| CanvasPreset::custom());
+                        if let Some(resolution) = selected.resolution {
+                            u.timed_preset(5, resolution, w, cx);
+                        } else {
+                            u.timed_custom_preset(5, w, cx);
+                        }
+                        cx.notify();
+                    },
+                )))
+            };
         }
         section
     }
 
     fn show_advanced_section(&self) -> bool {
-        let show_lora = self.form.mode.supports_lora(self.form.fast);
-        let show_manual =
-            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
-        show_lora || show_manual
+        self.form.mode.supports_lora(self.form.fast)
     }
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let show_lora = self.form.mode.supports_lora(self.form.fast);
-        let show_manual =
-            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
         let mut content = div().flex().flex_col().gap(px(6.));
-        if show_manual {
-            content = content.child(btn(
-                "manual-canvas",
-                tr!("ui.native_grid"),
-                false,
-                cx,
-                |u, w, cx| {
-                    u.manual_canvas(w, cx);
-                    cx.notify();
-                },
-            ));
-        }
         if show_lora {
             content = content.child(self.choose_row(
                 Slot::Lora,
@@ -360,7 +392,7 @@ impl Studio {
                 ));
             }
         }
-        let mut section = div()
+        div()
             .flex()
             .flex_col()
             .gap(px(5.))
@@ -368,26 +400,10 @@ impl Studio {
             .py(px(9.))
             .child(
                 div()
-                    .id("inspector-advanced")
                     .h(px(24.))
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(theme.button_secondary_hover))
-                    .on_click(cx.listener(|u, _, _, cx| {
-                        u.form.advanced = !u.form.advanced;
-                        cx.notify();
-                    }))
-                    .child(glyph(
-                        if self.form.advanced {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        },
-                        12.,
-                        theme.muted_foreground,
-                    ))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -402,11 +418,8 @@ impl Studio {
                             .text_color(theme.muted_foreground)
                             .child(tr!("ui.inspector_advanced_meta")),
                     ),
-            );
-        if self.form.advanced {
-            section = section.child(content);
-        }
-        section
+            )
+            .child(content)
     }
 
     fn inspector_footer(&self, cx: &Context<Self>) -> Div {

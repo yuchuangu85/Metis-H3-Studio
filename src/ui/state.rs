@@ -197,6 +197,19 @@ impl Studio {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     if value == "custom" {
                         this.form.custom_duration = true;
+                        if this
+                            .form
+                            .seconds
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .is_err()
+                        {
+                            this.form.seconds = field(5, window, cx);
+                        }
+                        let focus = this.form.seconds.read(cx).focus_handle(cx);
+                        window.focus(&focus, cx);
                     } else if let Ok(seconds) = value.parse::<u32>() {
                         this.form.custom_duration = false;
                         this.form.seconds = field(seconds, window, cx);
@@ -266,7 +279,6 @@ impl Studio {
             },
             preview: PreviewState::default(),
             form: GenerationForm {
-                advanced: false,
                 custom_duration: false,
                 mode: r.mode,
                 workflow: crate::model::Options {

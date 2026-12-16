@@ -84,14 +84,16 @@ impl Studio {
     }
 
     pub(super) fn resolution_presets(mode: Mode) -> Vec<CanvasPreset> {
-        if mode == Mode::ViggleSwap {
+        let mut presets = if mode == Mode::ViggleSwap {
             viggle_presets()
         } else {
             crate::timed::RESOLUTIONS
                 .into_iter()
                 .map(CanvasPreset::standard)
                 .collect()
-        }
+        };
+        presets.push(CanvasPreset::custom());
+        presets
     }
 
     pub(super) fn resolution_options(mode: Mode) -> SearchableVec<ResolutionChoice> {
@@ -101,6 +103,7 @@ impl Studio {
                 .map(|preset| ResolutionChoice {
                     title: match preset.resolution {
                         Some(resolution) => resolution_title(resolution),
+                        None if preset.is_custom() => tr!("ui.custom_duration").to_owned(),
                         None => format!(
                             "{} · {} ({}×{})",
                             preset.group.unwrap_or_default(),

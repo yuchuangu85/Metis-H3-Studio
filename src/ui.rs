@@ -115,6 +115,20 @@ impl CanvasPreset {
         }
     }
 
+    fn custom() -> Self {
+        Self {
+            resolution: None,
+            canvas: (0, 0),
+            output: (0, 0),
+            group: None,
+            ratio: None,
+        }
+    }
+
+    fn is_custom(self) -> bool {
+        self.resolution.is_none() && self.group.is_none()
+    }
+
     fn size(self, timed: bool) -> (u32, u32) {
         if timed { self.output } else { self.canvas }
     }

@@ -63,6 +63,24 @@ pub fn resolution(width: u32, height: u32) -> Option<Resolution> {
             .is_ok_and(|(_, output)| output == (width, height))
     })
 }
+
+/// Resolve the engine canvas and delivery size for a timed request. Preset
+/// delivery sizes keep their slight crop margin; a custom size must already be
+/// on the 32 px engine grid and is used unchanged for both.
+pub(crate) fn sizes_for_output(width: u32, height: u32) -> Option<(Size, Size)> {
+    if let Some(resolution) = resolution(width, height) {
+        return resolution.sizes().ok();
+    }
+    if (32..=8192).contains(&width)
+        && (32..=8192).contains(&height)
+        && width.is_multiple_of(32)
+        && height.is_multiple_of(32)
+    {
+        Some(((width, height), (width, height)))
+    } else {
+        None
+    }
+}
 pub fn grid_frames(seconds: u32) -> Result<u32, String> {
     if !(5..=300).contains(&seconds) {
         return Err(tr!("timed.02").into());
@@ -92,7 +110,7 @@ fn internal(r: &Request) -> Result<Request, String> {
 }
 
 fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
-    if resolution(r.width, r.height).is_none()
+    if sizes_for_output(r.width, r.height).is_none()
         || !r.mode.supports_timeline()
         || r.frames != seconds * 24
     {
@@ -104,8 +122,8 @@ fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
 fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     let frames = align(seconds);
     validate_timed_request(r, seconds)?;
-    let resolution = resolution(r.width, r.height).ok_or_else(|| tr!("timed.04").to_owned())?;
-    let (canvas, _) = resolution.sizes()?;
+    let (canvas, _) =
+        sizes_for_output(r.width, r.height).ok_or_else(|| tr!("timed.04").to_owned())?;
     let mut base = r.clone();
     base.advanced = Default::default();
     (base.width, base.height) = canvas;
@@ -300,6 +318,17 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn timed_requests_accept_custom_grid_sizes() {
+        let mut custom = timed_request(5, 480, "puppet");
+        custom.width = 960;
+        custom.height = 544;
+        let base = internal(&custom).unwrap();
+        assert_eq!((base.width, base.height), (960, 544));
+        custom.width = 950;
+        assert!(validate_shape(&custom).is_err());
     }
 
     #[test]

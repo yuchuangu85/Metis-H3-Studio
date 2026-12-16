@@ -19,8 +19,12 @@ fn timed_canvas_from_manual(
     ((width, height) == canvas && frames == grid).then_some((seconds, resolution))
 }
 
+fn aligned_custom_canvas(width: u32, height: u32) -> (u32, u32) {
+    let align = |value: u32| value.clamp(32, 8192).div_ceil(32) * 32;
+    (align(width), align(height))
+}
+
 pub(in crate::ui) struct GenerationForm {
-    pub(in crate::ui) advanced: bool,
     pub(in crate::ui) custom_duration: bool,
     pub(in crate::ui) mode: Mode,
     pub(in crate::ui) workflow: crate::model::Options,
@@ -108,9 +112,16 @@ impl GenerationForm {
                 .selected_value()
                 .copied()
                 .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
-            let resolution = preset.resolution.unwrap_or_default();
-            let (_, output) = resolution.sizes()?;
-            output
+            if preset.is_custom() {
+                (
+                    number(&self.width, tr!("state.width"))?,
+                    number(&self.height, tr!("state.height"))?,
+                )
+            } else {
+                let resolution = preset.resolution.unwrap_or_default();
+                let (_, output) = resolution.sizes()?;
+                output
+            }
         } else {
             (
                 number(&self.width, tr!("state.width"))?,
@@ -170,7 +181,7 @@ impl GenerationForm {
 
 #[cfg(test)]
 mod tests {
-    use super::{manual_canvas_for_timed, timed_canvas_from_manual};
+    use super::{aligned_custom_canvas, manual_canvas_for_timed, timed_canvas_from_manual};
     use crate::timed::Resolution;
 
     #[test]
@@ -185,6 +196,13 @@ mod tests {
         assert_eq!(timed_canvas_from_manual(672, 384, 73, 5, resolution), None);
         assert_eq!(manual_canvas_for_timed(4, resolution), None);
     }
+
+    #[test]
+    fn custom_resolution_snaps_to_the_engine_grid() {
+        assert_eq!(aligned_custom_canvas(854, 480), (864, 480));
+        assert_eq!(aligned_custom_canvas(960, 544), (960, 544));
+        assert_eq!(aligned_custom_canvas(0, 10000), (32, 8192));
+    }
 }
 
 impl Studio {
@@ -194,6 +212,20 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if preset.is_custom() {
+            let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
+            let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
+            if let (Some(width), Some(height)) = (width, height) {
+                let (width, height) = aligned_custom_canvas(width, height);
+                self.form.width = field(width, w, cx);
+                self.form.height = field(height, w, cx);
+            }
+            self.form.resolution_select.update(cx, |state, cx| {
+                state.set_selected_value(&preset, w, cx);
+            });
+            cx.notify();
+            return;
+        }
         let timed =
             self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
         let (width, height) = preset.size(timed);
@@ -293,7 +325,10 @@ impl Studio {
             self.form.steps.read(cx).value().trim().parse::<u32>().ok()
         };
         let keep_fast = self.form.fast && previous.supports_fast() && m.supports_fast();
-        let timed_target = if !was_timed && m.supports_timeline() {
+        let timed_target = if !was_timed
+            && m.supports_timeline()
+            && previous_preset.resolution.is_some()
+        {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             let frames = self.form.frames.read(cx).value().trim().parse::<u32>().ok();
@@ -310,12 +345,18 @@ impl Studio {
         if was_timed
             && !m.supports_timeline()
             && let Some(seconds) = previous_seconds
-            && let Some((width, height, frames)) =
-                manual_canvas_for_timed(seconds, previous_resolution)
         {
-            self.form.width = field(width, w, cx);
-            self.form.height = field(height, w, cx);
-            self.form.frames = field(frames, w, cx);
+            if previous_preset.is_custom() {
+                if let Ok(frames) = crate::timed::grid_frames(seconds) {
+                    self.form.frames = field(frames, w, cx);
+                }
+            } else if let Some((width, height, frames)) =
+                manual_canvas_for_timed(seconds, previous_resolution)
+            {
+                self.form.width = field(width, w, cx);
+                self.form.height = field(height, w, cx);
+                self.form.frames = field(frames, w, cx);
+            }
         }
         let steps = if m.supports_fast() {
             if keep_fast {
@@ -376,11 +417,17 @@ impl Studio {
         let presets = Self::resolution_presets(m);
         let selected = if let Some((_, resolution)) = timed_target {
             CanvasPreset::standard(resolution)
+        } else if previous_preset.is_custom() {
+            CanvasPreset::custom()
         } else if m == Mode::ViggleSwap {
             if previous_preset.resolution.is_none() && presets.contains(&previous_preset) {
                 previous_preset
             } else {
-                presets[0]
+                presets
+                    .iter()
+                    .copied()
+                    .find(|preset| !preset.is_custom())
+                    .unwrap_or(presets[0])
             }
         } else if previous_preset.resolution.is_some() {
             previous_preset
@@ -391,10 +438,12 @@ impl Studio {
             state.set_items(Self::resolution_options(m), w, cx);
             state.set_selected_value(&selected, w, cx);
         });
-        let timed = self.form.workflow.duration_seconds.is_some();
-        let (width, height) = selected.size(timed);
-        self.form.width = field(width, w, cx);
-        self.form.height = field(height, w, cx);
+        if !selected.is_custom() {
+            let timed = self.form.workflow.duration_seconds.is_some();
+            let (width, height) = selected.size(timed);
+            self.form.width = field(width, w, cx);
+            self.form.height = field(height, w, cx);
+        }
         cx.notify()
     }
 
@@ -431,7 +480,6 @@ impl Studio {
             .selected_value()
             .copied()
             .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
-        let canvas = preset.canvas;
         let frames = self
             .form
             .seconds
@@ -443,9 +491,38 @@ impl Studio {
             .unwrap_or(124)
             .min(1025);
         self.form.workflow.duration_seconds = None;
-        self.form.width = field(canvas.0, w, cx);
-        self.form.height = field(canvas.1, w, cx);
+        if preset.is_custom() {
+            let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
+            let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
+            if let (Some(width), Some(height)) = (width, height) {
+                let (width, height) = aligned_custom_canvas(width, height);
+                self.form.width = field(width, w, cx);
+                self.form.height = field(height, w, cx);
+            }
+        } else {
+            let canvas = preset.canvas;
+            self.form.width = field(canvas.0, w, cx);
+            self.form.height = field(canvas.1, w, cx);
+        }
         self.form.frames = field(frames, w, cx);
+    }
+
+    pub(in crate::ui) fn timed_custom_preset(
+        &mut self,
+        seconds: u32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.form.workflow.duration_seconds = Some(seconds);
+        self.form.custom_duration = false;
+        self.form.seconds = field(seconds, w, cx);
+        self.form.duration_select.update(cx, |state, cx| {
+            state.set_selected_value(&seconds.to_string(), w, cx);
+        });
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_selected_value(&CanvasPreset::custom(), w, cx);
+        });
+        self.form.frames = field(seconds * 24, w, cx);
     }
 
     pub(in crate::ui) fn load(&mut self, r: &Request, w: &mut Window, cx: &mut Context<Self>) {
@@ -490,8 +567,8 @@ impl Studio {
         let selected = presets
             .iter()
             .copied()
-            .find(|preset| preset.size(timed) == (r.width, r.height))
-            .unwrap_or_else(|| presets[0]);
+            .find(|preset| !preset.is_custom() && preset.size(timed) == (r.width, r.height))
+            .unwrap_or_else(|| CanvasPreset::custom());
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_items(Self::resolution_options(r.mode), w, cx);
             state.set_selected_value(&selected, w, cx);
@@ -519,7 +596,6 @@ impl Studio {
             r.references.clone()
         };
         self.workspace.activate(Page::Create);
-        self.form.advanced = true;
         self.notify_info(tr!("state.reused"));
         cx.notify()
     }
