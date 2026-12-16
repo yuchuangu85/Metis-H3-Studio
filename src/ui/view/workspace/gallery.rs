@@ -161,6 +161,7 @@ impl Studio {
         }
 
         div()
+            .relative()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -174,6 +175,7 @@ impl Studio {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.jobs.gallery_scroll)
                     .p(px(12.))
                     .child(cards)
                     .when(count > 120, |p| {
@@ -186,5 +188,9 @@ impl Studio {
                         )
                     }),
             )
+            .child(thin_scrollbar(
+                "gallery-scrollbar",
+                &self.jobs.gallery_scroll,
+            ))
     }
 }

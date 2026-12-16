@@ -102,12 +102,13 @@ impl GenerationForm {
         }
         let duration = options.duration_seconds;
         let (width, height) = if duration.is_some() {
-            let resolution = self
+            let preset = self
                 .resolution_select
                 .read(cx)
                 .selected_value()
                 .copied()
-                .unwrap_or_default();
+                .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
+            let resolution = preset.resolution.unwrap_or_default();
             let (_, output) = resolution.sizes()?;
             output
         } else {
@@ -187,6 +188,23 @@ mod tests {
 }
 
 impl Studio {
+    pub(in crate::ui) fn apply_resolution(
+        &mut self,
+        preset: CanvasPreset,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let timed =
+            self.form.mode.supports_timeline() && self.form.workflow.duration_seconds.is_some();
+        let (width, height) = preset.size(timed);
+        self.form.width = field(width, w, cx);
+        self.form.height = field(height, w, cx);
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_selected_value(&preset, w, cx);
+        });
+        cx.notify();
+    }
+
     pub(in crate::ui) fn refresh_recipe(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.models.refresh_patch = false;
         self.models.fast_patch = backend::file(&self.settings.models.join(backend::FAST));
@@ -233,9 +251,9 @@ impl Studio {
             .resolution_select
             .read(cx)
             .selected_value()
-            .cloned();
+            .copied();
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(), w, cx);
+            state.set_items(Self::resolution_options(self.form.mode), w, cx);
             if let Some(resolution) = resolution {
                 state.set_selected_value(&resolution, w, cx);
             }
@@ -256,13 +274,14 @@ impl Studio {
             .trim()
             .parse::<u32>()
             .ok();
-        let previous_resolution = self
+        let previous_preset = self
             .form
             .resolution_select
             .read(cx)
             .selected_value()
             .copied()
-            .unwrap_or_default();
+            .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
+        let previous_resolution = previous_preset.resolution.unwrap_or_default();
         let previous_steps = if previous.supports_fast() {
             self.form
                 .step_select
@@ -354,6 +373,28 @@ impl Studio {
         self.form.mode_select.update(cx, |state, cx| {
             state.set_selected_value(&m, w, cx);
         });
+        let presets = Self::resolution_presets(m);
+        let selected = if let Some((_, resolution)) = timed_target {
+            CanvasPreset::standard(resolution)
+        } else if m == Mode::ViggleSwap {
+            if previous_preset.resolution.is_none() && presets.contains(&previous_preset) {
+                previous_preset
+            } else {
+                presets[0]
+            }
+        } else if previous_preset.resolution.is_some() {
+            previous_preset
+        } else {
+            CanvasPreset::standard(Resolution::default())
+        };
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_items(Self::resolution_options(m), w, cx);
+            state.set_selected_value(&selected, w, cx);
+        });
+        let timed = self.form.workflow.duration_seconds.is_some();
+        let (width, height) = selected.size(timed);
+        self.form.width = field(width, w, cx);
+        self.form.height = field(height, w, cx);
         cx.notify()
     }
 
@@ -376,23 +417,21 @@ impl Studio {
         self.form.width = field(width, w, cx);
         self.form.height = field(height, w, cx);
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_selected_value(&resolution, w, cx);
+            state.set_selected_value(&CanvasPreset::standard(resolution), w, cx);
         });
         self.form.frames = field(seconds * 24, w, cx);
     }
 
     pub(in crate::ui) fn manual_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // Manual text-to-video uses one native H3 window, not a timed multi-window job.
-        let resolution = self
+        let preset = self
             .form
             .resolution_select
             .read(cx)
             .selected_value()
             .copied()
-            .unwrap_or_default();
-        let Ok((canvas, _)) = resolution.sizes() else {
-            return;
-        };
+            .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
+        let canvas = preset.canvas;
         let frames = self
             .form
             .seconds
@@ -446,9 +485,16 @@ impl Studio {
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
         self.form.width = field(r.width, w, cx);
         self.form.height = field(r.height, w, cx);
+        let presets = Self::resolution_presets(r.mode);
+        let timed = r.mode.supports_timeline() && r.advanced.duration_seconds.is_some();
+        let selected = presets
+            .iter()
+            .copied()
+            .find(|preset| preset.size(timed) == (r.width, r.height))
+            .unwrap_or_else(|| presets[0]);
         self.form.resolution_select.update(cx, |state, cx| {
-            let value = crate::timed::resolution(r.width, r.height).unwrap_or_default();
-            state.set_selected_value(&value, w, cx);
+            state.set_items(Self::resolution_options(r.mode), w, cx);
+            state.set_selected_value(&selected, w, cx);
         });
         self.form.steps = field(r.steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {

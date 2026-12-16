@@ -24,6 +24,7 @@ pub(super) struct JobViewState {
     pub(super) submitting: bool,
     pub(super) selected_job: Option<String>,
     pub(super) page_index: usize,
+    pub(super) gallery_scroll: ScrollHandle,
 }
 
 pub(super) struct ModelManagerState {
@@ -183,7 +184,7 @@ impl Studio {
         });
         let resolution_select = cx.new(|cx| {
             SelectState::new(
-                Self::resolution_options(),
+                Self::resolution_options(r.mode),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -208,12 +209,8 @@ impl Studio {
             &resolution_select,
             w,
             |this, _, event: &SelectEvent<SearchableVec<ResolutionChoice>>, window, cx| {
-                if let SelectEvent::Confirm(Some(value)) = event
-                    && let Ok((_, (width, height))) = value.sizes()
-                {
-                    this.form.width = field(width, window, cx);
-                    this.form.height = field(height, window, cx);
-                    cx.notify();
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.apply_resolution(*value, window, cx);
                 }
             },
         );

@@ -232,12 +232,15 @@ impl Studio {
             }
         } else {
             fields.push(
-                inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
-                    .into_any_element(),
-            );
-            fields.push(
-                inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
-                    .into_any_element(),
+                inspector_field(
+                    cx,
+                    tr!("ui.landscape_resolution"),
+                    inspector_select(
+                        Select::new(&self.form.resolution_select).id("resolution-select"),
+                        cx,
+                    ),
+                )
+                .into_any_element(),
             );
             if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
                 fields.push(
@@ -297,7 +300,14 @@ impl Studio {
                 false,
                 cx,
                 |u, w, cx| {
-                    u.timed_preset(5, crate::timed::Resolution::default(), w, cx);
+                    let resolution = u
+                        .form
+                        .resolution_select
+                        .read(cx)
+                        .selected_value()
+                        .and_then(|preset| preset.resolution)
+                        .unwrap_or_default();
+                    u.timed_preset(5, resolution, w, cx);
                     cx.notify();
                 },
             )));

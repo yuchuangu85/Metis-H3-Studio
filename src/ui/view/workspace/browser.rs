@@ -9,6 +9,7 @@ impl Studio {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.workspace.browser_scroll)
             .px(px(4.))
             .pb(px(6.))
             .child(self.current_workbench_row(cx));
@@ -181,7 +182,19 @@ impl Studio {
                             ),
                     ),
             )
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(list)
+                    .child(thin_scrollbar(
+                        "shot-browser-scrollbar",
+                        &self.workspace.browser_scroll,
+                    )),
+            )
     }
 
     fn current_workbench_row(&self, cx: &Context<Self>) -> Div {

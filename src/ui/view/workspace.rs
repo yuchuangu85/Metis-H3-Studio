@@ -10,13 +10,14 @@ use crate::model::Mode;
 use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::ElementExt;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, DragMoveEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels,
+    Pixels, ScrollHandle,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -74,8 +75,7 @@ fn fit_side_widths(
     browser: f32,
     inspector: f32,
 ) -> (f32, f32) {
-    let handles = (browser_open as u8 + inspector_open as u8) as f32 * RESIZE_HANDLE_SIZE;
-    let available = (total_width - handles).max(0.);
+    let available = total_width.max(0.);
     let mut browser = if browser_open {
         browser.clamp(BROWSER_MIN_WIDTH, BROWSER_MAX_WIDTH)
     } else {
@@ -627,43 +627,61 @@ fn resize_handle(
     id: &'static str,
     target: PanelResize,
     vertical: bool,
-    cx: &Context<Studio>,
+    offset: f32,
+    from_end: bool,
 ) -> impl IntoElement {
-    let theme = cx.theme();
+    let half = RESIZE_HANDLE_SIZE / 2.;
     div()
         .id(id)
-        .flex_shrink_0()
-        .relative()
+        .absolute()
         .map(|bar| {
             if vertical {
-                bar.w(px(RESIZE_HANDLE_SIZE)).h_full().cursor_col_resize()
+                let bar = bar
+                    .top_0()
+                    .w(px(RESIZE_HANDLE_SIZE))
+                    .h_full()
+                    .cursor_col_resize();
+                if from_end {
+                    bar.right(px(offset - half))
+                } else {
+                    bar.left(px(offset - half))
+                }
             } else {
-                bar.h(px(RESIZE_HANDLE_SIZE)).w_full().cursor_row_resize()
+                let bar = bar
+                    .left_0()
+                    .h(px(RESIZE_HANDLE_SIZE))
+                    .w_full()
+                    .cursor_row_resize();
+                if from_end {
+                    bar.bottom(px(offset - half))
+                } else {
+                    bar.top(px(offset - half))
+                }
             }
         })
-        .hover(move |s| s.bg(theme.link.opacity(0.18)))
         .on_drag(target, |_, _, _, cx| {
             cx.stop_propagation();
             cx.new(|_| ResizeDragGhost)
         })
-        .child(
-            div()
-                .absolute()
-                .map(|line| {
-                    if vertical {
-                        line.left(px((RESIZE_HANDLE_SIZE - 1.) / 2.))
-                            .top_0()
-                            .w(px(1.))
-                            .h_full()
-                    } else {
-                        line.top(px((RESIZE_HANDLE_SIZE - 1.) / 2.))
-                            .left_0()
-                            .h(px(1.))
-                            .w_full()
-                    }
-                })
-                .bg(theme.border),
-        )
+}
+
+fn thin_scrollbar(id: &'static str, handle: &ScrollHandle) -> Div {
+    div().absolute().inset_0().child(
+        Scrollbar::vertical(handle)
+            .id(id)
+            .mode(ScrollbarMode::Always)
+            .viewport_from_layout()
+            .styles(|styles| {
+                let thumb = |style: gpui_kit::component::scroll::ScrollbarThumbStyle| {
+                    style.width(px(4.)).inset(px(2.)).radius(px(2.))
+                };
+                styles
+                    .track(|style| style.width(px(8.)))
+                    .thumb(thumb)
+                    .thumb_hover(thumb)
+                    .thumb_active(thumb)
+            }),
+    )
 }
 
 impl Studio {
@@ -763,30 +781,15 @@ impl Studio {
                 .unwrap_or(default_inspector_width),
         );
         let center_width = (width
-            - if browser_open {
-                browser_width + RESIZE_HANDLE_SIZE
-            } else {
-                0.
-            }
-            - if inspector_open {
-                inspector_width + RESIZE_HANDLE_SIZE
-            } else {
-                0.
-            })
+            - if browser_open { browser_width } else { 0. }
+            - if inspector_open { inspector_width } else { 0. })
         .max(0.);
         let gallery_selected = (self.workspace.page == Page::Library)
             .then(|| self.gallery_selected_job())
             .flatten();
-        let mut row = div().flex().flex_1().min_h_0().flex();
+        let mut row = div().relative().flex().flex_1().min_h_0().flex();
         if browser_open {
-            row = row
-                .child(self.browser_panel(browser_width, cx))
-                .child(resize_handle(
-                    "resize-browser",
-                    PanelResize::Browser,
-                    true,
-                    cx,
-                ));
+            row = row.child(self.browser_panel(browser_width, cx));
         }
         row = row.child(match self.workspace.page {
             Page::Board => self.storyboard_center(cx),
@@ -794,19 +797,30 @@ impl Studio {
             _ => self.viewer_panel(cx),
         });
         if inspector_open {
-            row = row
-                .child(resize_handle(
-                    "resize-inspector",
-                    PanelResize::Inspector,
-                    true,
-                    cx,
-                ))
-                .child(match self.workspace.page {
-                    Page::Library => {
-                        self.job_side_panel(gallery_selected.as_ref(), true, inspector_width, cx)
-                    }
-                    _ => self.inspector_panel(inspector_width, cx),
-                });
+            row = row.child(match self.workspace.page {
+                Page::Library => {
+                    self.job_side_panel(gallery_selected.as_ref(), true, inspector_width, cx)
+                }
+                _ => self.inspector_panel(inspector_width, cx),
+            });
+        }
+        if browser_open {
+            row = row.child(resize_handle(
+                "resize-browser",
+                PanelResize::Browser,
+                true,
+                browser_width,
+                false,
+            ));
+        }
+        if inspector_open {
+            row = row.child(resize_handle(
+                "resize-inspector",
+                PanelResize::Inspector,
+                true,
+                inspector_width,
+                true,
+            ));
         }
 
         let queue_height = clamp_queue_height(
@@ -818,6 +832,7 @@ impl Studio {
         );
         let mut area = div()
             .id("workspace-work-area")
+            .relative()
             .flex_1()
             .min_h_0()
             .flex()
@@ -839,8 +854,14 @@ impl Studio {
             ))
             .child(row);
         area = if self.workspace.queue_open {
-            area.child(resize_handle("resize-queue", PanelResize::Queue, false, cx))
-                .child(self.queue_dock(queue_height, cx))
+            area.child(self.queue_dock(queue_height, cx))
+                .child(resize_handle(
+                    "resize-queue",
+                    PanelResize::Queue,
+                    false,
+                    queue_height,
+                    true,
+                ))
         } else {
             area.child(self.queue_strip(cx))
         };
@@ -869,14 +890,13 @@ impl Studio {
         } else {
             INSPECTOR_WIDTH
         });
-        let handles = (browser_open as u8 + inspector_open as u8) as f32 * RESIZE_HANDLE_SIZE;
         match target {
             PanelResize::Browser => {
                 if !browser_open {
                     return;
                 }
                 let other = if inspector_open { inspector } else { 0. };
-                let max = (total_width - handles - other - CENTER_MIN_WIDTH).max(BROWSER_MIN_WIDTH);
+                let max = (total_width - other - CENTER_MIN_WIDTH).max(BROWSER_MIN_WIDTH);
                 let width = (x - left).clamp(BROWSER_MIN_WIDTH, BROWSER_MAX_WIDTH.min(max));
                 self.workspace.browser_width = Some(width);
             }
@@ -885,8 +905,7 @@ impl Studio {
                     return;
                 }
                 let other = if browser_open { browser } else { 0. };
-                let max =
-                    (total_width - handles - other - CENTER_MIN_WIDTH).max(INSPECTOR_MIN_WIDTH);
+                let max = (total_width - other - CENTER_MIN_WIDTH).max(INSPECTOR_MIN_WIDTH);
                 let width = (right - x).clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH.min(max));
                 self.workspace.inspector_width = Some(width);
             }
@@ -922,12 +941,12 @@ mod layout_tests {
     fn side_panels_keep_room_for_the_preview() {
         assert_eq!(fit_side_widths(1400., true, true, 228., 332.), (228., 332.));
         let (browser, inspector) = fit_side_widths(850., true, true, 228., 332.);
-        // 850 - 2 handles - 320 center leaves 518 for both side panels.
-        assert!((browser + inspector - 518.).abs() < 0.01);
+        // 850 - 320 center leaves 530 for both side panels.
+        assert!((browser + inspector - 530.).abs() < 0.01);
         assert!(browser >= 160. && inspector >= 240.);
         assert_eq!(fit_side_widths(700., true, true, 228., 332.), (160., 240.));
         assert_eq!(fit_side_widths(900., false, true, 228., 332.), (0., 332.));
-        assert_eq!(fit_side_widths(600., false, true, 228., 332.), (0., 274.));
+        assert_eq!(fit_side_widths(600., false, true, 228., 332.), (0., 280.));
     }
 
     #[test]

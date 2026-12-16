@@ -163,6 +163,7 @@ impl Studio {
             actions = actions.child(
                 row()
                     .flex_wrap()
+                    .child(self.reuse_button(job, cx))
                     .child(self.copy_prompt_button(job, cx))
                     .child(self.delete_work_button(job, cx)),
             );

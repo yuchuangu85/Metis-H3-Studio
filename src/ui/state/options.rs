@@ -14,6 +14,39 @@ fn resolution_title(resolution: Resolution) -> String {
     }
 }
 
+fn viggle_presets() -> Vec<CanvasPreset> {
+    let groups: [(&'static str, [((u32, u32), &'static str); 5]); 2] = [
+        (
+            "0.38 MP",
+            [
+                ((832, 480), "16:9"),
+                ((480, 832), "9:16"),
+                ((704, 544), "4:3"),
+                ((544, 704), "3:4"),
+                ((608, 608), "1:1"),
+            ],
+        ),
+        (
+            "0.57 MP",
+            [
+                ((1024, 576), "16:9"),
+                ((576, 1024), "9:16"),
+                ((864, 640), "4:3"),
+                ((640, 864), "3:4"),
+                ((768, 768), "1:1"),
+            ],
+        ),
+    ];
+    groups
+        .into_iter()
+        .flat_map(|(group, sizes)| {
+            sizes.into_iter().map(move |((width, height), ratio)| {
+                CanvasPreset::custom_canvas(group, ratio, width, height)
+            })
+        })
+        .collect()
+}
+
 impl Studio {
     pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
         SearchableVec::new(
@@ -50,13 +83,34 @@ impl Studio {
         )
     }
 
-    pub(super) fn resolution_options() -> SearchableVec<ResolutionChoice> {
-        SearchableVec::new(
+    pub(super) fn resolution_presets(mode: Mode) -> Vec<CanvasPreset> {
+        if mode == Mode::ViggleSwap {
+            viggle_presets()
+        } else {
             crate::timed::RESOLUTIONS
                 .into_iter()
-                .map(|resolution| ResolutionChoice {
-                    value: resolution,
-                    title: resolution_title(resolution).into(),
+                .map(CanvasPreset::standard)
+                .collect()
+        }
+    }
+
+    pub(super) fn resolution_options(mode: Mode) -> SearchableVec<ResolutionChoice> {
+        SearchableVec::new(
+            Self::resolution_presets(mode)
+                .into_iter()
+                .map(|preset| ResolutionChoice {
+                    title: match preset.resolution {
+                        Some(resolution) => resolution_title(resolution),
+                        None => format!(
+                            "{} · {} ({}×{})",
+                            preset.group.unwrap_or_default(),
+                            preset.ratio.unwrap_or_default(),
+                            preset.canvas.0,
+                            preset.canvas.1
+                        ),
+                    }
+                    .into(),
+                    value: preset,
                     disabled: false,
                 })
                 .collect::<Vec<_>>(),

@@ -327,34 +327,6 @@ impl Studio {
                         },
                     )),
             );
-            for (name, sizes) in [
-                (
-                    "0.38 MP",
-                    [(832, 480), (480, 832), (704, 544), (544, 704), (608, 608)],
-                ),
-                (
-                    "0.57 MP",
-                    [(1024, 576), (576, 1024), (864, 640), (640, 864), (768, 768)],
-                ),
-            ] {
-                let mut r = row().child(inspector_label(cx, name));
-                for ((x, y), ratio) in sizes.into_iter().zip(["16:9", "9:16", "4:3", "3:4", "1:1"])
-                {
-                    r = r.child(btn(
-                        format!("viggle-{x}-{y}"),
-                        ratio,
-                        self.form.width.read(cx).value().as_ref() == x.to_string()
-                            && self.form.height.read(cx).value().as_ref() == y.to_string(),
-                        cx,
-                        move |u, w, cx| {
-                            u.form.width = field(x, w, cx);
-                            u.form.height = field(y, w, cx);
-                            cx.notify()
-                        },
-                    ));
-                }
-                prompt = prompt.child(r);
-            }
             let mut opts = row()
                 .flex_wrap()
                 .child(inspector_label(cx, tr!("ui.pin_release")));

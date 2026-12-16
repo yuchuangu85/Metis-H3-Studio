@@ -7,15 +7,22 @@ use gpui_kit::{
 };
 
 impl Studio {
-    pub(super) fn job_actions(&self, j: &Job, gallery: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn reuse_button(&self, j: &Job, cx: &Context<Self>) -> impl IntoElement {
         let r = j.request.clone();
-        let mut actions = row().flex_wrap().child(btn(
+        btn(
             format!("reuse-{}", j.id),
             tr!("ui.reuse"),
             false,
             cx,
             move |u, w, cx| u.load(&r, w, cx),
-        ));
+        )
+    }
+
+    pub(super) fn job_actions(&self, j: &Job, gallery: bool, cx: &Context<Self>) -> Div {
+        let mut actions = row().flex_wrap();
+        if !gallery {
+            actions = actions.child(self.reuse_button(j, cx));
+        }
         if matches!(j.status, Status::Running | Status::Queued) {
             let id = j.id.clone();
             actions = actions.child(btn(
@@ -99,6 +106,9 @@ impl Studio {
                 .h(px(BUTTON_HEIGHT))
                 .px_3()
                 .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.button_secondary)
                 .cursor_pointer()
                 .text_sm()
                 .text_color(color)

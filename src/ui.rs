@@ -78,7 +78,47 @@ type ModeChoice = SelectChoice<Mode>;
 type RecipeChoice = SelectChoice<&'static str>;
 type PostChoice = SelectChoice<Option<Mode>>;
 type DurationChoice = SelectChoice<String>;
-type ResolutionChoice = SelectChoice<Resolution>;
+type ResolutionChoice = SelectChoice<CanvasPreset>;
+
+/// A resolution the user picks for the canvas. Timed timeline requests keep
+/// the full preset so the delivery size can be separated from the engine
+/// canvas; workflow modes pick their canvas size directly (including Viggle's
+/// area presets).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CanvasPreset {
+    resolution: Option<Resolution>,
+    canvas: (u32, u32),
+    output: (u32, u32),
+    group: Option<&'static str>,
+    ratio: Option<&'static str>,
+}
+
+impl CanvasPreset {
+    fn standard(resolution: Resolution) -> Self {
+        let (canvas, output) = resolution.sizes().unwrap_or(((0, 0), (0, 0)));
+        Self {
+            resolution: Some(resolution),
+            canvas,
+            output,
+            group: None,
+            ratio: None,
+        }
+    }
+
+    fn custom_canvas(group: &'static str, ratio: &'static str, width: u32, height: u32) -> Self {
+        Self {
+            resolution: None,
+            canvas: (width, height),
+            output: (width, height),
+            group: Some(group),
+            ratio: Some(ratio),
+        }
+    }
+
+    fn size(self, timed: bool) -> (u32, u32) {
+        if timed { self.output } else { self.canvas }
+    }
+}
 
 impl<V: Clone + PartialEq> SearchableListItem for SelectChoice<V> {
     type Value = V;
