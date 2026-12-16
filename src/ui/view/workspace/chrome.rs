@@ -1,14 +1,17 @@
 use super::*;
+use gpui_kit::component::{WindowExt, notification::Notification};
+
+fn notification_tone(kind: NotificationKind, cx: &Context<Studio>) -> (IconName, Hsla) {
+    let theme = cx.theme();
+    match kind {
+        NotificationKind::Info => (IconName::Info, theme.link),
+        NotificationKind::Success => (IconName::CircleCheck, theme.success),
+        NotificationKind::Warning => (IconName::TriangleAlert, theme.warning),
+        NotificationKind::Error => (IconName::CircleX, theme.danger),
+    }
+}
 
 impl Studio {
-    pub(super) fn is_prompt_notice(&self) -> bool {
-        self.notice == tr!("ui.prompt_needed")
-    }
-
-    fn prompt_hint_visible(&self, cx: &Context<Self>) -> bool {
-        self.is_prompt_notice() && self.form.prompt.read(cx).value().trim().is_empty()
-    }
-
     pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let ready = backend::executable(&self.settings.engine);
@@ -115,42 +118,9 @@ impl Studio {
                     .gap(px(10.))
                     .overflow_hidden()
                     .px(px(10.))
-                    .child(counts_row)
-                    .when(self.prompt_hint_visible(cx), |p| {
-                        p.child(
-                            row()
-                                .flex_shrink_0()
-                                .gap(px(4.))
-                                .child(glyph(IconName::Info, 11., theme.warning))
-                                .child(
-                                    div()
-                                        .text_size(px(10.5))
-                                        .text_color(theme.warning)
-                                        .child(tr!("ui.prompt_needed")),
-                                ),
-                        )
-                    }),
+                    .child(counts_row),
             )
             .child(current)
-    }
-
-    pub(super) fn notice_bar(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        div()
-            .min_h(px(28.))
-            .flex()
-            .items_center()
-            .px(px(12.))
-            .py(px(5.))
-            .bg(theme.muted)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .line_clamp(2)
-                    .child(self.notice.clone()),
-            )
     }
 
     pub(super) fn titlebar(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -225,14 +195,7 @@ impl Studio {
                                     .child(glyph(IconName::Cpu, 12., theme.muted_foreground))
                                     .child(tr!("ui.engine_models")),
                             )
-                            .child(icon_button(
-                                "top-guide",
-                                IconName::CircleQuestionMark,
-                                false,
-                                tr!("ui.guide"),
-                                cx,
-                                |u, _, _, cx| u.open_aux(Page::Guide, cx),
-                            ))
+                            .child(self.notification_button(cx))
                             .child(icon_button(
                                 "top-preferences",
                                 IconName::Settings,
@@ -240,9 +203,218 @@ impl Studio {
                                 tr!("ui.settings"),
                                 cx,
                                 |u, _, _, cx| u.open_aux(Page::Preferences, cx),
+                            ))
+                            .child(icon_button(
+                                "top-guide",
+                                IconName::CircleQuestionMark,
+                                false,
+                                tr!("ui.guide"),
+                                cx,
+                                |u, _, _, cx| u.open_aux(Page::Guide, cx),
                             )),
                     ),
             )
+    }
+
+    fn notification_button(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let active = self.notifications.open;
+        let color = if active {
+            theme.link
+        } else {
+            theme.muted_foreground
+        };
+        let label = tr!("ui.notifications");
+        let unread = self.notifications.unread;
+        div()
+            .id("top-notifications")
+            .relative()
+            .size(px(26.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .cursor_pointer()
+            .text_color(color)
+            .aria_label(label)
+            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            .when(active, |p| p.bg(theme.link.opacity(0.14)))
+            .hover(move |s| s.bg(theme.button_secondary_hover))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|u, _, _, cx| {
+                u.notifications.toggle();
+                cx.notify();
+            }))
+            .child(glyph(IconName::Bell, 14., color))
+            .when(unread > 0, |p| {
+                let count = if unread > 99 {
+                    "99+".to_owned()
+                } else {
+                    unread.to_string()
+                };
+                p.child(
+                    div()
+                        .absolute()
+                        .top(px(1.))
+                        .right(px(0.))
+                        .min_w(px(14.))
+                        .h(px(14.))
+                        .px(px(3.))
+                        .rounded_full()
+                        .bg(theme.danger)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .text_size(px(8.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.danger_foreground)
+                                .child(count),
+                        ),
+                )
+            })
+    }
+
+    pub(super) fn notification_overlay(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let mut list = div()
+            .id("notification-list")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .max_h(px(390.))
+            .overflow_y_scroll();
+        if self.notifications.items.is_empty() {
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.))
+                    .px(px(16.))
+                    .py(px(38.))
+                    .child(glyph(IconName::Bell, 24., theme.muted_foreground))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("ui.notifications_empty")),
+                    ),
+            );
+        } else {
+            for (index, item) in self.notifications.items.iter().enumerate().rev() {
+                let (icon, color) = notification_tone(item.kind, cx);
+                let message = item.message.clone();
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(9.))
+                        .px(px(12.))
+                        .py(px(10.))
+                        .when(index != 0, |p| p.border_b_1().border_color(theme.border))
+                        .child(
+                            div()
+                                .size(px(22.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .bg(color.opacity(0.12))
+                                .child(glyph(icon, 12., color)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(11.))
+                                .text_color(theme.foreground)
+                                .child(message.clone()),
+                        )
+                        .child(small_icon_button(
+                            format!("notification-copy-{index}"),
+                            IconName::Copy,
+                            tr!("ui.copy"),
+                            cx,
+                            move |_, _, window, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(message.clone()));
+                                window.push_notification(
+                                    Notification::success(tr!("ui.copied")).id::<CopiedToast>(),
+                                    cx,
+                                );
+                                cx.notify();
+                            },
+                        )),
+                );
+            }
+        }
+        let panel = div()
+            .id("notification-panel")
+            .absolute()
+            .top(px(38.))
+            .right(px(8.))
+            .w(px(380.))
+            .max_h(px(470.))
+            .flex()
+            .flex_col()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.group_box)
+            .overflow_hidden()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .h(px(38.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(glyph(IconName::Bell, 14., theme.link))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr!("ui.notifications")),
+                    )
+                    .when(!self.notifications.items.is_empty(), |p| {
+                        p.child(badge(cx, self.notifications.items.len().to_string()))
+                    })
+                    .child(icon_button(
+                        "notifications-close",
+                        IconName::X,
+                        false,
+                        tr!("ui.close"),
+                        cx,
+                        |u, _, _, cx| {
+                            u.notifications.close();
+                            cx.notify();
+                        },
+                    )),
+            )
+            .child(list);
+        div()
+            .id("notification-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|u, _, _, cx| {
+                    u.notifications.close();
+                    cx.notify();
+                }),
+            )
+            .child(panel)
     }
 
     fn workspace_tabs(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -459,24 +631,24 @@ impl Studio {
                 },
             ))
             .child(icon_button(
-                "panel-inspector",
-                IconName::SlidersHorizontal,
-                self.workspace.inspector_open,
-                tr!("ui.panel_inspector"),
-                cx,
-                |u, _, _, cx| {
-                    u.workspace.inspector_open = !u.workspace.inspector_open;
-                    cx.notify();
-                },
-            ))
-            .child(icon_button(
                 "panel-queue",
-                IconName::ListVideo,
+                IconName::PanelBottom,
                 self.workspace.queue_open,
                 tr!("ui.panel_queue"),
                 cx,
                 |u, _, _, cx| {
                     u.workspace.queue_open = !u.workspace.queue_open;
+                    cx.notify();
+                },
+            ))
+            .child(icon_button(
+                "panel-inspector",
+                IconName::PanelRight,
+                self.workspace.inspector_open,
+                tr!("ui.panel_inspector"),
+                cx,
+                |u, _, _, cx| {
+                    u.workspace.inspector_open = !u.workspace.inspector_open;
                     cx.notify();
                 },
             ))

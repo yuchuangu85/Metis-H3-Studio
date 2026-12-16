@@ -34,7 +34,11 @@ pub(crate) fn shots(r: &Request) -> Result<Vec<Shot>, String> {
             .duration_seconds
             .ok_or(tr!("timeline.timed_mode"))?;
         if last.end != secs {
-            return Err(tr!("timeline.duration", last.end, secs));
+            return Err(format!(
+                "{}\n{}",
+                tr!("timeline.duration", last.end, secs),
+                tr!("timeline.demo")
+            ));
         }
     }
     Ok(shots)
@@ -139,6 +143,69 @@ mod tests {
         }
         // Parentheses that are not time ranges stay ordinary prose.
         for prompt in ["(close-up) a lake", "(16:9) wide shot", "（2-3人）街头对话"] {
+            assert!(parse(prompt).unwrap().is_empty(), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn unsupported_time_formats_report_the_line_and_an_example() {
+        let demo = tr!("timeline.demo");
+        for (prompt, line) in [
+            ("0到5秒：A\n5到10秒：B", 1),
+            ("0-5秒 A\n5-10秒 B", 1),
+            ("- 0-5秒：A\n- 5-10秒：B", 1),
+            ("**0-5秒**：A\n**5-10秒**：B", 1),
+            ("镜头一（0-5秒）\nA\n镜头二（5-10秒）\nB", 1),
+            ("0-5 sec: A\n5-10 sec: B", 1),
+            ("00:00:00-00:00:05 A\n00:00:05-00:00:10 B", 1),
+            ("０-５秒：A\n５-１０秒：B", 1),
+            ("A（0-5秒）\nB（5-10秒）", 1),
+            ("0-2.5秒：A\n2.5-10秒：B", 1),
+            // One recognized line makes a single stray time-like line an error.
+            ("0-5秒：A\n5-10秒 B", 2),
+        ] {
+            let error = parse(prompt).unwrap_err();
+            let expected = tr!(
+                "timeline.bad_line",
+                @line = line,
+                @text = prompt.lines().nth(line - 1).unwrap().trim(),
+                @reason = tr!("timeline.reason_format")
+            );
+            assert!(error.starts_with(&expected), "{prompt}: {error}");
+            assert!(error.ends_with(demo), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn timeline_errors_name_the_rule_that_failed() {
+        let reason = |prompt: &str| parse(prompt).unwrap_err();
+        assert!(reason("0-5秒：A\n6-10秒：B").contains(&tr!("timeline.reason_start", 5)));
+        assert!(reason("5-10秒：A").contains(&tr!("timeline.reason_start", 0)));
+        assert!(reason("0-0秒：A").contains(tr!("timeline.reason_end")));
+        assert!(reason("0-301秒：A").contains(tr!("timeline.reason_end")));
+        assert!(reason("(0-5秒)\n(5-10秒)B").contains(tr!("timeline.reason_empty")));
+        assert!(reason("0–5s: A || B").contains(tr!("timeline.reason_relay")));
+        let long = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ";
+        let error = reason(&format!("0-5秒：A\n6-10秒：{long}"));
+        assert!(error.contains("…") && !error.contains(long), "{error}");
+        let mut req = Request {
+            prompt: "0–8s: A\n8–20s: B".into(),
+            ..Default::default()
+        };
+        req.advanced.duration_seconds = Some(10);
+        assert!(shots(&req).unwrap_err().ends_with(tr!("timeline.demo")));
+    }
+
+    #[test]
+    fn prose_mentioning_durations_stays_untimed() {
+        for prompt in [
+            "人物在3-5秒内完成转身，镜头缓慢推进。",
+            "一个连续镜头。人物先走到门口，大约用2-3秒，随后推门进入，再用4-6秒走到窗边。",
+            "清晨的城市街道，行人穿梭，阳光透过高楼，在路面投下长影，镜头在大约3-5秒后开始上摇。\n傍晚，同一条街道亮起霓虹灯，路人撑伞走过，雨水在地面形成倒影，最后6-8秒画面定格。",
+            "16:9 横屏，35-50mm 镜头，2-3人对话",
+            "A slow dolly-in over 3-5 seconds.",
+            "{\"duration_seconds\": 10, \"scenes\": [{\"description\": \"A\"}]}",
+        ] {
             assert!(parse(prompt).unwrap().is_empty(), "{prompt}");
         }
     }

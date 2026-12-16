@@ -1,4 +1,5 @@
 use super::*;
+use std::{cell::Cell, rc::Rc};
 
 pub(in crate::ui) struct WorkspaceState {
     pub(in crate::ui) page: Page,
@@ -6,6 +7,10 @@ pub(in crate::ui) struct WorkspaceState {
     pub(in crate::ui) browser_open: bool,
     pub(in crate::ui) inspector_open: bool,
     pub(in crate::ui) queue_open: bool,
+    pub(in crate::ui) browser_width: Option<f32>,
+    pub(in crate::ui) inspector_width: Option<f32>,
+    pub(in crate::ui) queue_height: Option<f32>,
+    pub(in crate::ui) layout_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(in crate::ui) appearance: Appearance,
     pub(in crate::ui) settings_section: SettingsSection,
     pub(in crate::ui) guide_index: usize,
@@ -19,6 +24,10 @@ impl WorkspaceState {
             browser_open: true,
             inspector_open: true,
             queue_open: true,
+            browser_width: None,
+            inspector_width: None,
+            queue_height: None,
+            layout_bounds: Rc::new(Cell::new(None)),
             appearance,
             settings_section: SettingsSection::Appearance,
             guide_index: 0,

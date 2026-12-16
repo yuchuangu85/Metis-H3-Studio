@@ -5,6 +5,22 @@ fn board_ready(shot_count: usize, board_busy: bool, submitting: bool) -> bool {
 }
 
 impl Studio {
+    pub(in crate::ui) fn notify_info(&mut self, message: impl Into<String>) {
+        self.notifications.push(NotificationKind::Info, message);
+    }
+
+    pub(in crate::ui) fn notify_success(&mut self, message: impl Into<String>) {
+        self.notifications.push(NotificationKind::Success, message);
+    }
+
+    pub(in crate::ui) fn notify_warning(&mut self, message: impl Into<String>) {
+        self.notifications.push(NotificationKind::Warning, message);
+    }
+
+    pub(in crate::ui) fn notify_error(&mut self, message: impl Into<String>) {
+        self.notifications.push(NotificationKind::Error, message);
+    }
+
     pub(in crate::ui) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         if crate::i18n::current() == id {
             return;
@@ -15,10 +31,9 @@ impl Studio {
                     state.set_placeholder(tr!("common.prompt_placeholder"), w, cx);
                 });
                 self.refresh_select_labels(w, cx);
-                self.notice.clear();
                 w.refresh();
             }
-            Err(e) => self.notice = tr!("locale.save_error", @e = e),
+            Err(e) => self.notify_error(tr!("locale.save_error", @e = e)),
         }
         cx.notify();
     }
@@ -33,9 +48,8 @@ impl Studio {
             Ok(()) => {
                 self.workspace.appearance = mode;
                 mode.apply(w, cx);
-                self.notice.clear();
             }
-            Err(e) => self.notice = tr!("state.appearance_error", @e = e),
+            Err(e) => self.notify_error(tr!("state.appearance_error", @e = e)),
         }
         cx.notify();
     }
@@ -47,7 +61,6 @@ impl Studio {
             return;
         }
         self.preview.maximized = false;
-        self.notice.clear();
         cx.notify();
     }
 
@@ -59,7 +72,6 @@ impl Studio {
             self.jobs.page_index = 0;
         }
         self.preview.maximized = false;
-        self.notice.clear();
         cx.notify();
     }
 
@@ -71,7 +83,7 @@ impl Studio {
         let request = match self.form.request(cx) {
             Ok(request) => request,
             Err(e) => {
-                self.notice = e;
+                self.notify_error(e);
                 cx.notify();
                 return;
             }
@@ -79,7 +91,7 @@ impl Studio {
         if !(request.mode.upscale() || request.mode == Mode::RefModBake)
             && request.prompt.trim().is_empty()
         {
-            self.notice = tr!("ui.prompt_needed").into();
+            self.notify_warning(tr!("ui.prompt_needed"));
             cx.notify();
             return;
         }
@@ -92,15 +104,18 @@ impl Studio {
         }
         self.models.verifying_weights = true;
         let root = self.settings.models.clone();
-        self.notice = tr!("state.verifying", @profile = profile, root.display());
+        self.notify_info(tr!("state.verifying", @profile = profile, root.display()));
         let job = cx
             .background_executor()
             .spawn(async move { crate::production::summary(profile, &root) });
         cx.spawn(async move |this, cx| {
-            let message = job.await.unwrap_or_else(|e| e);
+            let result = job.await;
             let _ = this.update(cx, |u, cx| {
                 u.models.verifying_weights = false;
-                u.notice = message;
+                match result {
+                    Ok(message) => u.notify_success(message),
+                    Err(error) => u.notify_error(error),
+                }
                 cx.notify();
             });
         })
@@ -148,12 +163,11 @@ impl Studio {
                         if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
                             u.models.download_review = None;
                             u.settings = s;
-                            u.notice.clear();
                             u.persist_settings(cx);
                         }
                     }
                     Ok(Ok(_)) => {}
-                    _ => u.notice = tr!("state.picker_error").into(),
+                    _ => u.notify_error(tr!("state.picker_error")),
                 }
                 cx.notify()
             });
@@ -170,10 +184,10 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
-                u.notice = match result {
-                    Ok(()) => tr!("state.config_saved").into(),
-                    Err(e) => e,
-                };
+                match result {
+                    Ok(()) => u.notify_success(tr!("state.config_saved")),
+                    Err(e) => u.notify_error(e),
+                }
                 cx.notify();
             });
         })
@@ -189,11 +203,11 @@ impl Studio {
                 if let Some(p) = paths.get(1) {
                     self.form.last = Some(p.clone())
                 }
-                self.notice = tr!("ui.dropped_keyframes").into();
+                self.notify_info(tr!("ui.dropped_keyframes"));
             }
             Mode::Image | Mode::Reference => {
                 self.form.refs.extend_from_slice(paths);
-                self.notice = tr!("ui.dropped_refs", paths.len());
+                self.notify_info(tr!("ui.dropped_refs", paths.len()));
             }
             Mode::Repaint | Mode::ViggleSwap | Mode::Replace | Mode::SeedVR2 | Mode::RelayVSR => {
                 for p in paths {
@@ -210,7 +224,7 @@ impl Studio {
                             if self.form.workflow.mask.is_none() {
                                 self.form.workflow.mask = Some(p.clone())
                             } else {
-                                self.notice = tr!("ui.drop_full").into()
+                                self.notify_warning(tr!("ui.drop_full"));
                             }
                         }
                         "mp4" | "m4v" | "mov" => self.form.workflow.source = Some(p.clone()),
@@ -230,7 +244,7 @@ impl Studio {
                             }
                         }
                         _ => {
-                            self.notice = tr!("ui.drop_media_bad").into();
+                            self.notify_error(tr!("ui.drop_media_bad"));
                         }
                     }
                 }
@@ -240,7 +254,7 @@ impl Studio {
                 self.form.workflow.source = paths.first().cloned();
             }
             Mode::TextVideo => {
-                self.notice = tr!("ui.drop_switch_mode").into();
+                self.notify_warning(tr!("ui.drop_switch_mode"));
             }
         }
         cx.notify()
@@ -249,7 +263,7 @@ impl Studio {
     pub(in crate::ui) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.form.mode == Mode::ViggleSwap && !self.form.pins.read(cx).value().is_empty() {
             self.form.pins = field("", w, cx);
-            self.notice = tr!("state.reordered").into();
+            self.notify_info(tr!("state.reordered"));
         }
     }
 
@@ -294,10 +308,10 @@ impl Studio {
                     {
                         u.jobs.selected_job = None;
                     }
-                    u.notice = match result {
-                        Ok(()) => tr!("ui.work_deleted").into(),
-                        Err(e) => tr!("ui.delete_work_error", @e = e),
-                    };
+                    match result {
+                        Ok(()) => u.notify_success(tr!("ui.work_deleted")),
+                        Err(e) => u.notify_error(tr!("ui.delete_work_error", @e = e)),
+                    }
                 }
                 cx.notify();
             });
@@ -313,20 +327,20 @@ impl Studio {
         if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake)
             && self.form.prompt.read(cx).value().trim().is_empty()
         {
-            self.notice = tr!("ui.prompt_needed").into();
+            self.notify_warning(tr!("ui.prompt_needed"));
             cx.notify();
             return;
         }
         let request = match self.form.request(cx) {
             Ok(request) => request,
             Err(e) => {
-                self.notice = e;
+                self.notify_error(e);
                 cx.notify();
                 return;
             }
         };
         self.jobs.submitting = true;
-        self.notice = tr!("state.queueing").into();
+        self.notify_info(tr!("state.queueing"));
         let queue = self.queue.clone();
         let settings = self.settings.clone();
         let job = cx
@@ -338,9 +352,9 @@ impl Studio {
                 u.jobs.submitting = false;
                 match result {
                     Ok(_) => {
-                        u.notice = tr!("state.queued").into();
+                        u.notify_success(tr!("state.queued"));
                     }
-                    Err(e) => u.notice = e,
+                    Err(e) => u.notify_error(e),
                 }
                 cx.notify();
             });
@@ -362,7 +376,7 @@ impl Studio {
             return;
         }
         self.jobs.submitting = true;
-        self.notice = tr!("state.queueing").into();
+        self.notify_info(tr!("state.queueing"));
         let queue = self.queue.clone();
         let settings = self.settings.clone();
         let shots = self.board.shots.clone();
@@ -375,9 +389,9 @@ impl Studio {
                 u.jobs.submitting = false;
                 match result {
                     Ok(ids) => {
-                        u.notice = tr!("ui.queued_shots", ids.len());
+                        u.notify_success(tr!("ui.queued_shots", ids.len()));
                     }
-                    Err(e) => u.notice = e,
+                    Err(e) => u.notify_error(e),
                 }
                 cx.notify();
             });
@@ -409,12 +423,10 @@ impl Studio {
                     Ok(next) => {
                         u.board.shots = next;
                         if let Some(message) = saved {
-                            u.notice = message.into();
-                        } else {
-                            u.notice.clear();
+                            u.notify_success(message);
                         }
                     }
-                    Err(e) => u.notice = e,
+                    Err(e) => u.notify_error(e),
                 }
                 cx.notify();
             });
@@ -424,7 +436,7 @@ impl Studio {
     }
 
     pub(in crate::ui) fn cancel_job(&mut self, id: String, cx: &mut Context<Self>) {
-        self.notice = tr!("ui.cancel_requested").into();
+        self.notify_info(tr!("ui.cancel_requested"));
         let queue = self.queue.clone();
         let job = cx
             .background_executor()
@@ -433,7 +445,7 @@ impl Studio {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
                 if let Err(e) = result {
-                    u.notice = e;
+                    u.notify_error(e);
                 }
                 cx.notify();
             });
@@ -455,7 +467,7 @@ impl Studio {
             crate::media::play(p)
         };
         if let Err(e) = result {
-            self.notice = e;
+            self.notify_error(e);
         }
         cx.notify();
     }

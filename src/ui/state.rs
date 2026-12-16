@@ -2,11 +2,13 @@ use super::*;
 
 mod actions;
 mod form;
+mod notifications;
 mod options;
 mod preview;
 mod workspace;
 
 pub(super) use form::GenerationForm;
+pub(super) use notifications::{NotificationKind, NotificationsState};
 pub(super) use preview::PreviewState;
 pub(super) use workspace::WorkspaceState;
 
@@ -254,7 +256,7 @@ impl Studio {
             queue,
             settings,
             state_dir,
-            notice: warning,
+            notifications: NotificationsState::with_error(warning),
             workspace: WorkspaceState::new(appearance),
             board: StoryboardState { shots, busy: false },
             jobs: JobViewState::default(),

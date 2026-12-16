@@ -1,9 +1,12 @@
 use super::*;
 
 impl Studio {
-    pub(super) fn queue_dock(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn queue_dock(&self, height: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, jobs) = self.jobs.snapshot.recent_jobs(3, false);
+        // Fill the space the user gave the dock: every extra 40 px row slot
+        // exposes one more queued job without needing a separate scroll view.
+        let visible_rows = (((height - 30.) / 40.).floor() as usize).max(1);
+        let (total, jobs) = self.jobs.snapshot.recent_jobs(visible_rows, false);
         let head = row()
             .h(px(30.))
             .flex_shrink_0()
@@ -142,7 +145,7 @@ impl Studio {
         }
 
         div()
-            .h(px(QUEUE_HEIGHT))
+            .h(px(height))
             .flex_shrink_0()
             .flex()
             .flex_col()

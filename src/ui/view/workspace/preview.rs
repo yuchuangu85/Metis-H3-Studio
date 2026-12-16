@@ -51,7 +51,7 @@ impl Studio {
             self.preview.playing = false;
             self.preview.time = 0.0;
             self.preview.refresh = 0;
-            self.notice = tr!("ui.video_failed").into();
+            self.notify_error(tr!("ui.video_failed"));
             return;
         }
         if player.ended() {
@@ -92,7 +92,7 @@ impl Studio {
             return false;
         };
         let Some(player) = crate::video::Player::open(&path) else {
-            self.notice = tr!("ui.video_failed").into();
+            self.notify_error(tr!("ui.video_failed"));
             return false;
         };
         player.set_muted(self.preview.muted);

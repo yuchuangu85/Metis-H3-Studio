@@ -1,7 +1,10 @@
 use super::components::*;
 use super::*;
 use crate::queue::Job;
-use gpui_kit::{assets::IconName, component::ActiveTheme};
+use gpui_kit::{
+    assets::IconName,
+    component::{ActiveTheme, WindowExt, notification::Notification},
+};
 
 impl Studio {
     pub(super) fn job_actions(&self, j: &Job, gallery: bool, cx: &Context<Self>) -> Div {
@@ -115,9 +118,12 @@ impl Studio {
             tr!("ui.copy_prompt"),
             false,
             cx,
-            move |u, _, cx| {
+            move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(request.prompt.clone()));
-                u.notice = tr!("ui.prompt_copied").into();
+                window.push_notification(
+                    Notification::success(tr!("ui.prompt_copied")).id::<CopiedToast>(),
+                    cx,
+                );
                 cx.notify();
             },
         )

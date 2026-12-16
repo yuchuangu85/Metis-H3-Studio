@@ -30,7 +30,7 @@ impl Studio {
                             .border_color(theme.link)
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(tr!("ui.properties")),
                             ),
@@ -82,7 +82,7 @@ impl Studio {
             .child(
                 Textarea::new(&self.form.prompt)
                     .h(px(84.))
-                    .text_size(px(11.5)),
+                    .text_size(px(10.5)),
             )
             .child(
                 div()
@@ -97,7 +97,7 @@ impl Studio {
     fn inspector_inputs(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let mut content = div().flex().flex_col().gap(px(6.));
-        content = content.child(label(cx, tr!("studio.input_hint")));
+        content = content.child(inspector_label(cx, tr!("studio.input_hint")));
         content = self.source_controls(content, cx);
         content = self.refmod_controls(content, cx);
         content = self.repaint_controls(content, cx);
@@ -143,7 +143,7 @@ impl Studio {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(label(cx, tr!("ui.patch_missing")))
+                        .child(inspector_label(cx, tr!("ui.patch_missing")))
                         .child(btn(
                             "review-fast-patch",
                             tr!("ui.download_details"),
@@ -380,7 +380,8 @@ impl Studio {
                     ))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.button_secondary_foreground)
                             .child(tr!("ui.inspector_advanced")),
                     )

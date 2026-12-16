@@ -1,6 +1,24 @@
 use super::*;
 use crate::timed::Resolution;
 
+fn manual_canvas_for_timed(seconds: u32, resolution: Resolution) -> Option<(u32, u32, u32)> {
+    let (canvas, _) = resolution.sizes().ok()?;
+    let frames = crate::timed::grid_frames(seconds).ok()?;
+    Some((canvas.0, canvas.1, frames))
+}
+
+fn timed_canvas_from_manual(
+    width: u32,
+    height: u32,
+    frames: u32,
+    seconds: u32,
+    resolution: Resolution,
+) -> Option<(u32, Resolution)> {
+    let (canvas, _) = resolution.sizes().ok()?;
+    let grid = crate::timed::grid_frames(seconds).ok()?;
+    ((width, height) == canvas && frames == grid).then_some((seconds, resolution))
+}
+
 pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) advanced: bool,
     pub(in crate::ui) custom_duration: bool,
@@ -149,6 +167,25 @@ impl GenerationForm {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{manual_canvas_for_timed, timed_canvas_from_manual};
+    use crate::timed::Resolution;
+
+    #[test]
+    fn timed_and_manual_canvas_settings_round_trip_for_the_same_canvas() {
+        let resolution = Resolution::default();
+        let (width, height, frames) = manual_canvas_for_timed(5, resolution).unwrap();
+        assert_eq!((width, height, frames), (864, 480, 124));
+        assert_eq!(
+            timed_canvas_from_manual(width, height, frames, 5, resolution),
+            Some((5, resolution))
+        );
+        assert_eq!(timed_canvas_from_manual(672, 384, 73, 5, resolution), None);
+        assert_eq!(manual_canvas_for_timed(4, resolution), None);
+    }
+}
+
 impl Studio {
     pub(in crate::ui) fn refresh_recipe(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.models.refresh_patch = false;
@@ -209,67 +246,114 @@ impl Studio {
         if m == self.form.mode {
             return;
         }
-        if self.form.workflow.duration_seconds.is_some() {
-            self.form.width = field(672, w, cx);
-            self.form.height = field(384, w, cx);
-            self.form.frames = field(73, w, cx);
+        let previous = self.form.mode;
+        let was_timed = self.form.workflow.duration_seconds.is_some();
+        let previous_seconds = self
+            .form
+            .seconds
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .ok();
+        let previous_resolution = self
+            .form
+            .resolution_select
+            .read(cx)
+            .selected_value()
+            .copied()
+            .unwrap_or_default();
+        let previous_steps = if previous.supports_fast() {
+            self.form
+                .step_select
+                .read(cx)
+                .selected_value()
+                .and_then(|value| value.parse::<u32>().ok())
+                .or_else(|| self.form.steps.read(cx).value().trim().parse().ok())
+        } else {
+            self.form.steps.read(cx).value().trim().parse::<u32>().ok()
+        };
+        let keep_fast = self.form.fast && previous.supports_fast() && m.supports_fast();
+        let timed_target = if !was_timed && m.supports_timeline() {
+            let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
+            let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
+            let frames = self.form.frames.read(cx).value().trim().parse::<u32>().ok();
+            previous_seconds
+                .zip(width)
+                .zip(height)
+                .zip(frames)
+                .and_then(|(((seconds, width), height), frames)| {
+                    timed_canvas_from_manual(width, height, frames, seconds, previous_resolution)
+                })
+        } else {
+            None
+        };
+        if was_timed
+            && !m.supports_timeline()
+            && let Some(seconds) = previous_seconds
+            && let Some((width, height, frames)) =
+                manual_canvas_for_timed(seconds, previous_resolution)
+        {
+            self.form.width = field(width, w, cx);
+            self.form.height = field(height, w, cx);
+            self.form.frames = field(frames, w, cx);
         }
-        if m == Mode::Image || self.form.mode == Mode::Image {
-            let (x, y) = if m == Mode::Image {
-                (2048, 2048)
+        let steps = if m.supports_fast() {
+            if keep_fast {
+                Some(Mode::FAST_STEPS)
             } else {
-                (672, 384)
-            };
-            self.form.width = field(x, w, cx);
-            self.form.height = field(y, w, cx);
+                previous_steps.filter(|&value| Mode::step_enabled(value, false))
+            }
+        } else if m == Mode::ViggleSwap {
+            Some(m.default_steps())
+        } else {
+            previous_steps.filter(|&value| (1..=200).contains(&value))
         }
-        self.form.steps = field(m.default_steps(), w, cx);
+        .unwrap_or_else(|| m.default_steps());
+        self.form.fast = keep_fast;
+        self.form.steps = field(steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {
-            state.set_items(Self::step_options(false), w, cx);
-            state.set_selected_value(&Mode::TextVideo.default_steps().to_string(), w, cx);
+            state.set_items(Self::step_options(keep_fast), w, cx);
+            state.set_selected_value(&steps.to_string(), w, cx);
         });
         self.form.recipe_select.update(cx, |state, cx| {
-            state.set_selected_value(&"base", w, cx);
+            state.set_selected_value(&if keep_fast { "fasth3" } else { "base" }, w, cx);
         });
         self.form.post_select.update(cx, |state, cx| {
             state.set_selected_value(&None, w, cx);
         });
-        self.form.duration_select.update(cx, |state, cx| {
-            state.set_selected_value(&"5".to_owned(), w, cx);
-        });
-        self.form.resolution_select.update(cx, |state, cx| {
-            state.set_selected_value(&Resolution::default(), w, cx);
-        });
-        if m == Mode::ViggleSwap {
-            self.form.width = field(1024, w, cx);
-            self.form.height = field(576, w, cx);
-        }
-        self.form.fast = false;
         self.form.lora = None;
         self.form.refs.clear();
         self.form.workflow = Default::default();
+        self.form.custom_duration = false;
         self.form.pins = field("", w, cx);
         self.form.workflow.joint_window = m == Mode::LongClip;
         self.form.workflow.helper = crate::upscale::built_helper(m);
         self.form.window_frames = field(self.form.workflow.window, w, cx);
         self.form.overlap = field(self.form.workflow.overlap, w, cx);
-        if m == Mode::LongClip || self.form.mode == Mode::LongClip {
-            self.form.frames = field(if m == Mode::LongClip { 141 } else { 73 }, w, cx);
-        }
         if matches!(m, Mode::ViggleSwap | Mode::Replace)
             && self.form.prompt.read(cx).value().trim().is_empty()
         {
             self.form.prompt = prompt(tr!("state.default_swap_prompt").into(), w, cx);
         }
-        if m.supports_timeline() {
-            self.timed_preset(5, Resolution::default(), w, cx);
+        if let Some((seconds, resolution)) = timed_target {
+            self.timed_preset(seconds, resolution, w, cx);
+            let custom = !crate::timed::DURATIONS.contains(&seconds);
+            self.form.custom_duration = custom;
+            self.form.duration_select.update(cx, |state, cx| {
+                let value = if custom {
+                    "custom".to_owned()
+                } else {
+                    seconds.to_string()
+                };
+                state.set_selected_value(&value, w, cx);
+            });
         }
         self.models.download_review = None;
         self.form.mode = m;
         self.form.mode_select.update(cx, |state, cx| {
             state.set_selected_value(&m, w, cx);
         });
-        self.notice.clear();
         cx.notify()
     }
 
@@ -390,7 +474,7 @@ impl Studio {
         };
         self.workspace.activate(Page::Create);
         self.form.advanced = true;
-        self.notice = tr!("state.reused").into();
+        self.notify_info(tr!("state.reused"));
         cx.notify()
     }
 }

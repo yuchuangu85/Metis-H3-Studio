@@ -57,10 +57,12 @@ impl Studio {
             ));
         }
         match self.form.mode {
-            Mode::RefModBake => prompt = prompt.child(label(cx, tr!("ui.bake_refmod_help"))),
+            Mode::RefModBake => {
+                prompt = prompt.child(inspector_label(cx, tr!("ui.bake_refmod_help")))
+            }
             Mode::RefModVideo => {
                 prompt = prompt
-                    .child(label(cx, tr!("ui.use_refmod_help")))
+                    .child(inspector_label(cx, tr!("ui.use_refmod_help")))
                     .child(self.choose_row(
                         Slot::Source,
                         tr!("ui.choose_refmod"),
@@ -70,7 +72,7 @@ impl Studio {
             }
             Mode::Repaint => {
                 prompt = prompt
-                    .child(label(cx, tr!("ui.repaint_help")))
+                    .child(inspector_label(cx, tr!("ui.repaint_help")))
                     .child(self.choose_row(
                         Slot::Mask,
                         tr!("ui.mask"),
@@ -79,15 +81,13 @@ impl Studio {
                     ))
             }
             Mode::ViggleSwap => {
-                prompt = prompt.child(label(cx, tr!("ui.viggle_help"))).child(num(
-                    cx,
-                    tr!("ui.pins"),
-                    &self.form.pins,
-                ))
+                prompt = prompt
+                    .child(inspector_label(cx, tr!("ui.viggle_help")))
+                    .child(num(cx, tr!("ui.pins"), &self.form.pins))
             }
             Mode::Replace => {
                 prompt = prompt
-                    .child(label(cx, tr!("ui.replace_help")))
+                    .child(inspector_label(cx, tr!("ui.replace_help")))
                     .child(self.choose_row(
                         Slot::Character,
                         tr!("ui.character"),
@@ -96,12 +96,14 @@ impl Studio {
                     ))
             }
             Mode::LongClip => {
-                prompt = prompt.child(label(cx, tr!("ui.longclip_help"))).child(
-                    row()
-                        .child(num(cx, tr!("ui.total_frames"), &self.form.frames))
-                        .child(num(cx, tr!("ui.window_frames"), &self.form.window_frames))
-                        .child(num(cx, tr!("ui.overlap_frames"), &self.form.overlap)),
-                )
+                prompt = prompt
+                    .child(inspector_label(cx, tr!("ui.longclip_help")))
+                    .child(
+                        row()
+                            .child(num(cx, tr!("ui.total_frames"), &self.form.frames))
+                            .child(num(cx, tr!("ui.window_frames"), &self.form.window_frames))
+                            .child(num(cx, tr!("ui.overlap_frames"), &self.form.overlap)),
+                    )
             }
             _ => {}
         }
@@ -134,7 +136,7 @@ impl Studio {
                 ))
                 .child(
                     row()
-                        .child(label(cx, tr!("ui.upscale_help")))
+                        .child(inspector_label(cx, tr!("ui.upscale_help")))
                         .child(btn(
                             "sr2",
                             "2×",
@@ -192,7 +194,7 @@ impl Studio {
                     |u, _, cx| u.choose(Slot::Modules, cx),
                 ));
                 for (i, (p, level)) in self.form.workflow.extra_modules.iter().enumerate() {
-                    let mut r = row().child(label(cx, p.display().to_string()));
+                    let mut r = row().child(inspector_label(cx, p.display().to_string()));
                     for n in [15, 40, 70, 100] {
                         r = r.child(btn(
                             format!("extra-mod-{i}-{n}"),
@@ -237,7 +239,9 @@ impl Studio {
                     cx.notify()
                 },
             ));
-            let mut r = row().flex_wrap().child(label(cx, tr!("ui.denoise")));
+            let mut r = row()
+                .flex_wrap()
+                .child(inspector_label(cx, tr!("ui.denoise")));
             for n in [25, 50, 75, 85, 100] {
                 r = r.child(btn(
                     format!("denoise-{n}"),
@@ -333,7 +337,7 @@ impl Studio {
                     [(1024, 576), (576, 1024), (864, 640), (640, 864), (768, 768)],
                 ),
             ] {
-                let mut r = row().child(label(cx, name));
+                let mut r = row().child(inspector_label(cx, name));
                 for ((x, y), ratio) in sizes.into_iter().zip(["16:9", "9:16", "4:3", "3:4", "1:1"])
                 {
                     r = r.child(btn(
@@ -351,7 +355,9 @@ impl Studio {
                 }
                 prompt = prompt.child(r);
             }
-            let mut opts = row().flex_wrap().child(label(cx, tr!("ui.pin_release")));
+            let mut opts = row()
+                .flex_wrap()
+                .child(inspector_label(cx, tr!("ui.pin_release")));
             for n in [0, 50, 85, 90, 100] {
                 opts = opts.child(btn(
                     format!("pin-until-{n}"),
@@ -374,7 +380,7 @@ impl Studio {
         if sr_mode == Some(Mode::RelayVSR) {
             let mut presets = row()
                 .flex_wrap()
-                .child(label(cx, tr!("ui.keyframe_interval")));
+                .child(inspector_label(cx, tr!("ui.keyframe_interval")));
             for n in [1, 7, 15, 31] {
                 presets = presets.child(btn(
                     format!("relay-{n}"),
@@ -389,7 +395,7 @@ impl Studio {
             }
             let mut detail = row()
                 .flex_wrap()
-                .child(label(cx, tr!("ui.residual_detail")));
+                .child(inspector_label(cx, tr!("ui.residual_detail")));
             for n in [0, 50, 85, 100] {
                 detail = detail.child(btn(
                     format!("detail-{n}"),
@@ -410,7 +416,7 @@ impl Studio {
         } else if sr_mode == Some(Mode::SeedVR2) {
             let mut windows = row()
                 .flex_wrap()
-                .child(label(cx, tr!("ui.temporal_window")));
+                .child(inspector_label(cx, tr!("ui.temporal_window")));
             for n in [1, 5, 9, 13] {
                 windows = windows.child(btn(
                     format!("srw-{n}"),
@@ -423,7 +429,9 @@ impl Studio {
                     },
                 ));
             }
-            let mut tiles = row().flex_wrap().child(label(cx, tr!("ui.tiles")));
+            let mut tiles = row()
+                .flex_wrap()
+                .child(inspector_label(cx, tr!("ui.tiles")));
             for (n, k) in [(128, 16), (256, 32), (512, 64)] {
                 tiles = tiles.child(btn(
                     format!("srt-{n}"),
@@ -480,28 +488,36 @@ impl Studio {
         ) {
             prompt = prompt.child(
                 row()
+                    .items_start()
                     .child(btn("add-ref", tr!("ui.add_refs"), false, cx, |u, _, cx| {
                         u.choose(Slot::References, cx)
                     }))
-                    .child(label(
-                        cx,
-                        if self.form.mode == Mode::Image {
-                            tr!("ui.optional_images")
-                        } else {
-                            if self.form.mode == Mode::Repaint {
-                                tr!("ui.repaint_refs")
-                            } else if self.form.mode == Mode::ViggleSwap {
-                                tr!("ui.viggle_refs")
+                    .child(
+                        label(
+                            cx,
+                            if self.form.mode == Mode::Image {
+                                tr!("ui.optional_images")
                             } else {
-                                tr!("ui.numbered_refs")
-                            }
-                        },
-                    )),
+                                if self.form.mode == Mode::Repaint {
+                                    tr!("ui.repaint_refs")
+                                } else if self.form.mode == Mode::ViggleSwap {
+                                    tr!("ui.viggle_refs")
+                                } else {
+                                    tr!("ui.numbered_refs")
+                                }
+                            },
+                        )
+                        .flex_1()
+                        .min_w_0(),
+                    ),
             );
             for (i, p) in self.form.refs.iter().enumerate() {
                 prompt = prompt.child(
                     row()
-                        .child(label(cx, format!("{:02}   {}", i + 1, p.display())))
+                        .child(inspector_label(
+                            cx,
+                            format!("{:02}   {}", i + 1, p.display()),
+                        ))
                         .when(i > 0, |r| {
                             r.child(btn(
                                 format!("up-ref-{i}"),

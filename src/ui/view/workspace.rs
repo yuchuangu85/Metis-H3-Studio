@@ -9,12 +9,14 @@ use crate::backend;
 use crate::model::Mode;
 use crate::queue::{Job, Status};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ElementExt;
 use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    AnyElement, Bounds, ClickEvent, DragMoveEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Pixels,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -29,14 +31,94 @@ mod storyboard;
 
 const BROWSER_WIDTH: f32 = 228.;
 const BROWSER_COMPACT_WIDTH: f32 = 196.;
+const BROWSER_MIN_WIDTH: f32 = 160.;
+const BROWSER_MAX_WIDTH: f32 = 560.;
 const INSPECTOR_WIDTH: f32 = 332.;
 const INSPECTOR_COMPACT_WIDTH: f32 = 300.;
+const INSPECTOR_MIN_WIDTH: f32 = 240.;
+const INSPECTOR_MAX_WIDTH: f32 = 640.;
 const QUEUE_HEIGHT: f32 = 176.;
+const QUEUE_MIN_HEIGHT: f32 = 96.;
 const QUEUE_STRIP_HEIGHT: f32 = 28.;
 const TOOLBAR_HEIGHT: f32 = 40.;
 const BOARD_HEIGHT: f32 = 220.;
+const CENTER_MIN_WIDTH: f32 = 320.;
+const ROW_MIN_HEIGHT: f32 = 220.;
+const RESIZE_HANDLE_SIZE: f32 = 6.;
 const GALLERY_GAP: f32 = 12.;
 const GALLERY_TARGET_WIDTH: f32 = 260.;
+
+#[derive(Clone, Copy)]
+enum PanelResize {
+    Browser,
+    Inspector,
+    Queue,
+}
+
+struct ResizeDragGhost;
+
+impl Render for ResizeDragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Keep the side panels inside the viewport while reserving room for the
+/// preview. The preferred widths win until the center would drop below its
+/// minimum, in which case the panels give up the overflow in proportion to
+/// how much they can shed.
+fn fit_side_widths(
+    total_width: f32,
+    browser_open: bool,
+    inspector_open: bool,
+    browser: f32,
+    inspector: f32,
+) -> (f32, f32) {
+    let handles = (browser_open as u8 + inspector_open as u8) as f32 * RESIZE_HANDLE_SIZE;
+    let available = (total_width - handles).max(0.);
+    let mut browser = if browser_open {
+        browser.clamp(BROWSER_MIN_WIDTH, BROWSER_MAX_WIDTH)
+    } else {
+        0.
+    };
+    let mut inspector = if inspector_open {
+        inspector.clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH)
+    } else {
+        0.
+    };
+    match (browser_open, inspector_open) {
+        (true, true) => {
+            let limit = (available - CENTER_MIN_WIDTH).max(BROWSER_MIN_WIDTH + INSPECTOR_MIN_WIDTH);
+            if browser + inspector > limit {
+                let excess = browser + inspector - limit;
+                let browser_slack = browser - BROWSER_MIN_WIDTH;
+                let inspector_slack = inspector - INSPECTOR_MIN_WIDTH;
+                let total_slack = browser_slack + inspector_slack;
+                if total_slack > 0. {
+                    let shed_browser = (excess * browser_slack / total_slack).min(browser_slack);
+                    let shed_inspector = ((excess - shed_browser).min(inspector_slack)).max(0.);
+                    browser -= shed_browser;
+                    inspector -= shed_inspector;
+                }
+            }
+        }
+        (true, false) => {
+            browser = browser.min((available - CENTER_MIN_WIDTH).max(BROWSER_MIN_WIDTH));
+        }
+        (false, true) => {
+            inspector = inspector.min((available - CENTER_MIN_WIDTH).max(INSPECTOR_MIN_WIDTH));
+        }
+        (false, false) => {}
+    }
+    (browser, inspector)
+}
+
+fn clamp_queue_height(height: f32, work_height: Option<f32>) -> f32 {
+    let max = work_height
+        .map(|height| (height - ROW_MIN_HEIGHT).max(QUEUE_MIN_HEIGHT))
+        .unwrap_or(f32::MAX);
+    height.clamp(QUEUE_MIN_HEIGHT, max)
+}
 
 fn gallery_columns(available: f32) -> u16 {
     (((available + GALLERY_GAP) / (GALLERY_TARGET_WIDTH + GALLERY_GAP)).floor() as u16).max(1)
@@ -464,7 +546,7 @@ fn inspector_head(cx: &Context<Studio>, title: impl Into<SharedString>) -> Div {
         .h(px(20.))
         .flex()
         .items_center()
-        .text_size(px(10.))
+        .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
         .child(title.into())
@@ -482,7 +564,7 @@ fn inspector_field(
         .min_w_0()
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(px(10.))
                 .text_color(cx.theme().muted_foreground)
                 .child(label.into()),
         )
@@ -502,7 +584,7 @@ fn inspector_row(
             div()
                 .w(px(70.))
                 .flex_shrink_0()
-                .text_size(px(11.))
+                .text_size(px(10.5))
                 .text_color(cx.theme().muted_foreground)
                 .child(label.into()),
         )
@@ -510,7 +592,7 @@ fn inspector_row(
 }
 
 fn inspector_input(f: &Entity<InputState>) -> Input {
-    Input::new(f).small().h(px(26.)).text_size(px(11.))
+    Input::new(f).small().h(px(26.)).text_size(px(10.5))
 }
 
 fn inspector_select<D>(select: Select<D>, cx: &Context<Studio>) -> Select<D>
@@ -523,7 +605,7 @@ where
         .appearance(false)
         .small()
         .h(px(26.))
-        .text_size(px(11.))
+        .text_size(px(10.5))
         .font_weight(FontWeight::NORMAL)
         .text_color(theme.foreground)
         .bg(theme.input)
@@ -541,127 +623,291 @@ fn divider(cx: &Context<Studio>) -> Div {
         .flex_shrink_0()
 }
 
+fn resize_handle(
+    id: &'static str,
+    target: PanelResize,
+    vertical: bool,
+    cx: &Context<Studio>,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .relative()
+        .map(|bar| {
+            if vertical {
+                bar.w(px(RESIZE_HANDLE_SIZE)).h_full().cursor_col_resize()
+            } else {
+                bar.h(px(RESIZE_HANDLE_SIZE)).w_full().cursor_row_resize()
+            }
+        })
+        .hover(move |s| s.bg(theme.link.opacity(0.18)))
+        .on_drag(target, |_, _, _, cx| {
+            cx.stop_propagation();
+            cx.new(|_| ResizeDragGhost)
+        })
+        .child(
+            div()
+                .absolute()
+                .map(|line| {
+                    if vertical {
+                        line.left(px((RESIZE_HANDLE_SIZE - 1.) / 2.))
+                            .top_0()
+                            .w(px(1.))
+                            .h_full()
+                    } else {
+                        line.top(px((RESIZE_HANDLE_SIZE - 1.) / 2.))
+                            .left_0()
+                            .h(px(1.))
+                            .w_full()
+                    }
+                })
+                .bg(theme.border),
+        )
+}
+
 impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
-        let show_notice = !self.notice.is_empty() && !self.is_prompt_notice();
         if self.preview.maximized && matches!(self.workspace.page, Page::Create | Page::Board) {
             return div()
                 .size_full()
+                .relative()
                 .flex()
                 .flex_col()
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .child(self.titlebar(cx))
-                .when(show_notice, |p| p.child(self.notice_bar(cx)))
                 .child(self.viewer_panel(cx))
-                .child(self.status_bar(cx));
+                .child(self.status_bar(cx))
+                .when(self.notifications.open, |p| {
+                    p.child(self.notification_overlay(cx))
+                });
         }
         let width: f32 = window.viewport_size().width.into();
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(self.titlebar(cx))
             .child(self.toolbar(width, cx))
-            .when(show_notice, |p| p.child(self.notice_bar(cx)))
             .child(self.work_area(width, cx))
             .child(self.status_bar(cx))
+            .when(self.notifications.open, |p| {
+                p.child(self.notification_overlay(cx))
+            })
     }
 
-    fn work_area(&self, width: f32, cx: &Context<Self>) -> Div {
+    fn work_area(&self, width: f32, cx: &Context<Self>) -> AnyElement {
         if !self.workspace.page.workspace() {
             if matches!(self.workspace.page, Page::Setup | Page::Preferences) {
-                return self.settings_view(cx);
+                return self.settings_view(cx).into_any_element();
             }
             if self.workspace.page == Page::Jobs {
-                return self.jobs_page(width, cx);
+                return self.jobs_page(width, cx).into_any_element();
             }
             if self.workspace.page == Page::Guide {
-                return self.guide_view(cx);
+                return self.guide_view(cx).into_any_element();
             }
             let content = div();
-            return div().flex_1().min_h_0().flex().flex_col().child(
-                div()
-                    .id("aux-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(12.))
-                    .pt(px(10.))
-                    .pb(px(12.))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .child(div().w(px(920.)).child(content)),
-                    ),
-            );
+            return div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("aux-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .px(px(12.))
+                        .pt(px(10.))
+                        .pb(px(12.))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .justify_center()
+                                .child(div().w(px(920.)).child(content)),
+                        ),
+                )
+                .into_any_element();
         }
 
         let browser_open = self.workspace.browser_open;
         let inspector_open = self.workspace.inspector_open;
         let compact = width < 1120.;
-        let browser_width = if compact {
+        let default_browser_width = if compact {
             BROWSER_COMPACT_WIDTH
         } else {
             BROWSER_WIDTH
         };
-        let inspector_width = if compact {
+        let default_inspector_width = if compact {
             INSPECTOR_COMPACT_WIDTH
         } else {
             INSPECTOR_WIDTH
         };
-        let center_width = width
-            - if browser_open { browser_width } else { 0. }
-            - if inspector_open { inspector_width } else { 0. };
+        let (browser_width, inspector_width) = fit_side_widths(
+            width,
+            browser_open,
+            inspector_open,
+            self.workspace
+                .browser_width
+                .unwrap_or(default_browser_width),
+            self.workspace
+                .inspector_width
+                .unwrap_or(default_inspector_width),
+        );
+        let center_width = (width
+            - if browser_open {
+                browser_width + RESIZE_HANDLE_SIZE
+            } else {
+                0.
+            }
+            - if inspector_open {
+                inspector_width + RESIZE_HANDLE_SIZE
+            } else {
+                0.
+            })
+        .max(0.);
         let gallery_selected = (self.workspace.page == Page::Library)
             .then(|| self.gallery_selected_job())
             .flatten();
-
-        let row = div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .when(browser_open, |p| {
-                p.child(self.browser_panel(browser_width, cx))
-            })
-            .child(match self.workspace.page {
-                Page::Board => self.storyboard_center(cx),
-                Page::Library => self.gallery_grid(gallery_selected.as_ref(), center_width, cx),
-                _ => self.viewer_panel(cx),
-            })
-            .when(inspector_open, |p| {
-                p.child(match self.workspace.page {
+        let mut row = div().flex().flex_1().min_h_0().flex();
+        if browser_open {
+            row = row
+                .child(self.browser_panel(browser_width, cx))
+                .child(resize_handle(
+                    "resize-browser",
+                    PanelResize::Browser,
+                    true,
+                    cx,
+                ));
+        }
+        row = row.child(match self.workspace.page {
+            Page::Board => self.storyboard_center(cx),
+            Page::Library => self.gallery_grid(gallery_selected.as_ref(), center_width, cx),
+            _ => self.viewer_panel(cx),
+        });
+        if inspector_open {
+            row = row
+                .child(resize_handle(
+                    "resize-inspector",
+                    PanelResize::Inspector,
+                    true,
+                    cx,
+                ))
+                .child(match self.workspace.page {
                     Page::Library => {
                         self.job_side_panel(gallery_selected.as_ref(), true, inspector_width, cx)
                     }
                     _ => self.inspector_panel(inspector_width, cx),
-                })
-            });
+                });
+        }
 
-        div()
+        let queue_height = clamp_queue_height(
+            self.workspace.queue_height.unwrap_or(QUEUE_HEIGHT),
+            self.workspace
+                .layout_bounds
+                .get()
+                .map(|bounds| f32::from(bounds.size.height)),
+        );
+        let mut area = div()
+            .id("workspace-work-area")
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(row)
-            .child(if self.workspace.queue_open {
-                self.queue_dock(cx)
-            } else {
-                self.queue_strip(cx)
+            .on_prepaint({
+                let bounds = self.workspace.layout_bounds.clone();
+                move |layout, _, _| bounds.set(Some(layout))
             })
+            .on_drag_move::<PanelResize>(cx.listener(
+                |u, event: &DragMoveEvent<PanelResize>, _, cx| {
+                    let Some(target) = event.dragged_item().downcast_ref::<PanelResize>().copied()
+                    else {
+                        return;
+                    };
+                    let x = f32::from(event.event.position.x);
+                    let y = f32::from(event.event.position.y);
+                    u.resize_panel_to(target, x, y, cx);
+                },
+            ))
+            .child(row);
+        area = if self.workspace.queue_open {
+            area.child(resize_handle("resize-queue", PanelResize::Queue, false, cx))
+                .child(self.queue_dock(queue_height, cx))
+        } else {
+            area.child(self.queue_strip(cx))
+        };
+        area.into_any_element()
+    }
+
+    fn resize_panel_to(&mut self, target: PanelResize, x: f32, y: f32, cx: &mut Context<Self>) {
+        let Some(bounds) = self.workspace.layout_bounds.get() else {
+            return;
+        };
+        let left = f32::from(bounds.origin.x);
+        let right = f32::from(bounds.origin.x + bounds.size.width);
+        let bottom = f32::from(bounds.origin.y + bounds.size.height);
+        let total_width = f32::from(bounds.size.width);
+        let work_height = f32::from(bounds.size.height);
+        let browser_open = self.workspace.browser_open;
+        let inspector_open = self.workspace.inspector_open;
+        let compact = total_width < 1120.;
+        let browser = self.workspace.browser_width.unwrap_or(if compact {
+            BROWSER_COMPACT_WIDTH
+        } else {
+            BROWSER_WIDTH
+        });
+        let inspector = self.workspace.inspector_width.unwrap_or(if compact {
+            INSPECTOR_COMPACT_WIDTH
+        } else {
+            INSPECTOR_WIDTH
+        });
+        let handles = (browser_open as u8 + inspector_open as u8) as f32 * RESIZE_HANDLE_SIZE;
+        match target {
+            PanelResize::Browser => {
+                if !browser_open {
+                    return;
+                }
+                let other = if inspector_open { inspector } else { 0. };
+                let max = (total_width - handles - other - CENTER_MIN_WIDTH).max(BROWSER_MIN_WIDTH);
+                let width = (x - left).clamp(BROWSER_MIN_WIDTH, BROWSER_MAX_WIDTH.min(max));
+                self.workspace.browser_width = Some(width);
+            }
+            PanelResize::Inspector => {
+                if !inspector_open {
+                    return;
+                }
+                let other = if browser_open { browser } else { 0. };
+                let max =
+                    (total_width - handles - other - CENTER_MIN_WIDTH).max(INSPECTOR_MIN_WIDTH);
+                let width = (right - x).clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH.min(max));
+                self.workspace.inspector_width = Some(width);
+            }
+            PanelResize::Queue => {
+                if !self.workspace.queue_open {
+                    return;
+                }
+                let max = (work_height - ROW_MIN_HEIGHT).max(QUEUE_MIN_HEIGHT);
+                let height = (bottom - y).clamp(QUEUE_MIN_HEIGHT, max);
+                self.workspace.queue_height = Some(height);
+            }
+        }
+        cx.notify();
     }
 }
 
 #[cfg(test)]
 mod layout_tests {
     use super::{
-        GALLERY_GAP, GALLERY_TARGET_WIDTH, aspect_ratio_label, gallery_columns, video_timecode,
+        GALLERY_GAP, GALLERY_TARGET_WIDTH, aspect_ratio_label, clamp_queue_height, fit_side_widths,
+        gallery_columns, video_timecode,
     };
 
     #[test]
@@ -670,6 +916,26 @@ mod layout_tests {
         assert_eq!(gallery_columns(four - 1.), 3);
         assert_eq!(gallery_columns(four), 4);
         assert_eq!(gallery_columns(120.), 1);
+    }
+
+    #[test]
+    fn side_panels_keep_room_for_the_preview() {
+        assert_eq!(fit_side_widths(1400., true, true, 228., 332.), (228., 332.));
+        let (browser, inspector) = fit_side_widths(850., true, true, 228., 332.);
+        // 850 - 2 handles - 320 center leaves 518 for both side panels.
+        assert!((browser + inspector - 518.).abs() < 0.01);
+        assert!(browser >= 160. && inspector >= 240.);
+        assert_eq!(fit_side_widths(700., true, true, 228., 332.), (160., 240.));
+        assert_eq!(fit_side_widths(900., false, true, 228., 332.), (0., 332.));
+        assert_eq!(fit_side_widths(600., false, true, 228., 332.), (0., 274.));
+    }
+
+    #[test]
+    fn queue_height_reserves_the_work_area() {
+        assert_eq!(clamp_queue_height(176., Some(400.)), 176.);
+        assert_eq!(clamp_queue_height(250., Some(400.)), 180.);
+        assert_eq!(clamp_queue_height(40., Some(400.)), 96.);
+        assert_eq!(clamp_queue_height(176., None), 176.);
     }
 
     #[test]

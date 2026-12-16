@@ -27,6 +27,9 @@ pub(super) fn label(cx: &Context<Studio>, t: impl Into<SharedString>) -> Div {
         .text_color(cx.theme().muted_foreground)
         .child(t.into())
 }
+pub(super) fn inspector_label(cx: &Context<Studio>, t: impl Into<SharedString>) -> Div {
+    label(cx, t).text_size(px(10.5))
+}
 pub(super) fn badge(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
     div()
         .px(px(6.))
@@ -145,8 +148,8 @@ pub(super) fn num(cx: &Context<Studio>, name: &'static str, f: &Entity<InputStat
     col()
         .w(px(92.))
         .gap_1()
-        .child(label(cx, name))
-        .child(Input::new(f).small())
+        .child(inspector_label(cx, name))
+        .child(Input::new(f).small().text_size(px(10.5)))
 }
 pub(super) fn glyph(name: IconName, size: f32, color: Hsla) -> Svg {
     svg()

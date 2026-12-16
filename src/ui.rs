@@ -9,6 +9,7 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::*;
+use state::NotificationKind;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -49,12 +50,13 @@ enum Slot {
     Weights,
     Modules,
 }
+struct CopiedToast;
 struct Studio {
     _refresh_task: Task<()>,
     queue: Queue,
     settings: Settings,
     state_dir: PathBuf,
-    notice: String,
+    notifications: state::NotificationsState,
     workspace: state::WorkspaceState,
     form: state::GenerationForm,
     preview: state::PreviewState,
@@ -134,6 +136,7 @@ gpui_kit::assets::icon_assets!(
         ArrowDown,
         ArrowLeft,
         ArrowUp,
+        Bell,
         BookmarkPlus,
         Box,
         Check,
@@ -145,6 +148,7 @@ gpui_kit::assets::icon_assets!(
         Clapperboard,
         Clock,
         Cpu,
+        Copy,
         Download,
         ExternalLink,
         Film,
@@ -162,7 +166,9 @@ gpui_kit::assets::icon_assets!(
         Minimize,
         Monitor,
         Moon,
+        PanelBottom,
         PanelLeft,
+        PanelRight,
         Palette,
         Pause,
         Play,
@@ -176,7 +182,8 @@ gpui_kit::assets::icon_assets!(
         Trash,
         TriangleAlert,
         Volume,
-        VolumeX
+        VolumeX,
+        X
     ]
 );
 

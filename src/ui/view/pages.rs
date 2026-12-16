@@ -1032,7 +1032,6 @@ impl Studio {
                 cx,
                 |u, _, cx| {
                     u.settings.reuse_model = !u.settings.reuse_model;
-                    u.notice.clear();
                     u.persist_settings(cx);
                     cx.notify();
                 },
@@ -1192,12 +1191,11 @@ impl Studio {
                 ..Default::default()
             },
         ) {
-            Ok(v) if v.is_empty() => self.notice = tr!("ui.download_ready").into(),
+            Ok(v) if v.is_empty() => self.notify_success(tr!("ui.download_ready")),
             Ok(v) => {
-                self.notice.clear();
                 self.models.download_review = Some((self.settings.models.clone(), v));
             }
-            Err(e) => self.notice = e,
+            Err(e) => self.notify_error(e),
         }
         cx.notify()
     }
@@ -1286,12 +1284,9 @@ impl Studio {
                         cx,
                         move |u, _, cx| {
                             u.models.download_review = None;
-                            u.notice = u
-                                .models
-                                .downloads
-                                .start(root.clone(), items.clone())
-                                .err()
-                                .unwrap_or_default();
+                            if let Err(e) = u.models.downloads.start(root.clone(), items.clone()) {
+                                u.notify_error(e);
+                            }
                             cx.notify()
                         },
                     ))
