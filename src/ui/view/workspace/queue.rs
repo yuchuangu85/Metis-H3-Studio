@@ -3,10 +3,7 @@ use super::*;
 impl Studio {
     pub(super) fn queue_dock(&self, height: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        // Fill the space the user gave the dock: every extra 40 px row slot
-        // exposes one more queued job without needing a separate scroll view.
-        let visible_rows = (((height - 30.) / 40.).floor() as usize).max(1);
-        let (total, jobs) = self.jobs.snapshot.recent_jobs(visible_rows, false);
+        let (total, jobs) = self.jobs.snapshot.recent_jobs(usize::MAX, false);
         let head = row()
             .h(px(30.))
             .flex_shrink_0()
@@ -56,7 +53,14 @@ impl Studio {
                 },
             ));
 
-        let mut rows = div().flex().flex_col();
+        let mut rows = div()
+            .id("queue-dock-list")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.jobs.queue_scroll);
         if jobs.is_empty() {
             rows = rows.child(
                 div()
@@ -71,6 +75,9 @@ impl Studio {
         }
         for (i, job) in jobs.into_iter().enumerate() {
             let id = job.id.clone();
+            let cancel_id = job.id.clone();
+            let cancel_button_id = format!("queue-cancel-{}", job.id);
+            let cancellable = matches!(job.status, Status::Running | Status::Queued);
             let selected_job = self.jobs.selected_job.as_deref() == Some(job.id.as_str());
             rows = rows.child(
                 div()
@@ -140,7 +147,16 @@ impl Studio {
                             .text_color(theme.muted_foreground)
                             .truncate()
                             .child(Self::job_specs(job)),
-                    ),
+                    )
+                    .when(cancellable, |p| {
+                        p.child(small_icon_button(
+                            cancel_button_id,
+                            IconName::CircleX,
+                            tr!("ui.cancel_task"),
+                            cx,
+                            move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
+                        ))
+                    }),
             );
         }
 
@@ -153,7 +169,14 @@ impl Studio {
             .border_t_1()
             .border_color(theme.border)
             .child(head)
-            .child(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(rows)
+                    .child(thin_scrollbar("queue-scrollbar", &self.jobs.queue_scroll)),
+            )
     }
 
     pub(super) fn queue_strip(&self, cx: &Context<Self>) -> Div {

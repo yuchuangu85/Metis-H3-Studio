@@ -611,7 +611,7 @@ impl Studio {
             r.references.clone()
         };
         self.workspace.activate(Page::Create);
-        self.notify_info(tr!("state.reused"));
+        self.notify_notice(tr!("state.reused"));
         cx.notify()
     }
 }

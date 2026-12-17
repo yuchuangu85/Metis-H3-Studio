@@ -5,12 +5,8 @@ fn board_ready(shot_count: usize, board_busy: bool, submitting: bool) -> bool {
 }
 
 impl Studio {
-    pub(in crate::ui) fn notify_info(&mut self, message: impl Into<String>) {
-        self.notifications.push(NotificationKind::Info, message);
-    }
-
-    pub(in crate::ui) fn notify_success(&mut self, message: impl Into<String>) {
-        self.notifications.push(NotificationKind::Success, message);
+    pub(in crate::ui) fn notify_notice(&mut self, message: impl Into<String>) {
+        self.notifications.push(NotificationKind::Notice, message);
     }
 
     pub(in crate::ui) fn notify_warning(&mut self, message: impl Into<String>) {
@@ -104,7 +100,7 @@ impl Studio {
         }
         self.models.verifying_weights = true;
         let root = self.settings.models.clone();
-        self.notify_info(tr!("state.verifying", @profile = profile, root.display()));
+        self.notify_notice(tr!("state.verifying", @profile = profile, root.display()));
         let job = cx
             .background_executor()
             .spawn(async move { crate::production::summary(profile, &root) });
@@ -113,7 +109,7 @@ impl Studio {
             let _ = this.update(cx, |u, cx| {
                 u.models.verifying_weights = false;
                 match result {
-                    Ok(message) => u.notify_success(message),
+                    Ok(message) => u.notify_notice(message),
                     Err(error) => u.notify_error(error),
                 }
                 cx.notify();
@@ -185,7 +181,7 @@ impl Studio {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
                 match result {
-                    Ok(()) => u.notify_success(tr!("state.config_saved")),
+                    Ok(()) => u.notify_notice(tr!("state.config_saved")),
                     Err(e) => u.notify_error(e),
                 }
                 cx.notify();
@@ -203,11 +199,11 @@ impl Studio {
                 if let Some(p) = paths.get(1) {
                     self.form.last = Some(p.clone())
                 }
-                self.notify_info(tr!("ui.dropped_keyframes"));
+                self.notify_notice(tr!("ui.dropped_keyframes"));
             }
             Mode::Image | Mode::Reference => {
                 self.form.refs.extend_from_slice(paths);
-                self.notify_info(tr!("ui.dropped_refs", paths.len()));
+                self.notify_notice(tr!("ui.dropped_refs", paths.len()));
             }
             Mode::Repaint | Mode::ViggleSwap | Mode::Replace | Mode::SeedVR2 | Mode::RelayVSR => {
                 for p in paths {
@@ -263,7 +259,7 @@ impl Studio {
     pub(in crate::ui) fn clear_pins(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.form.mode == Mode::ViggleSwap && !self.form.pins.read(cx).value().is_empty() {
             self.form.pins = field("", w, cx);
-            self.notify_info(tr!("state.reordered"));
+            self.notify_notice(tr!("state.reordered"));
         }
     }
 
@@ -309,7 +305,7 @@ impl Studio {
                         u.jobs.selected_job = None;
                     }
                     match result {
-                        Ok(()) => u.notify_success(tr!("ui.work_deleted")),
+                        Ok(()) => u.notify_notice(tr!("ui.work_deleted")),
                         Err(e) => u.notify_error(tr!("ui.delete_work_error", @e = e)),
                     }
                 }
@@ -340,7 +336,7 @@ impl Studio {
             }
         };
         self.jobs.submitting = true;
-        self.notify_info(tr!("state.queueing"));
+        self.notify_notice(tr!("state.queueing"));
         let queue = self.queue.clone();
         let settings = self.settings.clone();
         let job = cx
@@ -352,7 +348,7 @@ impl Studio {
                 u.jobs.submitting = false;
                 match result {
                     Ok(_) => {
-                        u.notify_success(tr!("state.queued"));
+                        u.notify_notice(tr!("state.queued"));
                     }
                     Err(e) => u.notify_error(e),
                 }
@@ -376,7 +372,7 @@ impl Studio {
             return;
         }
         self.jobs.submitting = true;
-        self.notify_info(tr!("state.queueing"));
+        self.notify_notice(tr!("state.queueing"));
         let queue = self.queue.clone();
         let settings = self.settings.clone();
         let shots = self.board.shots.clone();
@@ -389,7 +385,7 @@ impl Studio {
                 u.jobs.submitting = false;
                 match result {
                     Ok(ids) => {
-                        u.notify_success(tr!("ui.queued_shots", ids.len()));
+                        u.notify_notice(tr!("ui.queued_shots", ids.len()));
                     }
                     Err(e) => u.notify_error(e),
                 }
@@ -423,7 +419,7 @@ impl Studio {
                     Ok(next) => {
                         u.board.shots = next;
                         if let Some(message) = saved {
-                            u.notify_success(message);
+                            u.notify_notice(message);
                         }
                     }
                     Err(e) => u.notify_error(e),
@@ -436,7 +432,7 @@ impl Studio {
     }
 
     pub(in crate::ui) fn cancel_job(&mut self, id: String, cx: &mut Context<Self>) {
-        self.notify_info(tr!("ui.cancel_requested"));
+        self.notify_notice(tr!("ui.cancel_requested"));
         let queue = self.queue.clone();
         let job = cx
             .background_executor()

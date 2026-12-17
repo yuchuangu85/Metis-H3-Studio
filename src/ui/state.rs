@@ -25,6 +25,7 @@ pub(super) struct JobViewState {
     pub(super) selected_job: Option<String>,
     pub(super) page_index: usize,
     pub(super) gallery_scroll: ScrollHandle,
+    pub(super) queue_scroll: ScrollHandle,
 }
 
 pub(super) struct ModelManagerState {

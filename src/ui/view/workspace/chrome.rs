@@ -4,8 +4,7 @@ use gpui_kit::component::{WindowExt, notification::Notification};
 fn notification_tone(kind: NotificationKind, cx: &Context<Studio>) -> (IconName, Hsla) {
     let theme = cx.theme();
     match kind {
-        NotificationKind::Info => (IconName::Info, theme.link),
-        NotificationKind::Success => (IconName::CircleCheck, theme.success),
+        NotificationKind::Notice => (IconName::Info, theme.success),
         NotificationKind::Warning => (IconName::TriangleAlert, theme.warning),
         NotificationKind::Error => (IconName::CircleX, theme.danger),
     }
@@ -24,6 +23,16 @@ impl Studio {
             self.jobs.selected_job.as_deref(),
             self.workspace.page == Page::Jobs,
         );
+        // While a job runs, the status bar follows it instead of showing a
+        // previously selected or completed task.
+        let current = if counts
+            .iter()
+            .any(|(status, count)| *status == Status::Running && *count > 0)
+        {
+            Some(Status::Running)
+        } else {
+            current
+        };
         let mut counts_row = row().items_center().gap(px(9.));
         for (status, count) in counts {
             let color = status_color(status, cx);
@@ -308,6 +317,7 @@ impl Studio {
             for (index, item) in self.notifications.items.iter().enumerate().rev() {
                 let (icon, color) = notification_tone(item.kind, cx);
                 let message = item.message.clone();
+                let level = tr!(item.kind.label_key());
                 list = list.child(
                     div()
                         .flex()
@@ -318,14 +328,22 @@ impl Studio {
                         .when(index != 0, |p| p.border_b_1().border_color(theme.border))
                         .child(
                             div()
-                                .size(px(22.))
-                                .rounded_full()
+                                .flex_shrink_0()
                                 .flex()
                                 .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
+                                .gap(px(4.))
+                                .px(px(6.))
+                                .py(px(4.))
+                                .rounded(px(4.))
                                 .bg(color.opacity(0.12))
-                                .child(glyph(icon, 12., color)),
+                                .child(glyph(icon, 12., color))
+                                .child(
+                                    div()
+                                        .text_size(px(9.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(color)
+                                        .child(level),
+                                ),
                         )
                         .child(
                             div()

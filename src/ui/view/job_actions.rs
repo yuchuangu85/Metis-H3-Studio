@@ -20,9 +20,6 @@ impl Studio {
 
     pub(super) fn job_actions(&self, j: &Job, gallery: bool, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap();
-        if !gallery {
-            actions = actions.child(self.reuse_button(j, cx));
-        }
         if matches!(j.status, Status::Running | Status::Queued) {
             let id = j.id.clone();
             actions = actions.child(btn(
@@ -65,6 +62,9 @@ impl Studio {
                 cx,
                 move |u, _, cx| u.open(&p, image, cx),
             ));
+        }
+        if !gallery {
+            actions = actions.child(self.reuse_button(j, cx));
         }
         if gallery
             && j.request.mode != Mode::RefModBake

@@ -170,6 +170,22 @@ pub fn video_filter(r: &Request) -> String {
         r.frames, r.width, r.height
     )
 }
+/// A timed first/last-frame request is generated on the engine's 17n+5 grid,
+/// which can be a few frames longer than the requested delivery length.
+/// Re-time the grid to the delivery frame count so the conditioned last frame
+/// lands on the last exported frame instead of being trimmed away.
+pub fn delivery_video_filter(r: &Request, source_frames: u32) -> String {
+    if r.mode == crate::model::Mode::FirstLast && source_frames > r.frames && r.frames > 1 {
+        format!(
+            "setpts=PTS*{}/{},fps=24,{}",
+            r.frames - 1,
+            source_frames - 1,
+            video_filter(r)
+        )
+    } else {
+        video_filter(r)
+    }
+}
 pub fn audio_filter(r: &Request) -> String {
     format!(
         "aresample=48000,apad,atrim=end_sample={},asetpts=N/SR/TB",

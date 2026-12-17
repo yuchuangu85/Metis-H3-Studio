@@ -31,8 +31,7 @@ impl Page {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SettingsSection {
-    Appearance,
-    Language,
+    General,
 }
 #[derive(Debug, Clone, Copy)]
 enum Slot {

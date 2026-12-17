@@ -2,7 +2,7 @@
 use crate::{
     backend, longclip,
     model::{Mode, Request, Settings},
-    tools::{self, audio_filter, execute, ffmpeg, inspect, video_filter, video_input},
+    tools::{self, audio_filter, delivery_video_filter, execute, ffmpeg, inspect, video_input},
 };
 use std::path::Path;
 
@@ -203,7 +203,7 @@ pub(crate) fn render_clip(
     video_input(&mut c, &path);
     c.args([
         "-vf",
-        &video_filter(r),
+        &delivery_video_filter(r, base.frames),
         "-af",
         &audio_filter(r),
         "-c:v",
@@ -348,6 +348,23 @@ mod tests {
         let base = internal(&reference).unwrap();
         assert_eq!(base.mode, Mode::Reference);
         assert_eq!(base.references, reference.references);
+    }
+
+    #[test]
+    fn timed_first_last_delivery_keeps_the_final_keyframe() {
+        let mut first_last = timed_request(5, 480, "puppet");
+        first_last.mode = Mode::FirstLast;
+        let filter = super::tools::delivery_video_filter(&first_last, 124);
+        assert!(
+            filter.starts_with("setpts=PTS*119/123,fps=24,trim=end_frame=120"),
+            "{filter}"
+        );
+        let mut text = timed_request(5, 480, "puppet");
+        text.mode = Mode::TextVideo;
+        assert_eq!(
+            super::tools::delivery_video_filter(&text, 124),
+            super::tools::video_filter(&text)
+        );
     }
 
     #[test]

@@ -1,9 +1,18 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::ui) enum NotificationKind {
-    Info,
-    Success,
+    Notice,
     Warning,
     Error,
+}
+
+impl NotificationKind {
+    pub(in crate::ui) fn label_key(self) -> &'static str {
+        match self {
+            Self::Notice => "ui.notification_notice",
+            Self::Warning => "ui.notification_warning",
+            Self::Error => "ui.notification_error",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -66,15 +75,28 @@ mod tests {
         state.toggle();
         assert!(state.open);
         assert_eq!(state.unread, 0);
-        state.push(NotificationKind::Info, "while open");
+        state.push(NotificationKind::Notice, "while open");
         assert_eq!(state.unread, 0);
         state.close();
         state.push(NotificationKind::Error, "while closed");
         assert_eq!(state.unread, 1);
         for index in 0..120 {
-            state.push(NotificationKind::Info, index.to_string());
+            state.push(NotificationKind::Notice, index.to_string());
         }
         assert_eq!(state.items.len(), 100);
         assert_eq!(state.items.last().unwrap().message, "119");
+    }
+
+    #[test]
+    fn notification_levels_have_distinct_label_keys() {
+        assert_eq!(
+            NotificationKind::Notice.label_key(),
+            "ui.notification_notice"
+        );
+        assert_eq!(
+            NotificationKind::Warning.label_key(),
+            "ui.notification_warning"
+        );
+        assert_eq!(NotificationKind::Error.label_key(), "ui.notification_error");
     }
 }

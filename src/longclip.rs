@@ -212,7 +212,10 @@ fn merge(
         a = format!("ma{i}");
     }
     if let Some(target) = delivery {
-        filters.push(format!("[{v}]{}[finalv]", video_filter(target)));
+        filters.push(format!(
+            "[{v}]{}[finalv]",
+            delivery_video_filter(target, r.frames)
+        ));
         filters.push(format!("[{a}]{}[finala]", audio_filter(target)));
         v = "finalv".into();
         a = "finala".into();

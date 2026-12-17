@@ -31,7 +31,7 @@ impl WorkspaceState {
             layout_bounds: Rc::new(Cell::new(None)),
             browser_scroll: ScrollHandle::default(),
             appearance,
-            settings_section: SettingsSection::Appearance,
+            settings_section: SettingsSection::General,
             guide_index: 0,
         }
     }

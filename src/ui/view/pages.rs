@@ -551,10 +551,7 @@ impl Studio {
         let theme = cx.theme();
         let scroll_id = match self.workspace.page {
             Page::Setup => "settings-scroll-engine",
-            Page::Preferences => match self.workspace.settings_section {
-                SettingsSection::Appearance => "settings-scroll-appearance",
-                SettingsSection::Language => "settings-scroll-language",
-            },
+            Page::Preferences => "settings-scroll-general",
             _ => "settings-scroll",
         };
         div()
@@ -588,8 +585,7 @@ impl Studio {
             return self.setup(cx);
         }
         match self.workspace.settings_section {
-            SettingsSection::Appearance => self.appearance_settings(cx),
-            SettingsSection::Language => self.language_settings(cx),
+            SettingsSection::General => self.general_settings(cx),
         }
     }
 
@@ -606,10 +602,7 @@ impl Studio {
         } else {
             tr!("settings.engine_missing")
         };
-        let appearance_active = self.workspace.page == Page::Preferences
-            && self.workspace.settings_section == SettingsSection::Appearance;
-        let language_active = self.workspace.page == Page::Preferences
-            && self.workspace.settings_section == SettingsSection::Language;
+        let general_active = self.workspace.page == Page::Preferences;
         div()
             .w(px(208.))
             .h_full()
@@ -652,24 +645,13 @@ impl Studio {
                     .flex_col()
                     .gap(px(2.))
                     .child(settings_nav_item(
-                        "settings-appearance",
-                        IconName::Palette,
-                        tr!("ui.appearance"),
-                        appearance_active,
+                        "settings-general",
+                        IconName::Settings,
+                        tr!("ui.general"),
+                        general_active,
                         cx,
                         |u, _, _, cx| {
-                            u.workspace.settings_section = SettingsSection::Appearance;
-                            u.open_aux(Page::Preferences, cx);
-                        },
-                    ))
-                    .child(settings_nav_item(
-                        "settings-language",
-                        IconName::Languages,
-                        tr!("locale.settings"),
-                        language_active,
-                        cx,
-                        |u, _, _, cx| {
-                            u.workspace.settings_section = SettingsSection::Language;
+                            u.workspace.settings_section = SettingsSection::General;
                             u.open_aux(Page::Preferences, cx);
                         },
                     ))
@@ -716,7 +698,8 @@ impl Studio {
             )
     }
 
-    fn appearance_settings(&self, cx: &Context<Self>) -> Div {
+    fn general_settings(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
         let modes = [
             (Appearance::Dark, tr!("ui.dark")),
             (Appearance::Light, tr!("ui.light")),
@@ -724,42 +707,56 @@ impl Studio {
         ]
         .into_iter()
         .map(|(mode, name)| appearance_option(mode, name, self.workspace.appearance == mode, cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(settings_header(
-                cx,
-                IconName::Palette,
-                tr!("ui.appearance"),
-                tr!("ui.appearance_help"),
-            ))
-            .child(
-                settings_panel(cx).child(
-                    div()
-                        .p(px(14.))
-                        .child(div().grid().grid_cols(3).gap(px(12.)).children(modes)),
-                ),
-            )
-    }
-
-    fn language_settings(&self, cx: &Context<Self>) -> Div {
         let mut languages = div().grid().grid_cols(2).gap(px(8.));
         for (id, name) in crate::i18n::available() {
             languages =
                 languages.child(language_option(id, name, crate::i18n::current() == id, cx));
         }
+        let description = format!("{} {}", tr!("ui.appearance_help"), tr!("locale.help"));
         div()
             .flex()
             .flex_col()
             .gap(px(18.))
             .child(settings_header(
                 cx,
-                IconName::Languages,
-                tr!("locale.settings"),
-                tr!("locale.help"),
+                IconName::Settings,
+                tr!("ui.general"),
+                description,
             ))
-            .child(settings_panel(cx).child(div().p(px(14.)).child(languages)))
+            .child(
+                settings_panel(cx).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .p(px(14.))
+                        .child(
+                            row()
+                                .gap(px(6.))
+                                .child(glyph(IconName::Palette, 13., theme.link))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(tr!("ui.appearance")),
+                                ),
+                        )
+                        .child(div().grid().grid_cols(3).gap(px(12.)).children(modes))
+                        .child(div().h(px(1.)).w_full().bg(theme.border))
+                        .child(
+                            row()
+                                .gap(px(6.))
+                                .child(glyph(IconName::Languages, 13., theme.link))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(tr!("locale.settings")),
+                                ),
+                        )
+                        .child(languages),
+                ),
+            )
     }
 
     pub(super) fn setup(&self, cx: &Context<Self>) -> Div {
@@ -1191,7 +1188,7 @@ impl Studio {
                 ..Default::default()
             },
         ) {
-            Ok(v) if v.is_empty() => self.notify_success(tr!("ui.download_ready")),
+            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
             Ok(v) => {
                 self.models.download_review = Some((self.settings.models.clone(), v));
             }

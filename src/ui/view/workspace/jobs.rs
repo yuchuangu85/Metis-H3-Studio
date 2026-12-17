@@ -181,13 +181,21 @@ impl Studio {
                         .child(tr!("ui.prompt_label")),
                 )
                 .child(
-                    div()
-                        .pt(px(3.))
-                        .text_size(px(11.))
-                        .text_color(theme.foreground)
-                        .max_h(px(86.))
-                        .overflow_hidden()
-                        .child(job.request.prompt.clone()),
+                    div().pt(px(3.)).child(
+                        div()
+                            .id(format!("job-prompt-{}", job.id))
+                            .max_h(px(132.))
+                            .overflow_y_scroll()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.background)
+                            .px(px(8.))
+                            .py(px(6.))
+                            .text_size(px(11.))
+                            .text_color(theme.foreground)
+                            .child(job.request.prompt.clone()),
+                    ),
                 ),
         );
         if !job.message.is_empty() {
@@ -267,6 +275,9 @@ impl Studio {
             let mut rows = div().flex().flex_col();
             for job in page.jobs {
                 let id = job.id.clone();
+                let cancel_id = job.id.clone();
+                let cancel_button_id = format!("job-cancel-{}", job.id);
+                let cancellable = matches!(job.status, Status::Running | Status::Queued);
                 let selected_job = selected
                     .as_ref()
                     .is_some_and(|current| current.id == job.id);
@@ -345,7 +356,16 @@ impl Studio {
                             .text_size(px(10.5))
                             .text_color(status_color(job.status, cx))
                             .child(crate::ui::status(job.status)),
-                    );
+                    )
+                    .when(cancellable, |p| {
+                        p.child(small_icon_button(
+                            cancel_button_id,
+                            IconName::CircleX,
+                            tr!("ui.cancel_task"),
+                            cx,
+                            move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
+                        ))
+                    });
                 if job.status == Status::Running {
                     pinned = Some(row);
                 } else {
