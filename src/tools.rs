@@ -177,7 +177,9 @@ pub fn video_filter(r: &Request) -> String {
 pub fn delivery_video_filter(r: &Request, source_frames: u32) -> String {
     if r.mode == crate::model::Mode::FirstLast && source_frames > r.frames && r.frames > 1 {
         format!(
-            "setpts=PTS*{}/{},fps=24,{}",
+            // Normalize the MP4 timebase first: mmh3 writes a 1/24 s timebase, and
+            // setpts rounding to that coarse grid can drop a frame after fps=24.
+            "settb=1/1000000,setpts=PTS*{}/{},fps=24,{}",
             r.frames - 1,
             source_frames - 1,
             video_filter(r)

@@ -356,7 +356,7 @@ mod tests {
         first_last.mode = Mode::FirstLast;
         let filter = super::tools::delivery_video_filter(&first_last, 124);
         assert!(
-            filter.starts_with("setpts=PTS*119/123,fps=24,trim=end_frame=120"),
+            filter.starts_with("settb=1/1000000,setpts=PTS*119/123,fps=24,trim=end_frame=120"),
             "{filter}"
         );
         let mut text = timed_request(5, 480, "puppet");
