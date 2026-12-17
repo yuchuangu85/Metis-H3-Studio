@@ -1,0 +1,113 @@
+name: macOS arm64 packages
+
+# Apple Silicon only. macos-15 is GitHub's arm64 hosted runner; the first
+# step asserts the architecture so an Intel image can never produce artifacts.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-arm64-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Apple Silicon DMG + PKG
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require Apple Silicon
+        run: |
+          set -euo pipefail
+          echo "runner arch: $(uname -m)"
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Select Xcode and ensure Metal toolchain
+        run: |
+          set -euo pipefail
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            sudo xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal --version
+          swift --version
+
+      - name: Install FFmpeg
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build Apple Silicon app
+        run: ./scripts/build-app.sh release
+
+      - name: Package DMG and PKG
+        run: ./scripts/package-app.sh
+
+      - name: Verify packages
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio'
+          test "$(lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio')" = arm64
+
+      - name: Verify tag matches app version
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 'dist/Metis H3 Studio.app/Contents/Info.plist')
+          test "$GITHUB_REF_NAME" = "v$version"
+
+      - name: Upload DMG and PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Metis-H3-Studio-macOS-arm64
+          path: |
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
+          fi

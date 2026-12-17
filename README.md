@@ -51,6 +51,7 @@ Apple Silicon，构建脚本需要 Python 3 读取 Cargo 产物信息。建议 m
 
 ```sh
 ./scripts/build-app.sh                   # Release .app，含 Metal 引擎与两款 MLX 执行器，不下载权重
+./scripts/package-app.sh                 # Apple Silicon 的 DMG / PKG 与 SHA-256
 open "dist/Metis H3 Studio.app"
 "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
 cargo test --locked
@@ -61,7 +62,7 @@ python3 -B scripts/test-local-render.py
 python3 -B scripts/test-production-h3.py
 ```
 
-CI 在 `.github/workflows/ci.yml` 中对 `main` 推送和 PR 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行，可在 Actions 手动触发 `Local media integration`（`workflow_dispatch`，文件内注释说明如何开启 nightly 定时）。
+CI 在 `.github/workflows/ci.yml` 中对 `main` 推送和 PR 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行，可在 Actions 手动触发 `Local media integration`（`workflow_dispatch`，文件内注释说明如何开启 nightly 定时）。发布包用 `.github/workflows/macos-arm64-packages.yml`：`gh workflow run macos-arm64-packages.yml` 或推送 `v*` tag 会在 `macos-15` arm64 runner 上认证 `uname -m == arm64`，只构建并上传 Apple Silicon 的 `.dmg`、`.pkg` 及 SHA-256；推送 tag 时同步创建 GitHub Release。
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在「引擎与模型」指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
 
