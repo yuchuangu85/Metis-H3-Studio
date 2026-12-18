@@ -3,6 +3,7 @@ use crate::changes::{Changes, GALLERY, JOBS};
 use crate::model::{Mode, Request, Settings};
 use crate::runtime;
 use crate::storage::lock;
+use chrono::{DateTime, Local};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
     collections::VecDeque,
@@ -12,7 +13,7 @@ use std::{
     process::{Command, Stdio},
     sync::{Arc, Condvar, Mutex},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 mod delete;
 mod job;
@@ -30,6 +31,10 @@ pub(crate) use list::QueueSnapshot;
 use store::{recover_published, save};
 use validate::generated_video;
 use worker::worker;
+
+fn date_time_id(at: DateTime<Local>) -> String {
+    at.format("%Y-%m-%d-%H%M%S").to_string()
+}
 
 type Build = fn(&Settings, &Request, &Path) -> Result<Command, String>;
 struct State {
@@ -170,13 +175,26 @@ impl Queue {
             return Err(e.clone());
         }
         let old = s.jobs.len();
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(err)?
-            .as_nanos();
+        let base = date_time_id(Local::now());
+        let mut serial = 1u32;
         let mut ids = Vec::new();
         for request in requests {
-            let id = format!("{stamp:x}-{:x}", s.jobs.len());
+            let id = loop {
+                let candidate = if serial == 1 {
+                    base.clone()
+                } else {
+                    format!("{base}-{serial}")
+                };
+                serial += 1;
+                let output = settings.outputs.join(format!(
+                    "metis-{candidate}.{}",
+                    backend::extension(&request)
+                ));
+                if s.jobs.iter().any(|j| j.id == candidate) || output.exists() {
+                    continue;
+                }
+                break candidate;
+            };
             ids.push(id.clone());
             s.jobs.push(Job {
                 id,

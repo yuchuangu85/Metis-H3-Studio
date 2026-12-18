@@ -1,6 +1,7 @@
 use super::delete::{DELETION, WorkFiles};
 use super::*;
 use crate::model::{Mode, Request};
+use std::time::{SystemTime, UNIX_EPOCH};
 static NEXT_SANDBOX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 struct Sandbox(PathBuf);
 impl Sandbox {
@@ -102,6 +103,24 @@ fn successful_decodable_artifact_only() {
     drop(q);
     let q = Queue::open_with(s.0.clone(), fixture).unwrap();
     assert_eq!(q.jobs().len(), 3);
+}
+
+#[test]
+fn saved_video_names_use_date_time_and_stay_unique() {
+    let s = Sandbox::new();
+    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+    let first = insert(&q, &s.0, "ok");
+    let second = insert(&q, &s.0, "ok");
+    assert_ne!(first, second);
+    for id in [&first, &second] {
+        chrono::NaiveDateTime::parse_from_str(id.get(..17).unwrap(), "%Y-%m-%d-%H%M%S").unwrap();
+        assert!(id.len() == 17 || id.as_bytes()[17] == b'-', "{id}");
+    }
+    let done = until(&q, &first, Status::Done);
+    assert_eq!(
+        done.output.unwrap().file_name().unwrap().to_string_lossy(),
+        format!("metis-{first}.mp4")
+    );
 }
 
 #[test]
