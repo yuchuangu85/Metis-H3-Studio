@@ -325,8 +325,22 @@ fn duration_label(job: &Job) -> Option<String> {
 }
 
 fn elapsed_label(job: &Job) -> Option<String> {
-    let seconds = job.elapsed_ms? / 1000;
+    let milliseconds = match job.elapsed_ms {
+        Some(milliseconds) => milliseconds,
+        None if job.status == Status::Done => elapsed_ms_from_message(&job.message)?,
+        None => return None,
+    };
+    let seconds = milliseconds / 1000;
     Some(format!("{:02}:{:02}", seconds / 60, seconds % 60))
+}
+
+fn elapsed_ms_from_message(message: &str) -> Option<u64> {
+    let seconds: f64 = message.split_whitespace().find_map(|word| {
+        word.trim_matches(|c: char| !c.is_ascii_digit() && c != '.')
+            .parse()
+            .ok()
+    })?;
+    (seconds.is_finite() && seconds >= 0.).then(|| (seconds * 1000.).round() as u64)
 }
 
 fn section_label(cx: &Context<Studio>, text: impl Into<SharedString>, count: Option<usize>) -> Div {
@@ -1063,5 +1077,10 @@ mod layout_tests {
         assert_eq!(super::elapsed_label(&job).as_deref(), Some("01:23"));
         job.elapsed_ms = Some(3_600_000);
         assert_eq!(super::elapsed_label(&job).as_deref(), Some("60:00"));
+        job.elapsed_ms = None;
+        job.message = tr!("queue.completed", "124.1");
+        assert_eq!(super::elapsed_label(&job).as_deref(), Some("02:04"));
+        job.status = Status::Failed;
+        assert_eq!(super::elapsed_label(&job), None);
     }
 }

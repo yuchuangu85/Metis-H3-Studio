@@ -1054,11 +1054,23 @@ impl Studio {
             theme.link
         };
         let catalog = crate::download::catalog();
-        let downloading = self.models.downloads.snapshot().0;
+        let download_state = self.models.downloads.snapshot();
+        let downloading = download_state.active;
+        let progress = download_state.progress;
         let mut grid = div().grid().grid_cols(2).gap(px(8.));
         for (path, size) in inventory {
             let path = *path;
+            let name = backend::weight_name(path);
+            let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
             let present = size.is_some();
+            let current_progress = progress.as_ref().filter(|p| p.path == path);
+            let fraction = current_progress.map_or(0.0, |p| {
+                if p.total == 0 {
+                    0.0
+                } else {
+                    (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
+                }
+            });
             let icon_color = if present {
                 theme.success
             } else {
@@ -1073,6 +1085,11 @@ impl Studio {
                 format!("{:.2} GB", *size as f64 / 1e9)
             } else {
                 "—".to_string()
+            };
+            let details = if folder.is_empty() {
+                details
+            } else {
+                format!("{folder} · {details}")
             };
             grid = grid.child(
                 div()
@@ -1116,14 +1133,46 @@ impl Studio {
                                     .text_size(px(10.))
                                     .text_color(theme.foreground)
                                     .truncate()
-                                    .child(path),
+                                    .child(name),
                             )
                             .child(
                                 div()
                                     .text_size(px(9.5))
                                     .text_color(theme.muted_foreground)
                                     .child(details),
-                            ),
+                            )
+                            .when_some(current_progress, |column, p| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(3.))
+                                        .child(
+                                            div()
+                                                .h(px(4.))
+                                                .w_full()
+                                                .rounded_full()
+                                                .bg(theme.muted)
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(fraction))
+                                                        .rounded_full()
+                                                        .bg(theme.link),
+                                                ),
+                                        )
+                                        .child(
+                                            div().text_size(px(9.5)).text_color(theme.link).child(
+                                                tr!(
+                                                    "ui.download_progress",
+                                                    format!("{:.0}", fraction * 100.0),
+                                                    format!("{:.2}", p.downloaded as f64 / 1e9),
+                                                    format!("{:.2}", p.total as f64 / 1e9)
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -1132,6 +1181,8 @@ impl Studio {
                             .text_color(status_color)
                             .child(if present {
                                 tr!("main.15")
+                            } else if current_progress.is_some() {
+                                tr!("ui.downloading")
                             } else {
                                 tr!("ui.missing")
                             }),
@@ -1144,10 +1195,22 @@ impl Studio {
                                 tr!("ui.download"),
                                 false,
                                 cx,
-                                move |u, _, cx| u.review_weight_download(path, cx),
+                                move |u, _, cx| u.download_weight(path, cx),
                             ))
                         },
-                    ),
+                    )
+                    .when(current_progress.is_some(), |p| {
+                        p.child(btn(
+                            format!("cancel-weight-download-{path}"),
+                            tr!("common.cancel"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.cancel();
+                                cx.notify()
+                            },
+                        ))
+                    }),
             );
         }
         settings_panel(cx)
@@ -1192,10 +1255,15 @@ impl Studio {
             )
             .child(div().p(px(12.)).child(grid))
     }
-    pub(super) fn review_weight_download(&mut self, path: &str, cx: &mut Context<Self>) {
+    pub(super) fn download_weight(&mut self, path: &str, cx: &mut Context<Self>) {
         match crate::download::plan_path(&self.settings.models, path) {
             Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
-            Ok(v) => self.models.download_review = Some((self.settings.models.clone(), v)),
+            Ok(v) => {
+                self.models.download_review = None;
+                if let Err(e) = self.models.downloads.start(self.settings.models.clone(), v) {
+                    self.notify_error(e);
+                }
+            }
             Err(e) => self.notify_error(e),
         }
         cx.notify()
@@ -1221,7 +1289,9 @@ impl Studio {
     }
     pub(super) fn download_panel(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (active, msg) = self.models.downloads.snapshot();
+        let state = self.models.downloads.snapshot();
+        let active = state.active;
+        let msg = state.text;
         let mut body = div().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.));
         if active {
             body = body.child(btn(

@@ -30,6 +30,23 @@ pub fn built_helper(mode: Mode) -> Option<std::path::PathBuf> {
         })
         .find(|p| backend::executable(p))
 }
+fn required_weight_files(mode: Mode) -> &'static [&'static str] {
+    if mode == Mode::SeedVR2 {
+        &[
+            "transformer.safetensors",
+            "vae.safetensors",
+            "pos_emb.safetensors",
+            "config.json",
+        ]
+    } else {
+        &[
+            "generator_bf16.safetensors",
+            "decoder_fp32.safetensors",
+            "prompt_bf16.safetensors",
+            "config.json",
+        ]
+    }
+}
 pub fn check(r: &Request) -> Result<(), String> {
     if !matches!(r.advanced.scale, 2 | 4) {
         return Err(tr!("upscale.01").into());
@@ -51,27 +68,12 @@ pub fn check(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("upscale.04").into());
     }
-    let (name, files): (&str, &[&str]) = if r.mode == Mode::SeedVR2 {
-        (
-            "seedvr2-package-smoke",
-            &[
-                "transformer.safetensors",
-                "vae.safetensors",
-                "pos_emb.safetensors",
-                "config.json",
-            ],
-        )
+    let name = if r.mode == Mode::SeedVR2 {
+        "seedvr2-package-smoke"
     } else {
-        (
-            "relayvsr-smoke",
-            &[
-                "generator_bf16.safetensors",
-                "decoder_fp32.safetensors",
-                "prompt_bf16.safetensors",
-                "config.json",
-            ],
-        )
+        "relayvsr-smoke"
     };
+    let files = required_weight_files(r.mode);
     let Some(helper) = r
         .advanced
         .helper
@@ -93,7 +95,12 @@ pub fn check(r: &Request) -> Result<(), String> {
         .weights
         .as_deref()
         .filter(|p| p.is_absolute() && p.is_dir())
-        .ok_or(tr!("upscale.07"))?;
+        .ok_or_else(|| {
+            tr!(
+                "upscale.07",
+                @files = files.join(tr!("common.list_separator"))
+            )
+        })?;
     for f in files {
         if !backend::file(&root.join(f)) {
             return Err(tr!("upscale.08", @f = f, r.mode.name()));
@@ -124,6 +131,57 @@ pub fn check(r: &Request) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use crate::model::{Mode, Request};
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn missing_mlx_weight_directory_lists_required_files() {
+        let dir = std::env::temp_dir().join(format!("metis-upscale-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (mode, executable, files) in [
+            (
+                Mode::SeedVR2,
+                "seedvr2-package-smoke",
+                [
+                    "transformer.safetensors",
+                    "vae.safetensors",
+                    "pos_emb.safetensors",
+                    "config.json",
+                ],
+            ),
+            (
+                Mode::RelayVSR,
+                "relayvsr-smoke",
+                [
+                    "generator_bf16.safetensors",
+                    "decoder_fp32.safetensors",
+                    "prompt_bf16.safetensors",
+                    "config.json",
+                ],
+            ),
+        ] {
+            let helper = dir.join(executable);
+            fs::write(&helper, b"#!/bin/sh\n").unwrap();
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(helper.with_extension("metis"), "metis-mlx-2").unwrap();
+            let mut request = Request {
+                mode,
+                ..Request::default()
+            };
+            request.advanced.helper = Some(helper);
+            let error = check(&request).unwrap_err();
+            for file in files {
+                assert!(error.contains(file), "{error}");
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
 pub fn dimensions(r: &Request) -> Result<(u32, u32), String> {
     let p = source(r)?;
     let (w, h) = if backend::image_output(r) {
@@ -151,7 +209,12 @@ fn command(r: &Request, out: &Path) -> Result<Command, String> {
         .helper
         .as_deref()
         .ok_or_else(|| tr!("upscale.05", @name = name))?;
-    let weights = r.advanced.weights.as_deref().ok_or(tr!("upscale.07"))?;
+    let weights = r.advanced.weights.as_deref().ok_or_else(|| {
+        tr!(
+            "upscale.07",
+            @files = required_weight_files(r.mode).join(tr!("common.list_separator"))
+        )
+    })?;
     let mut c = Command::new(helper);
     match r.mode {
         Mode::SeedVR2 => {

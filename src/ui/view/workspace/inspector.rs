@@ -143,7 +143,10 @@ impl Studio {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(inspector_label(cx, tr!("ui.patch_missing")))
+                        .child(inspector_label(
+                            cx,
+                            tr!("ui.patch_missing", @name = backend::weight_name(backend::FAST)),
+                        ))
                         .child(btn(
                             "review-fast-patch",
                             tr!("ui.download_details"),

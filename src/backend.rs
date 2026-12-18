@@ -41,6 +41,9 @@ pub fn dit(m: Mode) -> &'static str {
 pub fn file(p: &Path) -> bool {
     p.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
 }
+pub fn weight_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
 pub fn executable(p: &Path) -> bool {
     p.is_absolute()
         && fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)

@@ -43,7 +43,11 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
         } else {
             ""
         };
-        return Err(tr!("backend.41", @hint = hint, missing.join(tr!("common.list_separator"))));
+        let names: Vec<_> = missing
+            .iter()
+            .map(|path| backend::weight_name(path))
+            .collect();
+        return Err(tr!("backend.41", @hint = hint, names.join(tr!("common.list_separator"))));
     }
     Ok(())
 }
@@ -205,5 +209,33 @@ mod tests {
         r.mode = Mode::TextVideo;
         r.frames = 74;
         assert!(crate::validation::validate(&r).is_err());
+    }
+
+    #[test]
+    fn missing_weights_are_named_in_preflight_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("metis-preflight-{}", std::process::id()));
+        let models = root.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        let engine = root.join("engine");
+        std::fs::write(&engine, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = Settings {
+            engine,
+            models,
+            outputs: root.join("out"),
+            ..Default::default()
+        };
+        let error = preflight(&settings, &req()).unwrap_err();
+        for name in [
+            "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+            "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+            "minimax_h3_audio_vae_fp32.safetensors",
+            "minimax_h3_video_vae_int8_convrot.safetensors",
+        ] {
+            assert!(error.contains(name), "{error}");
+        }
+        assert!(!error.contains("diffusion_models/"), "{error}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

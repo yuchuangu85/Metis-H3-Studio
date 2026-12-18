@@ -84,14 +84,25 @@ fn resume_size(path: &Path, expected: u64) -> Result<u64, String> {
         Err(e) => Err(e.to_string()),
     }
 }
-#[derive(Default, Clone)]
-struct View {
-    active: bool,
-    text: String,
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Progress {
+    pub path: String,
+    pub downloaded: u64,
+    pub total: u64,
+}
+#[derive(Debug, Default, Clone)]
+pub struct Snapshot {
+    pub active: bool,
+    pub text: String,
+    pub progress: Option<Progress>,
+}
+pub(crate) struct Update {
+    pub(crate) text: String,
+    pub(crate) progress: Option<Progress>,
 }
 pub struct Downloads {
     changes: Changes,
-    view: Arc<Mutex<View>>,
+    view: Arc<Mutex<Snapshot>>,
     cancel: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -104,15 +115,14 @@ impl Downloads {
             worker: None,
         }
     }
-    pub fn snapshot(&self) -> (bool, String) {
-        let v = crate::storage::lock(&self.view);
-        (v.active, v.text.clone())
+    pub fn snapshot(&self) -> Snapshot {
+        crate::storage::lock(&self.view).clone()
     }
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Release)
     }
     pub fn start(&mut self, root: PathBuf, items: Vec<Entry>) -> Result<(), String> {
-        if self.snapshot().0 {
+        if self.snapshot().active {
             return Err(tr!("download.03").into());
         }
         if items.is_empty() {
@@ -122,27 +132,30 @@ impl Downloads {
             let _ = h.join();
         }
         self.cancel.store(false, Ordering::Release);
-        *crate::storage::lock(&self.view) = View {
+        *crate::storage::lock(&self.view) = Snapshot {
             active: true,
             text: tr!("download.05").into(),
+            progress: None,
         };
         let cancel = self.cancel.clone();
         let view = self.view.clone();
         let changes = self.changes.clone();
         changes.mark(MODELS);
         self.worker = Some(thread::spawn(move || {
-            let update = |text: String| {
+            let update = |update: Update| {
                 let mut view = crate::storage::lock(&view);
-                if view.text != text {
-                    view.text = text;
+                if view.text != update.text || view.progress != update.progress {
+                    view.text = update.text;
+                    view.progress = update.progress;
                     drop(view);
                     changes.mark(MODELS);
                 }
             };
             let result = transfer(&root, &items, &cancel, &update);
-            *crate::storage::lock(&view) = View {
+            *crate::storage::lock(&view) = Snapshot {
                 active: false,
                 text: result.unwrap_or_else(|e| e),
+                progress: None,
             };
             changes.mark(MODELS);
         }));
@@ -227,7 +240,7 @@ pub(crate) fn transfer(
     root: &Path,
     items: &[Entry],
     cancel: &AtomicBool,
-    update: &impl Fn(String),
+    update: &impl Fn(Update),
 ) -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
     fs::create_dir_all(root).map_err(io)?;
@@ -286,14 +299,21 @@ pub(crate) fn transfer(
                 cmd,
                 cancel,
                 || {
-                    update(format!(
-                        "{}/{}  {}  {:.2} / {:.2} GB",
-                        i + 1,
-                        items.len(),
-                        e.path,
-                        size() as f64 / 1e9,
-                        e.bytes as f64 / 1e9
-                    ))
+                    update(Update {
+                        text: format!(
+                            "{}/{}  {}  {:.2} / {:.2} GB",
+                            i + 1,
+                            items.len(),
+                            e.path,
+                            size() as f64 / 1e9,
+                            e.bytes as f64 / 1e9
+                        ),
+                        progress: Some(Progress {
+                            path: e.path.clone(),
+                            downloaded: size(),
+                            total: e.bytes,
+                        }),
+                    })
                 },
                 false,
             )?;
@@ -301,7 +321,14 @@ pub(crate) fn transfer(
         if resume_size(&p, e.bytes)? != e.bytes {
             return Err(tr!("download.11", p.display()));
         }
-        update(tr!("download.12", e.path.as_str()));
+        update(Update {
+            text: tr!("download.12", e.path.as_str()),
+            progress: Some(Progress {
+                path: e.path.clone(),
+                downloaded: e.bytes,
+                total: e.bytes,
+            }),
+        });
         let mut hash = Command::new("/usr/bin/shasum");
         hash.args(["-a", "256"]).arg(&p);
         let output = run(hash, cancel, || {}, true)?;
@@ -398,7 +425,7 @@ mod tests {
         let mut downloads = Downloads::new(changes.clone());
         downloads.start(root.clone(), vec![e.clone()]).unwrap();
         downloads.worker.take().unwrap().join().unwrap();
-        assert!(!downloads.snapshot().0);
+        assert!(!downloads.snapshot().active);
         let mut cx = Context::from_waker(Waker::noop());
         assert_eq!(
             std::pin::pin!(changes.next()).poll(&mut cx),

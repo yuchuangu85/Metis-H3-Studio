@@ -83,7 +83,7 @@ impl Studio {
                 if this
                     .update(cx, |studio, cx| {
                         if changed & crate::changes::MODELS != 0
-                            && !studio.models.downloads.snapshot().0
+                            && !studio.models.downloads.snapshot().active
                         {
                             studio.models.refresh_patch = true;
                         }

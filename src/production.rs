@@ -137,9 +137,9 @@ pub fn run(profile: &str, root: &Path, install_from: Option<&str>) -> Result<(),
         if !pending.is_empty() {
             let last = std::cell::RefCell::new(String::new());
             let msg = download::transfer(root, &pending, &AtomicBool::new(false), &|s| {
-                if *last.borrow() != s {
-                    eprintln!("{s}");
-                    last.replace(s);
+                if *last.borrow() != s.text {
+                    eprintln!("{}", s.text);
+                    last.replace(s.text);
                 }
             })?;
             eprintln!("{msg}");
