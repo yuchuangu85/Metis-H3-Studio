@@ -48,6 +48,12 @@
     "url": "https://huggingface.co/yniw/MiniMax-H3-mmh3/resolve/0402ba0f5b1092b6d1cf0c687ee88de0f33a753b/vae/minimax_h3_video_vae_int8_convrot.safetensors"
   },
   {
+    "path": "vae/minimax_h3_video_vae_fp16.safetensors",
+    "bytes": 5207808496,
+    "sha256": "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522",
+    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/vae/minimax_h3_video_vae_fp16.safetensors"
+  },
+  {
     "path": "diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors",
     "bytes": 20970379616,
     "sha256": "7ba8cf79f8f09944f743f99b69d85300a70a4bc9493156cb1fff3a68a9716a47",

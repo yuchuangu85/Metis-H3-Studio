@@ -470,6 +470,8 @@ impl Studio {
                 .justify_center();
             if video_current && let Some(frame) = self.preview.frame.clone() {
                 visual = visual.child(surface(frame).size_full().object_fit(ObjectFit::Contain));
+            } else if let Some(file) = still_image_output(job).filter(|file| file.is_file()) {
+                visual = visual.child(img(file).size_full().object_fit(ObjectFit::Contain));
             } else if let Some(file) = self.jobs.snapshot.poster(job) {
                 visual = visual.child(img(file).size_full().object_fit(ObjectFit::Contain));
             } else {

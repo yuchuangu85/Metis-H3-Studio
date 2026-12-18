@@ -1053,8 +1053,11 @@ impl Studio {
         } else {
             theme.link
         };
+        let catalog = crate::download::catalog();
+        let downloading = self.models.downloads.snapshot().0;
         let mut grid = div().grid().grid_cols(2).gap(px(8.));
         for (path, size) in inventory {
+            let path = *path;
             let present = size.is_some();
             let icon_color = if present {
                 theme.success
@@ -1113,7 +1116,7 @@ impl Studio {
                                     .text_size(px(10.))
                                     .text_color(theme.foreground)
                                     .truncate()
-                                    .child(*path),
+                                    .child(path),
                             )
                             .child(
                                 div()
@@ -1132,6 +1135,18 @@ impl Studio {
                             } else {
                                 tr!("ui.missing")
                             }),
+                    )
+                    .when(
+                        !present && !downloading && catalog.iter().any(|entry| entry.path == path),
+                        |p| {
+                            p.child(btn(
+                                format!("download-weight-{path}"),
+                                tr!("ui.download"),
+                                false,
+                                cx,
+                                move |u, _, cx| u.review_weight_download(path, cx),
+                            ))
+                        },
                     ),
             );
         }
@@ -1176,6 +1191,14 @@ impl Studio {
                     ),
             )
             .child(div().p(px(12.)).child(grid))
+    }
+    pub(super) fn review_weight_download(&mut self, path: &str, cx: &mut Context<Self>) {
+        match crate::download::plan_path(&self.settings.models, path) {
+            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) => self.models.download_review = Some((self.settings.models.clone(), v)),
+            Err(e) => self.notify_error(e),
+        }
+        cx.notify()
     }
     pub(super) fn review_download(&mut self, cx: &mut Context<Self>) {
         match crate::download::plan(
@@ -1343,5 +1366,18 @@ impl Studio {
                     )),
             )
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WEIGHT_INVENTORY;
+
+    #[test]
+    fn every_weight_inventory_file_has_a_download_entry() {
+        let catalog = crate::download::catalog();
+        for path in WEIGHT_INVENTORY {
+            assert!(catalog.iter().any(|entry| entry.path == path), "{path}");
+        }
     }
 }

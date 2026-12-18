@@ -203,6 +203,7 @@ impl Queue {
                 status: Status::Queued,
                 message: tr!("queue.waiting").into(),
                 output: None,
+                elapsed_ms: None,
             });
         }
         if let Err(e) = save(sh, &s.jobs) {

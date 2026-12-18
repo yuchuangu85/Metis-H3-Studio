@@ -148,6 +148,19 @@ impl Studio {
                             .truncate()
                             .child(Self::job_specs(job)),
                     )
+                    .when_some(elapsed_label(job), |p, elapsed| {
+                        p.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .flex_shrink_0()
+                                .text_size(px(10.5))
+                                .text_color(theme.muted_foreground)
+                                .child(glyph(IconName::Clock, 11., theme.muted_foreground))
+                                .child(tr!("ui.elapsed", @time = elapsed)),
+                        )
+                    })
                     .when(cancellable, |p| {
                         p.child(small_icon_button(
                             cancel_button_id,
@@ -174,6 +187,8 @@ impl Studio {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .flex()
+                    .flex_col()
                     .child(rows)
                     .child(thin_scrollbar("queue-scrollbar", &self.jobs.queue_scroll)),
             )

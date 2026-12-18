@@ -389,4 +389,81 @@ mod tests {
         assert!(validate_shape(&two_seconds).is_err());
         assert!(validate_segment(&two_seconds).is_ok());
     }
+
+    #[test]
+    fn timed_first_last_retime_keeps_120_frames_with_ffmpeg() {
+        if tools::local_tool("ffmpeg").is_err() || tools::local_tool("ffprobe").is_err() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("metis-timed-retime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("grid.mp4");
+        let output = dir.join("result.mp4");
+
+        // Match mmh3's output: 124 frames on a 1/24 s timebase. The old
+        // setpts-only retime emitted 119 frames from this input.
+        let mut make = ffmpeg().unwrap();
+        make.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=8x8:r=24",
+            "-frames:v",
+            "124",
+            "-c:v",
+            "h264_videotoolbox",
+            "-pix_fmt",
+            "yuv420p",
+            "-video_track_timescale",
+            "24",
+        ])
+        .arg(&input);
+        let made = make.output().unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+
+        let request = Request {
+            mode: Mode::FirstLast,
+            frames: 120,
+            width: 8,
+            height: 8,
+            ..Default::default()
+        };
+        let filter = delivery_video_filter(&request, 124);
+        let mut encode = ffmpeg().unwrap();
+        video_input(&mut encode, &input);
+        encode
+            .args([
+                "-vf",
+                &filter,
+                "-an",
+                "-c:v",
+                "h264_videotoolbox",
+                "-b:v",
+                "12M",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(&output);
+        let encoded = encode.output().unwrap();
+        assert!(
+            encoded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&encoded.stderr)
+        );
+
+        inspect(&output, &request, false).unwrap();
+        let probed = crate::tools::probe(&output).unwrap();
+        let video = probed.video().unwrap();
+        assert_eq!(video.frames().unwrap(), 120);
+        assert_eq!(video.avg_frame_rate.as_deref(), Some("24/1"));
+        assert!((video.duration().unwrap() - 5.0).abs() < 0.001);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

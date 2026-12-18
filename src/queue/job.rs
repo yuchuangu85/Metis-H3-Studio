@@ -40,6 +40,9 @@ pub struct Job {
     pub status: Status,
     pub message: String,
     pub output: Option<PathBuf>,
+    /// Wall-clock time spent rendering and validating this job.
+    #[serde(default)]
+    pub elapsed_ms: Option<u64>,
 }
 impl Job {
     pub(super) fn published_path(&self) -> PathBuf {

@@ -281,6 +281,9 @@ impl Studio {
                 let selected_job = selected
                     .as_ref()
                     .is_some_and(|current| current.id == job.id);
+                let elapsed = elapsed_label(job)
+                    .map(|time| format!(" · {}", tr!("ui.elapsed", @time = time)))
+                    .unwrap_or_default();
                 let row = div()
                     .id(format!("job-row-{}", job.id))
                     .flex_shrink_0()
@@ -345,9 +348,10 @@ impl Studio {
                                     .text_color(theme.muted_foreground)
                                     .truncate()
                                     .child(format!(
-                                        "{} · {}",
+                                        "{} · {}{}",
                                         job.request.mode.name(),
-                                        Self::job_specs(job)
+                                        Self::job_specs(job),
+                                        elapsed
                                     )),
                             ),
                     )

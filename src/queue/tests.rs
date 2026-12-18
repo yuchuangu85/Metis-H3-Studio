@@ -90,7 +90,9 @@ fn successful_decodable_artifact_only() {
         ("ok", Status::Done),
     ] {
         let id = insert(&q, &s.0, p);
-        assert_eq!(until(&q, &id, w).output.is_some(), w == Status::Done)
+        let job = until(&q, &id, w);
+        assert_eq!(job.output.is_some(), w == Status::Done);
+        assert!(job.elapsed_ms.is_some(), "{w:?}");
     }
     assert_eq!(
         fs::read_dir(s.0.join("out"))
@@ -444,6 +446,7 @@ fn resumes_pending_without_restarting_interrupted_jobs() {
         }),
         message: String::new(),
         output: None,
+        elapsed_ms: None,
     };
     crate::storage::write_json(
         &s.0,
@@ -485,6 +488,7 @@ fn recovers_published_output_when_history_was_not_saved() {
         status: Status::Running,
         message: String::new(),
         output: None,
+        elapsed_ms: None,
     };
     fs::write(
         job.published_path(),
@@ -577,6 +581,7 @@ fn model_migration_recovers_before_worker_only_for_default_queued_jobs() {
             }),
             message: String::new(),
             output: None,
+            elapsed_ms: None,
         };
         crate::storage::write_json(
             &s.0,
@@ -738,6 +743,7 @@ fn queue_read_cost() {
             settings: Settings::default(),
             request: request.clone(),
             output: Some(output.clone()),
+            elapsed_ms: None,
             message: "completed".into(),
         }));
     }

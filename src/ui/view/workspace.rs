@@ -213,6 +213,12 @@ fn video_output(job: &Job) -> Option<PathBuf> {
     }
 }
 
+fn still_image_output(job: &Job) -> Option<PathBuf> {
+    backend::image_output(&job.request)
+        .then(|| job.output.clone())
+        .flatten()
+}
+
 fn video_duration_hint(job: &Job) -> f64 {
     if job.request.mode.upscale() {
         return 0.0;
@@ -316,6 +322,11 @@ fn duration_label(job: &Job) -> Option<String> {
     } else {
         None
     }
+}
+
+fn elapsed_label(job: &Job) -> Option<String> {
+    let seconds = job.elapsed_ms? / 1000;
+    Some(format!("{:02}:{:02}", seconds / 60, seconds % 60))
 }
 
 fn section_label(cx: &Context<Studio>, text: impl Into<SharedString>, count: Option<usize>) -> Div {
@@ -974,6 +985,7 @@ mod layout_tests {
             status: Status::Done,
             message: String::new(),
             output: Some("clip.mp4".into()),
+            elapsed_ms: None,
         };
         assert_eq!(super::video_output(&job), job.output);
         assert_eq!(super::video_duration_hint(&job), 3.);
@@ -987,6 +999,31 @@ mod layout_tests {
             std::sync::Arc::make_mut(&mut job.request).mode = mode;
             assert!(super::video_output(&job).is_none());
         }
+    }
+
+    #[test]
+    fn still_image_preview_uses_the_full_resolution_output() {
+        use crate::{
+            model::{Mode, Request},
+            queue::{Job, Status},
+        };
+        let mut job = Job {
+            id: String::from("fixture"),
+            settings: Default::default(),
+            request: Request {
+                mode: Mode::Image,
+                ..Request::default()
+            }
+            .into(),
+            status: Status::Done,
+            message: String::new(),
+            output: Some("still.png".into()),
+            elapsed_ms: None,
+        };
+        assert_eq!(super::still_image_output(&job), job.output);
+        assert!(super::video_output(&job).is_none());
+        std::sync::Arc::make_mut(&mut job.request).mode = Mode::TextVideo;
+        assert!(super::still_image_output(&job).is_none());
     }
 
     #[test]
@@ -1004,5 +1041,27 @@ mod layout_tests {
         assert_eq!(video_timecode(5.0, 24.0), "00:00:05:00");
         assert_eq!(video_timecode(2.0 + 7.0 / 24.0, 24.0), "00:00:02:07");
         assert_eq!(video_timecode(3661.0, 24.0), "01:01:01:00");
+    }
+
+    #[test]
+    fn elapsed_label_uses_minutes_and_seconds() {
+        use crate::{
+            model::Request,
+            queue::{Job, Status},
+        };
+        let mut job = Job {
+            id: String::from("fixture"),
+            settings: Default::default(),
+            request: Request::default().into(),
+            status: Status::Done,
+            message: String::new(),
+            output: None,
+            elapsed_ms: None,
+        };
+        assert_eq!(super::elapsed_label(&job), None);
+        job.elapsed_ms = Some(83_999);
+        assert_eq!(super::elapsed_label(&job).as_deref(), Some("01:23"));
+        job.elapsed_ms = Some(3_600_000);
+        assert_eq!(super::elapsed_label(&job).as_deref(), Some("60:00"));
     }
 }

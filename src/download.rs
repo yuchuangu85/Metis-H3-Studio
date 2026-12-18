@@ -49,6 +49,21 @@ pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
     }
     Ok(needs)
 }
+pub fn plan_path(root: &Path, path: &str) -> Result<Vec<Entry>, String> {
+    if !root.is_absolute() {
+        return Err(tr!("download.01").into());
+    }
+    let entry = catalog()
+        .into_iter()
+        .find(|entry| entry.path == path)
+        .ok_or_else(|| tr!("download.02", @name = path))?;
+    let p = root.join(&entry.path);
+    if crate::backend::file(&p) {
+        return Ok(vec![]);
+    }
+    require_missing(&p)?;
+    Ok(vec![entry])
+}
 fn require_missing(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() && m.len() == 0 => {
@@ -306,7 +321,8 @@ mod tests {
     #[test]
     fn pinned_manifest_and_mode_bundles() {
         let entries = catalog();
-        assert_eq!(entries.len(), 10);
+        assert_eq!(entries.len(), 11);
+        assert!(entries.iter().any(|e| e.path == crate::backend::FV));
         for e in entries {
             assert!(
                 e.bytes > 0
@@ -412,5 +428,16 @@ mod tests {
         fs::write(&part, b"ab").unwrap();
         assert_eq!(resume_size(&part, 3).unwrap(), 2);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn single_weight_plan_uses_the_pinned_catalog() {
+        let root =
+            std::env::temp_dir().join(format!("metis-single-weight-plan-{}", std::process::id()));
+        let items = plan_path(&root, crate::backend::FV).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].path, crate::backend::FV);
+        assert_eq!(items[0].bytes, 5_207_808_496);
+        assert!(plan_path(&root, "not-in-catalog.safetensors").is_err());
     }
 }

@@ -28,10 +28,13 @@ pub(super) fn worker(sh: &Shared) {
         };
         let timer = std::time::Instant::now();
         let result = render(sh, &job);
+        let elapsed = timer.elapsed();
+        let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let mut s = lock(&sh.state);
         let cancelled = s.cancel.take().as_deref() == Some(&job.id);
         let stop = s.stop;
         let j = s.jobs.iter_mut().find(|j| j.id == job.id).unwrap();
+        j.elapsed_ms = Some(elapsed_ms);
         if cancelled || stop {
             j.status = if cancelled {
                 Status::Cancelled
@@ -44,10 +47,7 @@ pub(super) fn worker(sh: &Shared) {
                 Ok(p) => {
                     j.status = Status::Done;
                     j.output = Some(p);
-                    j.message = tr!(
-                        "queue.completed",
-                        format!("{:.1}", timer.elapsed().as_secs_f64())
-                    )
+                    j.message = tr!("queue.completed", format!("{:.1}", elapsed.as_secs_f64()))
                 }
                 Err(e) => {
                     j.status = Status::Failed;
