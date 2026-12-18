@@ -135,7 +135,11 @@ impl Downloads {
         *crate::storage::lock(&self.view) = Snapshot {
             active: true,
             text: tr!("download.05").into(),
-            progress: None,
+            progress: items.first().map(|e| Progress {
+                path: e.path.clone(),
+                downloaded: 0,
+                total: e.bytes,
+            }),
         };
         let cancel = self.cancel.clone();
         let view = self.view.clone();
@@ -466,5 +470,50 @@ mod tests {
         assert_eq!(items[0].path, crate::backend::FV);
         assert_eq!(items[0].bytes, 5_207_808_496);
         assert!(plan_path(&root, "not-in-catalog.safetensors").is_err());
+    }
+
+    #[test]
+    fn transfer_reports_progress_for_the_current_weight() {
+        let root =
+            std::env::temp_dir().join(format!("metis-download-progress-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let stage = root.join(".metis-downloads");
+        fs::create_dir_all(&stage).unwrap();
+        let e = Entry {
+            path: "weights/sample-progress".into(),
+            bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            url: String::new(),
+        };
+        fs::write(stage.join(format!("{}.part", e.sha256)), b"abc").unwrap();
+        let updates = std::cell::RefCell::new(Vec::new());
+        transfer(
+            &root,
+            std::slice::from_ref(&e),
+            &AtomicBool::new(false),
+            &|u| {
+                if let Some(progress) = u.progress {
+                    updates.borrow_mut().push((u.text, progress));
+                }
+            },
+        )
+        .unwrap();
+        let updates = updates.into_inner();
+        let (text, progress) = updates.last().unwrap();
+        assert_eq!(
+            *progress,
+            Progress {
+                path: e.path.clone(),
+                downloaded: 3,
+                total: 3,
+            }
+        );
+        assert!(text.contains(&e.path));
+        assert!(
+            updates
+                .iter()
+                .all(|(_, p)| p.path == e.path && p.total == 3)
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }
