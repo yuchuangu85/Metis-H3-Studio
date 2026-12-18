@@ -6,6 +6,7 @@ use crate::{
 };
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode, ScrollbarStyles, ScrollbarThumbStyle};
 use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::*;
@@ -153,14 +154,35 @@ fn field(v: impl ToString, w: &mut Window, cx: &mut Context<Studio>) -> Entity<I
 }
 fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<TextareaState> {
     cx.new(|cx| {
-        TextareaState::new(w, cx)
+        let mut state = TextareaState::new(w, cx)
             // The inspector renders the prompt in a fixed 84 px box. Cap the
             // auto-grow height at the three rows that fit there so longer
             // prompts scroll inside the field instead of painting over the
             // sections below it.
             .auto_grow(3, 3)
             .placeholder(tr!("common.prompt_placeholder"))
-            .default_value(v)
+            .default_value(v);
+        state.set_scrollbar_renderer(Some(prompt_scrollbar()));
+        state
+    })
+}
+/// The queue dock and prompt field share the same slim always-visible scrollbar.
+fn thin_scrollbar_styles(styles: ScrollbarStyles) -> ScrollbarStyles {
+    let thumb = |style: ScrollbarThumbStyle| style.width(px(4.)).inset(px(2.)).radius(px(2.));
+    styles
+        .track(|style| style.width(px(8.)))
+        .thumb(thumb)
+        .thumb_hover(thumb)
+        .thumb_active(thumb)
+}
+fn prompt_scrollbar() -> gpui_kit::base::input::EditorScrollbarRenderer {
+    std::rc::Rc::new(|context, _, _| {
+        Scrollbar::vertical(&context)
+            .id("prompt-scrollbar")
+            .mode(ScrollbarMode::Always)
+            .viewport_from_layout()
+            .styles(thin_scrollbar_styles)
+            .into_any_element()
     })
 }
 fn shown(p: Option<&Path>) -> String {
@@ -236,7 +258,9 @@ gpui_kit::assets::icon_assets!(
         TriangleAlert,
         Volume,
         VolumeX,
-        X
+        X,
+        ZoomIn,
+        ZoomOut
     ]
 );
 

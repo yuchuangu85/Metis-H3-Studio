@@ -78,7 +78,22 @@ impl Studio {
             .border_b_1()
             .border_color(theme.border)
             .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| u.drop_media(drag.paths(), cx)))
-            .child(inspector_head(cx, tr!("ui.prompt_label")))
+            .child(
+                row()
+                    .items_center()
+                    .justify_between()
+                    .child(inspector_head(cx, tr!("ui.prompt_label")))
+                    .child(btn(
+                        "prompt-templates",
+                        tr!("ui.prompt_templates"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.workspace.prompt_templates_open = true;
+                            cx.notify();
+                        },
+                    )),
+            )
             .child(
                 Textarea::new(&self.form.prompt)
                     .h(px(84.))
@@ -378,7 +393,7 @@ impl Studio {
     }
 
     fn show_advanced_section(&self) -> bool {
-        self.form.mode.supports_lora(self.form.fast)
+        true
     }
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
@@ -404,6 +419,8 @@ impl Studio {
                     },
                 ));
             }
+        } else {
+            content = content.child(label(cx, tr!("ui.lora_unsupported")));
         }
         div()
             .flex()
@@ -497,5 +514,148 @@ impl Studio {
             );
         }
         footer
+    }
+}
+
+impl Studio {
+    pub(super) fn prompt_template_overlay(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let mut list = div()
+            .id("prompt-template-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(8.));
+        for (index, template) in crate::ui::guide::PROMPT_TEMPLATES.iter().enumerate() {
+            let title = template.title;
+            let tag = template.tag;
+            let text = template.text;
+            list = list.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .p(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child(tr!(title)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .text_color(theme.link)
+                                    .child(tr!(tag)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.muted_foreground)
+                            .child(tr!(text)),
+                    )
+                    .child(btn(
+                        format!("use-prompt-template-{index}"),
+                        tr!("ui.prompt_template_use"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.form.prompt.update(cx, |state, cx| {
+                                state.replace_all(tr!(text), w, cx);
+                            });
+                            u.workspace.prompt_templates_open = false;
+                            cx.notify();
+                        },
+                    )),
+            );
+        }
+        div()
+            .id("prompt-template-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.background.opacity(0.72))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|u, _, _, cx| {
+                    u.workspace.prompt_templates_open = false;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("prompt-template-panel")
+                    .w(px(720.))
+                    .max_h(px(640.))
+                    .flex()
+                    .flex_col()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.group_box)
+                    .overflow_hidden()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(14.))
+                            .py(px(10.))
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(tr!("ui.prompt_templates")),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(10.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(tr!("ui.prompt_templates_help")),
+                            )
+                            .child(icon_button(
+                                "prompt-template-close",
+                                IconName::X,
+                                false,
+                                tr!("ui.close"),
+                                cx,
+                                |u, _, _, cx| {
+                                    u.workspace.prompt_templates_open = false;
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                    .child(
+                        div()
+                            .px(px(12.))
+                            .py(px(10.))
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .child(list),
+                    ),
+            )
     }
 }

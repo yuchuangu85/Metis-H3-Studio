@@ -15,6 +15,7 @@ pub(in crate::ui) struct WorkspaceState {
     pub(in crate::ui) appearance: Appearance,
     pub(in crate::ui) settings_section: SettingsSection,
     pub(in crate::ui) guide_index: usize,
+    pub(in crate::ui) prompt_templates_open: bool,
 }
 
 impl WorkspaceState {
@@ -33,6 +34,7 @@ impl WorkspaceState {
             appearance,
             settings_section: SettingsSection::General,
             guide_index: 0,
+            prompt_templates_open: false,
         }
     }
 

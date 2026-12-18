@@ -9,6 +9,7 @@ mod workspace;
 
 pub(super) use form::GenerationForm;
 pub(super) use notifications::{NotificationKind, NotificationsState};
+pub(in crate::ui) use preview::IMAGE_ZOOM_MAX;
 pub(super) use preview::PreviewState;
 pub(super) use workspace::WorkspaceState;
 
@@ -32,6 +33,7 @@ pub(super) struct ModelManagerState {
     pub(super) fast_patch: bool,
     pub(super) refresh_patch: bool,
     pub(super) verifying_weights: bool,
+    pub(super) verify_result: Option<String>,
     pub(super) downloads: crate::download::Downloads,
     pub(super) download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
 }
@@ -277,6 +279,7 @@ impl Studio {
                 downloads,
                 download_review: None,
                 verifying_weights: false,
+                verify_result: None,
             },
             preview: PreviewState::default(),
             form: GenerationForm {

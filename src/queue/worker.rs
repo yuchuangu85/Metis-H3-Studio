@@ -33,7 +33,18 @@ pub(super) fn worker(sh: &Shared) {
         let mut s = lock(&sh.state);
         let cancelled = s.cancel.take().as_deref() == Some(&job.id);
         let stop = s.stop;
-        let j = s.jobs.iter_mut().find(|j| j.id == job.id).unwrap();
+        // A running entry can be deleted from the queue while it is being
+        // rendered. In that case its cancellation request has already killed
+        // the process and there is no record left to update. Require Running
+        // so a newly queued entry that reused the same second-based id is not
+        // mistaken for the deleted render.
+        let Some(j) = s
+            .jobs
+            .iter_mut()
+            .find(|j| j.id == job.id && j.status == Status::Running)
+        else {
+            continue;
+        };
         j.elapsed_ms = Some(elapsed_ms);
         if cancelled || stop {
             j.status = if cancelled {
@@ -154,12 +165,12 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
                 return Err(tr!("queue.cancelled").into());
             }
             let msg = tail(&b);
-            if !msg.is_empty() {
-                let it = s.jobs.iter_mut().find(|it| it.id == j.id).unwrap();
-                if it.message != msg {
-                    it.message = msg;
-                    sh.changes.mark(crate::changes::PROGRESS);
-                }
+            if !msg.is_empty()
+                && let Some(it) = s.jobs.iter_mut().find(|it| it.id == j.id)
+                && it.message != msg
+            {
+                it.message = msg;
+                sh.changes.mark(crate::changes::PROGRESS);
             }
         }
         match c.try_wait() {

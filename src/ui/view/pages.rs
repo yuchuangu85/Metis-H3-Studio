@@ -16,6 +16,49 @@ const WEIGHT_INVENTORY: [&str; 11] = [
     backend::FAST,
 ];
 
+/// Match the model inventory: show a readable role name, not the raw filename.
+fn weight_display_name(path: &str) -> String {
+    match path {
+        backend::FL => tr!("guide.modelroles.fl").to_owned(),
+        backend::RF => tr!("guide.modelroles.rf").to_owned(),
+        backend::VIGGLE => tr!("guide.modelroles.viggle").to_owned(),
+        backend::VIGGLE_EDIT => tr!("guide.modelroles.viggle_edit").to_owned(),
+        backend::IM => tr!("guide.modelroles.image").to_owned(),
+        backend::TE => tr!("guide.modelroles.te").to_owned(),
+        backend::AV => tr!("guide.modelroles.av").to_owned(),
+        backend::VV => tr!("guide.modelroles.vv").to_owned(),
+        backend::FV => tr!("guide.modelroles.fv").to_owned(),
+        backend::IV => tr!("guide.modelroles.iv").to_owned(),
+        backend::FAST => tr!("guide.modelroles.fast").to_owned(),
+        _ => backend::weight_name(path).to_owned(),
+    }
+}
+fn weight_description(path: &str) -> &'static str {
+    match path {
+        backend::FL => tr!("guide.modelroles.fl_desc"),
+        backend::RF => tr!("guide.modelroles.rf_desc"),
+        backend::VIGGLE => tr!("guide.modelroles.viggle_desc"),
+        backend::VIGGLE_EDIT => tr!("guide.modelroles.viggle_edit_desc"),
+        backend::IM => tr!("guide.modelroles.image_desc"),
+        backend::TE => tr!("guide.modelroles.te_desc"),
+        backend::AV => tr!("guide.modelroles.av_desc"),
+        backend::VV => tr!("guide.modelroles.vv_desc"),
+        backend::FV => tr!("guide.modelroles.fv_desc"),
+        backend::IV => tr!("guide.modelroles.iv_desc"),
+        backend::FAST => tr!("guide.modelroles.fast_desc"),
+        _ => "",
+    }
+}
+fn mlx_description(id: &str) -> &'static str {
+    match id {
+        "relayvsr-bf16" => tr!("guide.modelroles.relayvsr_desc"),
+        "seedvr2-3b-int8" => tr!("guide.modelroles.seedvr2_3b_desc"),
+        "seedvr2-7b-int8" => tr!("guide.modelroles.seedvr2_7b_desc"),
+        "seedvr2-7b-sharp-fp16" => tr!("guide.modelroles.seedvr2_7b_sharp_desc"),
+        _ => "",
+    }
+}
+
 fn settings_nav_item(
     id: &'static str,
     icon: IconName,
@@ -246,6 +289,7 @@ fn guide_icon(index: usize) -> IconName {
         4 => IconName::Box,
         5 => IconName::Maximize2,
         6 => IconName::Cpu,
+        7 => IconName::HardDrive,
         _ => IconName::CircleQuestionMark,
     }
 }
@@ -781,6 +825,16 @@ impl Studio {
                 (path, size)
             })
             .collect();
+        let required = backend::components(
+            &self.settings,
+            &Request {
+                mode: self.form.mode,
+                fast: self.form.fast,
+                advanced: self.form.workflow.clone(),
+                references: self.form.refs.clone(),
+                ..Default::default()
+            },
+        );
         let total = inventory.len();
         let found = inventory.iter().filter(|(_, size)| size.is_some()).count();
         let model_color = if found == total {
@@ -914,7 +968,9 @@ impl Studio {
             .when(!self.form.mode.upscale(), |p| {
                 p.child(self.download_panel(cx))
             })
-            .child(self.weight_inventory_panel(&inventory, found, cx))
+            .child(self.model_inventory_panel(cx))
+            .child(self.lora_inventory_panel(cx))
+            .child(self.weight_inventory_panel(&inventory, found, &required, cx))
     }
 
     fn settings_path_row(
@@ -1039,6 +1095,7 @@ impl Studio {
         &self,
         inventory: &[(&'static str, Option<u64>)],
         found: usize,
+        required: &[&'static str],
         cx: &Context<Self>,
     ) -> Div {
         let theme = cx.theme();
@@ -1055,15 +1112,24 @@ impl Studio {
         };
         let catalog = crate::download::catalog();
         let download_state = self.models.downloads.snapshot();
-        let downloading = download_state.active;
+        let active = download_state.active;
+        let paused = download_state.paused;
         let progress = download_state.progress;
         let mut grid = div().grid().grid_cols(2).gap(px(8.));
         for (path, size) in inventory {
             let path = *path;
-            let name = backend::weight_name(path);
+            let required = required.contains(&path);
+            let name = weight_display_name(path);
             let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
             let present = size.is_some();
             let current_progress = progress.as_ref().filter(|p| p.path == path);
+            let downloading_here = active && current_progress.is_some();
+            let paused_here = paused && current_progress.is_some();
+            let progress_key = if paused_here {
+                "ui.download_paused"
+            } else {
+                "ui.download_progress"
+            };
             let fraction = current_progress.map_or(0.0, |p| {
                 if p.total == 0 {
                     0.0
@@ -1130,16 +1196,33 @@ impl Studio {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
-                                    .text_color(theme.foreground)
-                                    .truncate()
-                                    .child(name),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_size(px(10.))
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(name),
+                                    )
+                                    .when(required, |p| {
+                                        p.child(badge(cx, tr!("ui.required_weight")))
+                                    }),
                             )
                             .child(
                                 div()
                                     .text_size(px(9.5))
                                     .text_color(theme.muted_foreground)
                                     .child(details),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.))
+                                    .text_color(theme.muted_foreground)
+                                    .line_clamp(2)
+                                    .child(weight_description(path)),
                             )
                             .when_some(current_progress, |column, p| {
                                 column.child(
@@ -1164,7 +1247,7 @@ impl Studio {
                                         .child(
                                             div().text_size(px(9.5)).text_color(theme.link).child(
                                                 tr!(
-                                                    "ui.download_progress",
+                                                    progress_key,
                                                     format!("{:.0}", fraction * 100.0),
                                                     format!("{:.2}", p.downloaded as f64 / 1e9),
                                                     format!("{:.2}", p.total as f64 / 1e9)
@@ -1181,14 +1264,45 @@ impl Studio {
                             .text_color(status_color)
                             .child(if present {
                                 tr!("main.15")
-                            } else if current_progress.is_some() {
+                            } else if downloading_here {
                                 tr!("ui.downloading")
+                            } else if paused_here {
+                                tr!("ui.download_paused_label")
                             } else {
                                 tr!("ui.missing")
                             }),
                     )
+                    .when(downloading_here, |p| {
+                        p.child(btn(
+                            format!("pause-weight-download-{path}"),
+                            tr!("ui.pause_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.pause();
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(paused_here, |p| {
+                        p.child(btn(
+                            format!("resume-weight-download-{path}"),
+                            tr!("ui.resume_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                if let Err(e) = u.models.downloads.resume() {
+                                    u.notify_error(e);
+                                }
+                                cx.notify()
+                            },
+                        ))
+                    })
                     .when(
-                        !present && !downloading && catalog.iter().any(|entry| entry.path == path),
+                        !present
+                            && !downloading_here
+                            && !paused_here
+                            && catalog.iter().any(|entry| entry.path == path),
                         |p| {
                             p.child(btn(
                                 format!("download-weight-{path}"),
@@ -1255,6 +1369,576 @@ impl Studio {
             )
             .child(div().p(px(12.)).child(grid))
     }
+    fn model_inventory_panel(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let models = crate::download::mlx_models();
+        let download_state = self.models.downloads.snapshot();
+        let active = download_state.active;
+        let paused = download_state.paused;
+        let progress = download_state.progress;
+        let total = models.len();
+        let mut installed = 0usize;
+        let mut grid = div().grid().grid_cols(2).gap(px(8.));
+        for model in &models {
+            let file_count = model.files.len();
+            let installed_files = model
+                .files
+                .iter()
+                .filter(|file| crate::backend::file(&self.settings.models.join(&file.path)))
+                .count();
+            let present = installed_files == file_count;
+            if present {
+                installed += 1;
+            }
+            let prefix = format!("mlx/{}/", model.id);
+            let current_progress = progress.as_ref().filter(|p| p.path.starts_with(&prefix));
+            let downloading_here = active && current_progress.is_some();
+            let paused_here = paused && current_progress.is_some();
+            let progress_key = if paused_here {
+                "ui.download_paused"
+            } else {
+                "ui.download_progress"
+            };
+            let fraction = current_progress.map_or(0.0, |p| {
+                if p.total == 0 {
+                    0.0
+                } else {
+                    (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
+                }
+            });
+            let total_bytes: u64 = model.files.iter().map(|file| file.bytes).sum();
+            let icon_color = if present {
+                theme.success
+            } else {
+                theme.warning
+            };
+            let status_color = if present {
+                theme.success
+            } else {
+                theme.muted_foreground
+            };
+            let model_id = model.id.clone();
+            grid = grid.child(
+                div()
+                    .min_w_0()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .p(px(9.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .bg(icon_color.opacity(0.12))
+                            .child(glyph(
+                                if present {
+                                    IconName::CircleCheck
+                                } else {
+                                    IconName::TriangleAlert
+                                },
+                                12.,
+                                icon_color,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(theme.foreground)
+                                    .truncate()
+                                    .child(model.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!(
+                                        "{installed_files}/{file_count} · {:.2} GB · mlx/{}",
+                                        total_bytes as f64 / 1e9,
+                                        model.id
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.))
+                                    .text_color(theme.muted_foreground)
+                                    .line_clamp(2)
+                                    .child(mlx_description(&model.id)),
+                            )
+                            .when_some(current_progress, |column, p| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(3.))
+                                        .child(
+                                            div()
+                                                .h(px(4.))
+                                                .w_full()
+                                                .rounded_full()
+                                                .bg(theme.muted)
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(fraction))
+                                                        .rounded_full()
+                                                        .bg(theme.link),
+                                                ),
+                                        )
+                                        .child(
+                                            div().text_size(px(9.5)).text_color(theme.link).child(
+                                                tr!(
+                                                    progress_key,
+                                                    format!("{:.0}", fraction * 100.0),
+                                                    format!("{:.2}", p.downloaded as f64 / 1e9),
+                                                    format!("{:.2}", p.total as f64 / 1e9)
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(status_color)
+                            .child(if present {
+                                tr!("main.15")
+                            } else if downloading_here {
+                                tr!("ui.downloading")
+                            } else if paused_here {
+                                tr!("ui.download_paused_label")
+                            } else {
+                                tr!("ui.missing")
+                            }),
+                    )
+                    .when(downloading_here, |p| {
+                        p.child(btn(
+                            format!("pause-model-download-{}", model.id),
+                            tr!("ui.pause_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.pause();
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(paused_here, |p| {
+                        p.child(btn(
+                            format!("resume-model-download-{}", model.id),
+                            tr!("ui.resume_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                if let Err(e) = u.models.downloads.resume() {
+                                    u.notify_error(e);
+                                }
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(!present && !downloading_here && !paused_here, |p| {
+                        p.child(btn(
+                            format!("download-model-{}", model.id),
+                            tr!("ui.download"),
+                            false,
+                            cx,
+                            move |u, _, cx| u.download_model(&model_id, cx),
+                        ))
+                    })
+                    .when(current_progress.is_some(), |p| {
+                        p.child(btn(
+                            format!("cancel-model-download-{}", model.id),
+                            tr!("common.cancel"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.cancel();
+                                cx.notify()
+                            },
+                        ))
+                    }),
+            );
+        }
+        let ratio = if total == 0 {
+            0.0
+        } else {
+            installed as f32 / total as f32
+        };
+        let progress_color = if installed == total {
+            theme.success
+        } else {
+            theme.link
+        };
+        settings_panel(cx)
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(11.))
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(
+                                settings_header(
+                                    cx,
+                                    IconName::Sparkles,
+                                    tr!("ui.model_inventory"),
+                                    tr!("ui.model_inventory_help"),
+                                )
+                                .flex_1(),
+                            )
+                            .child(badge(cx, format!("{installed} / {total}"))),
+                    )
+                    .child(
+                        div()
+                            .h(px(4.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(theme.muted)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(ratio))
+                                    .rounded_full()
+                                    .bg(progress_color),
+                            ),
+                    ),
+            )
+            .child(div().p(px(12.)).child(grid))
+    }
+
+    fn lora_inventory_panel(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let models = crate::download::lora_models();
+        let state = self.models.downloads.snapshot();
+        let active = state.active;
+        let paused = state.paused;
+        let progress = state.progress;
+        let total = models.len();
+        let mut installed = 0usize;
+        let mut grid = div().grid().grid_cols(2).gap(px(8.));
+        for model in &models {
+            let ready = model
+                .files
+                .iter()
+                .all(|file| crate::backend::file(&self.settings.models.join(&file.path)));
+            if ready {
+                installed += 1;
+            }
+            let current_progress = progress
+                .as_ref()
+                .filter(|p| model.files.iter().any(|file| file.path == p.path));
+            let downloading_here = active && current_progress.is_some();
+            let paused_here = paused && current_progress.is_some();
+            let progress_key = if paused_here {
+                "ui.download_paused"
+            } else {
+                "ui.download_progress"
+            };
+            let fraction = current_progress.map_or(0.0, |p| {
+                if p.total == 0 {
+                    0.0
+                } else {
+                    (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
+                }
+            });
+            let total_bytes: u64 = model.files.iter().map(|file| file.bytes).sum();
+            let icon_color = if ready { theme.success } else { theme.warning };
+            let status_color = if ready {
+                theme.success
+            } else {
+                theme.muted_foreground
+            };
+            let model_id = model.id.clone();
+            grid = grid.child(
+                div()
+                    .min_w_0()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .p(px(9.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .bg(icon_color.opacity(0.12))
+                            .child(glyph(
+                                if ready {
+                                    IconName::CircleCheck
+                                } else {
+                                    IconName::TriangleAlert
+                                },
+                                12.,
+                                icon_color,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(theme.foreground)
+                                    .truncate()
+                                    .child(model.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!(
+                                        "{:.2} GB · {} · {}",
+                                        total_bytes as f64 / 1e9,
+                                        model.files.first().map_or("", |file| file.path.as_str()),
+                                        tr!("ui.lora_trigger", model.trigger.clone())
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.))
+                                    .text_color(theme.muted_foreground)
+                                    .line_clamp(2)
+                                    .child(tr!("guide.modelroles.lora_desc")),
+                            )
+                            .when_some(current_progress, |column, p| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(3.))
+                                        .child(
+                                            div()
+                                                .h(px(4.))
+                                                .w_full()
+                                                .rounded_full()
+                                                .bg(theme.muted)
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(fraction))
+                                                        .rounded_full()
+                                                        .bg(theme.link),
+                                                ),
+                                        )
+                                        .child(
+                                            div().text_size(px(9.5)).text_color(theme.link).child(
+                                                tr!(
+                                                    progress_key,
+                                                    format!("{:.0}", fraction * 100.0),
+                                                    format!("{:.2}", p.downloaded as f64 / 1e9),
+                                                    format!("{:.2}", p.total as f64 / 1e9)
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(status_color)
+                            .child(if ready {
+                                tr!("main.15")
+                            } else if downloading_here {
+                                tr!("ui.downloading")
+                            } else if paused_here {
+                                tr!("ui.download_paused_label")
+                            } else {
+                                tr!("ui.missing")
+                            }),
+                    )
+                    .when(downloading_here, |p| {
+                        p.child(btn(
+                            format!("pause-lora-download-{}", model.id),
+                            tr!("ui.pause_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.pause();
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(paused_here, |p| {
+                        p.child(btn(
+                            format!("resume-lora-download-{}", model.id),
+                            tr!("ui.resume_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                if let Err(e) = u.models.downloads.resume() {
+                                    u.notify_error(e);
+                                }
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(!ready && !downloading_here && !paused_here, |p| {
+                        p.child(btn(
+                            format!("download-lora-{}", model.id),
+                            tr!("ui.download"),
+                            false,
+                            cx,
+                            move |u, _, cx| u.download_lora(&model_id, cx),
+                        ))
+                    })
+                    .when(current_progress.is_some(), |p| {
+                        p.child(btn(
+                            format!("cancel-lora-download-{}", model.id),
+                            tr!("common.cancel"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.cancel();
+                                cx.notify()
+                            },
+                        ))
+                    }),
+            );
+        }
+        let ratio = if total == 0 {
+            0.0
+        } else {
+            installed as f32 / total as f32
+        };
+        let progress_color = if installed == total {
+            theme.success
+        } else {
+            theme.link
+        };
+        settings_panel(cx)
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(11.))
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(
+                                settings_header(
+                                    cx,
+                                    IconName::Sparkles,
+                                    tr!("ui.lora_inventory"),
+                                    tr!("ui.lora_inventory_help"),
+                                )
+                                .flex_1(),
+                            )
+                            .child(badge(cx, format!("{installed} / {total}"))),
+                    )
+                    .child(
+                        div()
+                            .h(px(4.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(theme.muted)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(ratio))
+                                    .rounded_full()
+                                    .bg(progress_color),
+                            ),
+                    ),
+            )
+            .child(div().p(px(12.)).child(grid))
+    }
+    pub(super) fn download_lora(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(model) = crate::download::lora_models()
+            .into_iter()
+            .find(|model| model.id == id)
+        else {
+            return;
+        };
+        match crate::download::plan_entries(&self.settings.models, &model.files) {
+            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) => {
+                self.models.download_review = None;
+                match self.models.downloads.start(self.settings.models.clone(), v) {
+                    Ok(()) => {
+                        if self.form.mode.supports_lora(self.form.fast) {
+                            self.form.lora = model
+                                .files
+                                .first()
+                                .map(|file| self.settings.models.join(&file.path));
+                        }
+                    }
+                    Err(e) => self.notify_error(e),
+                }
+            }
+            Err(e) => self.notify_error(e),
+        }
+        cx.notify()
+    }
+    pub(super) fn download_model(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(model) = crate::download::mlx_models()
+            .into_iter()
+            .find(|model| model.id == id)
+        else {
+            return;
+        };
+        let mode = model.mode;
+        match crate::download::plan_model(&self.settings.models, &model) {
+            Ok(v) if v.is_empty() => {
+                self.notify_notice(tr!("ui.download_ready"));
+                if self.form.mode == mode || self.form.workflow.post_upscale == Some(mode) {
+                    self.form.workflow.weights =
+                        Some(self.settings.models.join("mlx").join(&model.id));
+                }
+            }
+            Ok(v) => {
+                self.models.download_review = None;
+                if let Err(e) = self.models.downloads.start(self.settings.models.clone(), v) {
+                    self.notify_error(e);
+                } else if self.form.mode == mode || self.form.workflow.post_upscale == Some(mode) {
+                    self.form.workflow.weights =
+                        Some(self.settings.models.join("mlx").join(&model.id));
+                }
+            }
+            Err(e) => self.notify_error(e),
+        }
+        cx.notify()
+    }
     pub(super) fn download_weight(&mut self, path: &str, cx: &mut Context<Self>) {
         match crate::download::plan_path(&self.settings.models, path) {
             Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
@@ -1291,19 +1975,61 @@ impl Studio {
         let theme = cx.theme();
         let state = self.models.downloads.snapshot();
         let active = state.active;
+        let paused = state.paused;
         let msg = state.text;
         let mut body = div().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.));
         if active {
-            body = body.child(btn(
-                "stop-download",
-                tr!("ui.cancel_download"),
-                false,
-                cx,
-                |u, _, cx| {
-                    u.models.downloads.cancel();
-                    cx.notify()
-                },
-            ));
+            body = body.child(
+                row()
+                    .flex_wrap()
+                    .child(btn(
+                        "pause-download",
+                        tr!("ui.pause_download"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.models.downloads.pause();
+                            cx.notify()
+                        },
+                    ))
+                    .child(btn(
+                        "cancel-download",
+                        tr!("common.cancel"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.models.downloads.cancel();
+                            cx.notify()
+                        },
+                    )),
+            );
+        } else if paused {
+            body = body.child(
+                row()
+                    .flex_wrap()
+                    .child(btn(
+                        "resume-download",
+                        tr!("ui.resume_download"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            if let Err(e) = u.models.downloads.resume() {
+                                u.notify_error(e);
+                            }
+                            cx.notify()
+                        },
+                    ))
+                    .child(btn(
+                        "cancel-download",
+                        tr!("common.cancel"),
+                        false,
+                        cx,
+                        |u, _, cx| {
+                            u.models.downloads.cancel();
+                            cx.notify()
+                        },
+                    )),
+            );
         } else if let Some((root, items)) = &self.models.download_review {
             let root = root.clone();
             let items = items.clone();
@@ -1391,13 +2117,6 @@ impl Studio {
                         },
                     )),
             );
-        } else {
-            body = body.child(primary_btn(
-                "plan-download",
-                tr!("ui.plan_download", self.form.mode.name()),
-                cx,
-                |u, _, cx| u.review_download(cx),
-            ));
         }
         let profile = match self.form.mode {
             Mode::TextVideo | Mode::FirstLast | Mode::LongClip if self.form.fast => Some("fasth3"),
@@ -1407,6 +2126,7 @@ impl Studio {
             _ => None,
         };
         if !active
+            && !paused
             && !self.models.verifying_weights
             && let Some(profile) = profile
         {
@@ -1417,6 +2137,20 @@ impl Studio {
                 cx,
                 move |u, _, cx| u.verify_weights(profile, cx),
             ));
+        }
+        if self.models.verifying_weights
+            && let Some(profile) = profile
+        {
+            body = body.child(label(
+                cx,
+                tr!(
+                    "state.verifying",
+                    @profile = profile,
+                    self.settings.models.display()
+                ),
+            ));
+        } else if let Some(result) = &self.models.verify_result {
+            body = body.child(label(cx, result.clone()));
         }
         if !msg.is_empty() {
             body = body.child(label(cx, msg))
@@ -1431,8 +2165,8 @@ impl Studio {
                     .child(settings_header(
                         cx,
                         IconName::Download,
-                        tr!("ui.download_details"),
-                        tr!("ui.download_heading"),
+                        tr!("ui.download_status"),
+                        tr!("ui.download_status_help"),
                     )),
             )
             .child(body)
@@ -1449,5 +2183,29 @@ mod tests {
         for path in WEIGHT_INVENTORY {
             assert!(catalog.iter().any(|entry| entry.path == path), "{path}");
         }
+    }
+
+    #[test]
+    fn every_weight_inventory_file_has_a_readable_display_name() {
+        for path in super::WEIGHT_INVENTORY {
+            let name = super::weight_display_name(path);
+            assert!(!name.is_empty());
+            assert_ne!(name, path.rsplit('/').next().unwrap(), "{path}");
+        }
+    }
+
+    #[test]
+    fn every_inventory_item_has_a_description() {
+        for path in super::WEIGHT_INVENTORY {
+            assert!(!super::weight_description(path).is_empty(), "{path}");
+        }
+        for model in crate::download::mlx_models() {
+            assert!(
+                !super::mlx_description(&model.id).is_empty(),
+                "{}",
+                model.id
+            );
+        }
+        assert!(!tr!("guide.modelroles.lora_desc").is_empty());
     }
 }

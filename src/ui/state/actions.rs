@@ -99,6 +99,7 @@ impl Studio {
             return;
         }
         self.models.verifying_weights = true;
+        self.models.verify_result = None;
         let root = self.settings.models.clone();
         self.notify_notice(tr!("state.verifying", @profile = profile, root.display()));
         let job = cx
@@ -109,8 +110,14 @@ impl Studio {
             let _ = this.update(cx, |u, cx| {
                 u.models.verifying_weights = false;
                 match result {
-                    Ok(message) => u.notify_notice(message),
-                    Err(error) => u.notify_error(error),
+                    Ok(message) => {
+                        u.models.verify_result = Some(message.clone());
+                        u.notify_notice(message);
+                    }
+                    Err(error) => {
+                        u.models.verify_result = Some(error.clone());
+                        u.notify_error(error);
+                    }
                 }
                 cx.notify();
             });
@@ -158,6 +165,7 @@ impl Studio {
                         }
                         if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
                             u.models.download_review = None;
+                            u.models.verify_result = None;
                             u.settings = s;
                             u.persist_settings(cx);
                         }
@@ -263,10 +271,12 @@ impl Studio {
         }
     }
 
-    pub(in crate::ui) fn confirm_delete_work(
+    pub(in crate::ui) fn confirm_delete_job(
         &mut self,
         id: String,
-        file: String,
+        title: String,
+        detail: String,
+        notice: String,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -274,10 +284,9 @@ impl Studio {
             return;
         }
         self.jobs.deleting_work = true;
-        let detail = tr!("ui.delete_work_detail", file.as_str());
         let choice = w.prompt(
             PromptLevel::Warning,
-            tr!("ui.delete_work_title"),
+            &title,
             Some(&detail),
             &[
                 PromptButton::cancel(tr!("common.cancel")),
@@ -291,7 +300,7 @@ impl Studio {
             let result = if choice.await == Ok(1) {
                 Some(
                     cx.background_executor()
-                        .spawn(async move { queue.delete_work(&id) })
+                        .spawn(async move { queue.delete_job(&id) })
                         .await,
                 )
             } else {
@@ -305,7 +314,7 @@ impl Studio {
                         u.jobs.selected_job = None;
                     }
                     match result {
-                        Ok(()) => u.notify_notice(tr!("ui.work_deleted")),
+                        Ok(()) => u.notify_notice(notice),
                         Err(e) => u.notify_error(tr!("ui.delete_work_error", @e = e)),
                     }
                 }

@@ -24,6 +24,11 @@ fn aligned_custom_canvas(width: u32, height: u32) -> (u32, u32) {
     (align(width), align(height))
 }
 
+/// A selected LoRA is only carried into a request when the recipe can use it.
+fn effective_lora(mode: Mode, fast: bool, lora: Option<PathBuf>) -> Option<PathBuf> {
+    lora.filter(|_| mode.supports_lora(fast))
+}
+
 pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) custom_duration: bool,
     pub(in crate::ui) mode: Mode,
@@ -174,14 +179,16 @@ impl GenerationForm {
                 vec![]
             },
             fast: self.fast,
-            lora: self.lora.clone(),
+            lora: effective_lora(self.mode, self.fast, self.lora.clone()),
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{aligned_custom_canvas, manual_canvas_for_timed, timed_canvas_from_manual};
+    use super::{
+        aligned_custom_canvas, effective_lora, manual_canvas_for_timed, timed_canvas_from_manual,
+    };
     use crate::timed::Resolution;
 
     #[test]
@@ -202,6 +209,23 @@ mod tests {
         assert_eq!(aligned_custom_canvas(854, 480), (864, 480));
         assert_eq!(aligned_custom_canvas(960, 544), (960, 544));
         assert_eq!(aligned_custom_canvas(0, 10000), (32, 8192));
+    }
+
+    #[test]
+    fn unsupported_lora_is_dropped_instead_of_entering_the_request() {
+        let lora = Some("adapter.safetensors".into());
+        assert_eq!(
+            effective_lora(crate::model::Mode::TextVideo, false, lora.clone()),
+            lora
+        );
+        assert_eq!(
+            effective_lora(crate::model::Mode::TextVideo, true, lora.clone()),
+            None
+        );
+        assert_eq!(
+            effective_lora(crate::model::Mode::ViggleSwap, false, lora),
+            None
+        );
     }
 }
 
@@ -573,7 +597,7 @@ impl Studio {
         self.form.recipe_select.update(cx, |state, cx| {
             state.set_selected_value(if r.fast { &"fasth3" } else { &"base" }, w, cx);
         });
-        self.form.lora = r.lora.clone();
+        self.form.lora = effective_lora(r.mode, r.fast, r.lora.clone());
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
         self.form.width = field(r.width, w, cx);
         self.form.height = field(r.height, w, cx);

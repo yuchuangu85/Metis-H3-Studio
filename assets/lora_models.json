@@ -1,0 +1,15 @@
+[
+  {
+    "id": "realism-people",
+    "name": "H3 Realism People LoRA",
+    "trigger": "r34l1sm",
+    "files": [
+      {
+        "path": "loras/h3-realism-people-t2v-i2v-r2v.safetensors",
+        "bytes": 131229656,
+        "sha256": "acc529601d2da117fb81179e76c56e488a3beab1171659d305f04fa3655b787e",
+        "url": "https://huggingface.co/fal/MiniMax-H3-Realism-People-LoRA/resolve/039cc8579d7aa357a882d7f4111b25da4f72dccc/h3-realism-people-t2v-i2v-r2v.safetensors"
+      }
+    ]
+  }
+]

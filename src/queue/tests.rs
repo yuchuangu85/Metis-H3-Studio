@@ -341,6 +341,27 @@ fn deleting_finished_video_removes_only_its_files_and_record() {
 }
 
 #[test]
+fn delete_job_removes_entries_of_any_status() {
+    let s = Sandbox::new();
+    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+    let running = insert(&q, &s.0, "wait");
+    until(&q, &running, Status::Running);
+    let queued = insert(&q, &s.0, "ok");
+    q.delete_job(&queued).unwrap();
+    assert!(q.jobs().iter().all(|j| j.id != queued));
+    q.delete_job(&running).unwrap();
+    assert!(q.jobs().iter().all(|j| j.id != running));
+    let failed = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+    q.delete_job(&failed.id).unwrap();
+    assert!(q.jobs().iter().all(|j| j.id != failed.id));
+    let done = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
+    let output = done.output.clone().unwrap();
+    q.delete_job(&done.id).unwrap();
+    assert!(!output.exists());
+    assert!(q.jobs().is_empty());
+}
+
+#[test]
 fn deletion_refuses_live_inputs_and_unsafe_paths() {
     let s = Sandbox::new();
     let q = Queue::open_with(s.0.clone(), fixture).unwrap();

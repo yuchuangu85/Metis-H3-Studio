@@ -200,4 +200,43 @@ impl Queue {
         }
         finish_delete(&sh.dir, &files, false).map_err(|e| tr!("queue.delete_cleanup_error", @e = e))
     }
+
+    /// Remove any queue entry regardless of status. Finished works keep the
+    /// recoverable file deletion above; other records are dropped directly,
+    /// and a running task is cancelled before its record disappears.
+    pub fn delete_job(&self, id: &str) -> Result<(), String> {
+        let sh = &self.0.shared;
+        let mut s = lock(&sh.state);
+        if s.stop {
+            return Err(tr!("queue.exiting").into());
+        }
+        if let Some(e) = &s.fault {
+            return Err(e.clone());
+        }
+        let index = s
+            .jobs
+            .iter()
+            .position(|j| j.id == id)
+            .ok_or(tr!("queue.missing"))?;
+        if s.jobs[index].status == Status::Done {
+            drop(s);
+            return self.delete_work(id);
+        }
+        let previous_cancel = s.cancel.clone();
+        let running = s.jobs[index].status == Status::Running;
+        if running {
+            s.cancel = Some(id.to_owned());
+        }
+        let job = s.jobs.remove(index);
+        if let Err(e) = save(sh, &s.jobs) {
+            s.jobs.insert(index, job);
+            s.cancel = previous_cancel;
+            return Err(e);
+        }
+        if running {
+            sh.wake.notify_all();
+        }
+        sh.changes.mark(JOBS | GALLERY);
+        Ok(())
+    }
 }

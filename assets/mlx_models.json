@@ -1,0 +1,126 @@
+[
+  {
+    "id": "relayvsr-bf16",
+    "name": "RelayVSR BF16",
+    "mode": "RelayVSR",
+    "files": [
+      {
+        "path": "mlx/relayvsr-bf16/generator_bf16.safetensors",
+        "bytes": 10062203720,
+        "sha256": "2a89312ac42833d5177d256d983f55a249ac90c7113a74e43d6afa5e17fbbeca",
+        "url": "https://huggingface.co/mlx-community/RelayVSR-bf16/resolve/346abf743036873e6611b4a64c39af626b9a6ca0/generator_bf16.safetensors"
+      },
+      {
+        "path": "mlx/relayvsr-bf16/decoder_fp32.safetensors",
+        "bytes": 127758984,
+        "sha256": "3c7db6ff198d3d0984fc12d983c62651ff4bccd778e123429bc3ed6900f5cb1f",
+        "url": "https://huggingface.co/mlx-community/RelayVSR-bf16/resolve/346abf743036873e6611b4a64c39af626b9a6ca0/decoder_fp32.safetensors"
+      },
+      {
+        "path": "mlx/relayvsr-bf16/prompt_bf16.safetensors",
+        "bytes": 4194400,
+        "sha256": "09740e596bbe65a819f2df8a1b6786c50601c4f1861fee6c17dabf435ad242a2",
+        "url": "https://huggingface.co/mlx-community/RelayVSR-bf16/resolve/346abf743036873e6611b4a64c39af626b9a6ca0/prompt_bf16.safetensors"
+      },
+      {
+        "path": "mlx/relayvsr-bf16/config.json",
+        "bytes": 2551,
+        "sha256": "550cac5e73d348ef8953b8f402e5717e03d86dc654a2435cb06101930acbc10e",
+        "url": "https://huggingface.co/mlx-community/RelayVSR-bf16/resolve/346abf743036873e6611b4a64c39af626b9a6ca0/config.json"
+      }
+    ]
+  },
+  {
+    "id": "seedvr2-3b-int8",
+    "name": "SeedVR2 3B INT8",
+    "mode": "SeedVR2",
+    "files": [
+      {
+        "path": "mlx/seedvr2-3b-int8/transformer.safetensors",
+        "bytes": 4217529094,
+        "sha256": "4f0d2b3786440d50b94cf7566cd244c4626f3f418d903f75e8422bfd48023dec",
+        "url": "https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8/resolve/9dbcb304916d94b4a9769b588ea28439054ce3bb/transformer.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-3b-int8/vae.safetensors",
+        "bytes": 501324772,
+        "sha256": "a2efbfb38a82a99a9cd16432ca5d564510678d228ce6209692d528aa32285cfb",
+        "url": "https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8/resolve/9dbcb304916d94b4a9769b588ea28439054ce3bb/vae.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-3b-int8/pos_emb.safetensors",
+        "bytes": 594008,
+        "sha256": "d2e06cadb10f1f149b5aa781185b250eb60f0e64327f12efd17886cecc9c2984",
+        "url": "https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8/resolve/9dbcb304916d94b4a9769b588ea28439054ce3bb/pos_emb.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-3b-int8/config.json",
+        "bytes": 247,
+        "sha256": "20000eddfa8854c83d211c3c55d2ea3e36da538cd51191a2bcb9cd0ba42e29fd",
+        "url": "https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8/resolve/9dbcb304916d94b4a9769b588ea28439054ce3bb/config.json"
+      }
+    ]
+  },
+  {
+    "id": "seedvr2-7b-int8",
+    "name": "SeedVR2 7B INT8",
+    "mode": "SeedVR2",
+    "files": [
+      {
+        "path": "mlx/seedvr2-7b-int8/transformer.safetensors",
+        "bytes": 8757682180,
+        "sha256": "2d1d664a2f3179bcaacf230290edfe19e04e0bd53e0d80f47b3eec2a74730007",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-mlx-int8/resolve/a7550ab4800e743825f0127ab211fffac7d7178f/transformer.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-int8/vae.safetensors",
+        "bytes": 501324772,
+        "sha256": "a2efbfb38a82a99a9cd16432ca5d564510678d228ce6209692d528aa32285cfb",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-mlx-int8/resolve/a7550ab4800e743825f0127ab211fffac7d7178f/vae.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-int8/pos_emb.safetensors",
+        "bytes": 594008,
+        "sha256": "d2e06cadb10f1f149b5aa781185b250eb60f0e64327f12efd17886cecc9c2984",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-mlx-int8/resolve/a7550ab4800e743825f0127ab211fffac7d7178f/pos_emb.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-int8/config.json",
+        "bytes": 600,
+        "sha256": "6efca3e1856efad06f5b6e3bf2df90296b314996f7b0d520bc085c7caf81012f",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-mlx-int8/resolve/a7550ab4800e743825f0127ab211fffac7d7178f/config.json"
+      }
+    ]
+  },
+  {
+    "id": "seedvr2-7b-sharp-fp16",
+    "name": "SeedVR2 7B Sharp FP16",
+    "mode": "SeedVR2",
+    "files": [
+      {
+        "path": "mlx/seedvr2-7b-sharp-fp16/transformer.safetensors",
+        "bytes": 16479337469,
+        "sha256": "51f23c3b70998d26ef421ecc7a517f6bc1f46ba22378f8ad42135e0259a7b713",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-sharp-mlx/resolve/560447c04a122928b993324abd7e815174843065/transformer.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-sharp-fp16/vae.safetensors",
+        "bytes": 501324772,
+        "sha256": "a2efbfb38a82a99a9cd16432ca5d564510678d228ce6209692d528aa32285cfb",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-sharp-mlx/resolve/560447c04a122928b993324abd7e815174843065/vae.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-sharp-fp16/pos_emb.safetensors",
+        "bytes": 594008,
+        "sha256": "d2e06cadb10f1f149b5aa781185b250eb60f0e64327f12efd17886cecc9c2984",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-sharp-mlx/resolve/560447c04a122928b993324abd7e815174843065/pos_emb.safetensors"
+      },
+      {
+        "path": "mlx/seedvr2-7b-sharp-fp16/config.json",
+        "bytes": 585,
+        "sha256": "a8116921985b0d9a192fa125d6bcd0ae8744c5bcb9d87ef6067a4d8eab4da5e6",
+        "url": "https://huggingface.co/benc0/SeedVR2-7B-sharp-mlx/resolve/560447c04a122928b993324abd7e815174843065/config.json"
+      }
+    ]
+  }
+]

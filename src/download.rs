@@ -10,7 +10,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
     thread,
     time::Duration,
@@ -24,6 +24,28 @@ pub struct Entry {
 }
 pub fn catalog() -> Vec<Entry> {
     serde_json::from_str(include_str!("../assets/checkpoints.json")).expect("checked-in catalog")
+}
+#[derive(Clone, Deserialize, Debug)]
+pub struct MlxModel {
+    pub id: String,
+    pub name: String,
+    pub mode: crate::model::Mode,
+    pub files: Vec<Entry>,
+}
+pub fn mlx_models() -> Vec<MlxModel> {
+    serde_json::from_str(include_str!("../assets/mlx_models.json"))
+        .expect("checked-in MLX model catalog")
+}
+#[derive(Clone, Deserialize, Debug)]
+pub struct LoraModel {
+    pub id: String,
+    pub name: String,
+    pub trigger: String,
+    pub files: Vec<Entry>,
+}
+pub fn lora_models() -> Vec<LoraModel> {
+    serde_json::from_str(include_str!("../assets/lora_models.json"))
+        .expect("checked-in LoRA catalog")
 }
 pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
     if !root.is_absolute() {
@@ -64,6 +86,24 @@ pub fn plan_path(root: &Path, path: &str) -> Result<Vec<Entry>, String> {
     require_missing(&p)?;
     Ok(vec![entry])
 }
+pub fn plan_model(root: &Path, model: &MlxModel) -> Result<Vec<Entry>, String> {
+    plan_entries(root, &model.files)
+}
+pub fn plan_entries(root: &Path, files: &[Entry]) -> Result<Vec<Entry>, String> {
+    if !root.is_absolute() {
+        return Err(tr!("download.01").into());
+    }
+    let mut needs = vec![];
+    for entry in files {
+        let p = root.join(&entry.path);
+        if crate::backend::file(&p) {
+            continue;
+        }
+        require_missing(&p)?;
+        needs.push(entry.clone());
+    }
+    Ok(needs)
+}
 fn require_missing(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() && m.len() == 0 => {
@@ -93,6 +133,7 @@ pub struct Progress {
 #[derive(Debug, Default, Clone)]
 pub struct Snapshot {
     pub active: bool,
+    pub paused: bool,
     pub text: String,
     pub progress: Option<Progress>,
 }
@@ -103,23 +144,60 @@ pub(crate) struct Update {
 pub struct Downloads {
     changes: Changes,
     view: Arc<Mutex<Snapshot>>,
-    cancel: Arc<AtomicBool>,
+    stop: Arc<AtomicU8>,
+    job: Option<(PathBuf, Vec<Entry>)>,
     worker: Option<thread::JoinHandle<()>>,
 }
+const STOP_NONE: u8 = 0;
+const STOP_PAUSE: u8 = 1;
+const STOP_CANCEL: u8 = 2;
 impl Downloads {
     pub fn new(changes: Changes) -> Self {
         Self {
             changes,
             view: Default::default(),
-            cancel: Default::default(),
+            stop: Default::default(),
+            job: None,
             worker: None,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
         crate::storage::lock(&self.view).clone()
     }
-    pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Release)
+    pub fn pause(&self) {
+        let _ =
+            self.stop
+                .compare_exchange(STOP_NONE, STOP_PAUSE, Ordering::AcqRel, Ordering::Acquire);
+    }
+    pub fn resume(&mut self) -> Result<(), String> {
+        if !self.snapshot().paused {
+            return Err(tr!("download.03").into());
+        }
+        let Some((root, items)) = self.job.clone() else {
+            return Err(tr!("download.03").into());
+        };
+        let missing: Vec<_> = items
+            .into_iter()
+            .filter(|entry| !crate::backend::file(&root.join(&entry.path)))
+            .collect();
+        self.start(root, missing)
+    }
+    pub fn cancel(&mut self) {
+        let snapshot = self.snapshot();
+        if snapshot.active {
+            self.stop.store(STOP_CANCEL, Ordering::Release);
+        } else if snapshot.paused {
+            if let Some((root, items)) = self.job.take() {
+                discard_parts(&root, &items);
+            }
+            *crate::storage::lock(&self.view) = Snapshot {
+                active: false,
+                paused: false,
+                text: tr!("download.cancelled").into(),
+                progress: None,
+            };
+            self.changes.mark(MODELS);
+        }
     }
     pub fn start(&mut self, root: PathBuf, items: Vec<Entry>) -> Result<(), String> {
         if self.snapshot().active {
@@ -131,9 +209,10 @@ impl Downloads {
         if let Some(h) = self.worker.take() {
             let _ = h.join();
         }
-        self.cancel.store(false, Ordering::Release);
+        self.stop.store(STOP_NONE, Ordering::Release);
         *crate::storage::lock(&self.view) = Snapshot {
             active: true,
+            paused: false,
             text: tr!("download.05").into(),
             progress: items.first().map(|e| Progress {
                 path: e.path.clone(),
@@ -141,7 +220,8 @@ impl Downloads {
                 total: e.bytes,
             }),
         };
-        let cancel = self.cancel.clone();
+        self.job = Some((root.clone(), items.clone()));
+        let stop = self.stop.clone();
         let view = self.view.clone();
         let changes = self.changes.clone();
         changes.mark(MODELS);
@@ -155,12 +235,30 @@ impl Downloads {
                     changes.mark(MODELS);
                 }
             };
-            let result = transfer(&root, &items, &cancel, &update);
-            *crate::storage::lock(&view) = Snapshot {
-                active: false,
-                text: result.unwrap_or_else(|e| e),
-                progress: None,
-            };
+            let result = transfer(&root, &items, &stop, &update);
+            let failed = result.is_err();
+            let stopped = stop.load(Ordering::Acquire);
+            if failed && stopped == STOP_PAUSE {
+                let mut view = crate::storage::lock(&view);
+                view.active = false;
+                view.paused = true;
+                view.text = tr!("download.paused").into();
+            } else if failed && stopped == STOP_CANCEL {
+                discard_parts(&root, &items);
+                *crate::storage::lock(&view) = Snapshot {
+                    active: false,
+                    paused: false,
+                    text: tr!("download.cancelled").into(),
+                    progress: None,
+                };
+            } else {
+                *crate::storage::lock(&view) = Snapshot {
+                    active: false,
+                    paused: false,
+                    text: result.unwrap_or_else(|e| e),
+                    progress: None,
+                };
+            }
             changes.mark(MODELS);
         }));
         Ok(())
@@ -168,10 +266,18 @@ impl Downloads {
 }
 impl Drop for Downloads {
     fn drop(&mut self) {
-        self.cancel();
+        if self.snapshot().active {
+            self.stop.store(STOP_PAUSE, Ordering::Release);
+        }
         if let Some(h) = self.worker.take() {
             let _ = h.join();
         }
+    }
+}
+fn discard_parts(root: &Path, items: &[Entry]) {
+    let staging = root.join(".metis-downloads");
+    for entry in items {
+        let _ = fs::remove_file(staging.join(format!("{}.part", entry.sha256)));
     }
 }
 fn free_bytes(root: &Path) -> Option<u64> {
@@ -195,7 +301,7 @@ fn free_bytes(root: &Path) -> Option<u64> {
 }
 fn run(
     mut cmd: Command,
-    cancel: &AtomicBool,
+    stop: &AtomicU8,
     tick: impl Fn(),
     capture: bool,
 ) -> Result<Vec<u8>, String> {
@@ -208,7 +314,7 @@ fn run(
         .stderr(Stdio::null());
     let mut p = cmd.spawn().map_err(|e| e.to_string())?;
     loop {
-        if cancel.load(Ordering::Acquire) {
+        if stop.load(Ordering::Acquire) != STOP_NONE {
             let _ = p.kill();
             let _ = p.wait();
             return Err(tr!("download.06").into());
@@ -243,7 +349,7 @@ fn run(
 pub(crate) fn transfer(
     root: &Path,
     items: &[Entry],
-    cancel: &AtomicBool,
+    stop: &AtomicU8,
     update: &impl Fn(Update),
 ) -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
@@ -301,7 +407,7 @@ pub(crate) fn transfer(
             .arg(&e.url);
             run(
                 cmd,
-                cancel,
+                stop,
                 || {
                     update(Update {
                         text: format!(
@@ -335,7 +441,7 @@ pub(crate) fn transfer(
         });
         let mut hash = Command::new("/usr/bin/shasum");
         hash.args(["-a", "256"]).arg(&p);
-        let output = run(hash, cancel, || {}, true)?;
+        let output = run(hash, stop, || {}, true)?;
         if String::from_utf8_lossy(&output).split_whitespace().next() != Some(&e.sha256) {
             let _ = fs::remove_file(&p);
             return Err(tr!("download.13", e.path.as_str()));
@@ -421,7 +527,7 @@ mod tests {
         };
         let p = stage.join(format!("{}.part", e.sha256));
         fs::write(&p, b"bad").unwrap();
-        let c = AtomicBool::new(false);
+        let c = AtomicU8::new(0);
         assert!(transfer(&root, &[e.clone()], &c, &|_| {}).is_err());
         assert!(!root.join(&e.path).exists());
         fs::write(&p, b"abc").unwrap();
@@ -487,16 +593,11 @@ mod tests {
         };
         fs::write(stage.join(format!("{}.part", e.sha256)), b"abc").unwrap();
         let updates = std::cell::RefCell::new(Vec::new());
-        transfer(
-            &root,
-            std::slice::from_ref(&e),
-            &AtomicBool::new(false),
-            &|u| {
-                if let Some(progress) = u.progress {
-                    updates.borrow_mut().push((u.text, progress));
-                }
-            },
-        )
+        transfer(&root, std::slice::from_ref(&e), &AtomicU8::new(0), &|u| {
+            if let Some(progress) = u.progress {
+                updates.borrow_mut().push((u.text, progress));
+            }
+        })
         .unwrap();
         let updates = updates.into_inner();
         let (text, progress) = updates.last().unwrap();
@@ -514,6 +615,88 @@ mod tests {
                 .iter()
                 .all(|(_, p)| p.path == e.path && p.total == 3)
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mlx_model_manifest_is_pinned_and_plannable() {
+        let models = mlx_models();
+        assert_eq!(models.len(), 4);
+        assert_eq!(models[0].mode, crate::model::Mode::RelayVSR);
+        for model in &models {
+            assert_eq!(model.files.len(), 4);
+            for file in &model.files {
+                assert!(file.path.starts_with(&format!("mlx/{}/", model.id)));
+                assert!(file.bytes > 0);
+                assert_eq!(file.sha256.len(), 64);
+                assert!(file.url.contains("/resolve/"));
+                assert!(file.url.ends_with(file.path.rsplit("/").next().unwrap()));
+            }
+        }
+        let root = std::env::temp_dir().join(format!("metis-mlx-plan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let needs = plan_model(&root, &models[0]).unwrap();
+        assert_eq!(needs.len(), 4);
+        assert_eq!(needs[0].path, models[0].files[0].path);
+    }
+
+    #[test]
+    fn lora_manifest_is_pinned_and_plannable() {
+        let models = lora_models();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].trigger, "r34l1sm");
+        for model in &models {
+            assert!(!model.files.is_empty());
+            for file in &model.files {
+                assert!(file.path.starts_with("loras/"));
+                assert!(file.bytes > 0);
+                assert_eq!(file.sha256.len(), 64);
+                assert!(file.url.contains("/resolve/"));
+                assert!(file.url.ends_with(file.path.rsplit('/').next().unwrap()));
+            }
+        }
+        let root = std::env::temp_dir().join(format!("metis-lora-plan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let needs = plan_entries(&root, &models[0].files).unwrap();
+        assert_eq!(needs.len(), 1);
+        assert_eq!(needs[0].path, models[0].files[0].path);
+    }
+
+    #[test]
+    fn pause_keeps_partial_while_cancel_discards_it() {
+        let root =
+            std::env::temp_dir().join(format!("metis-download-pause-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let stage = root.join(".metis-downloads");
+        fs::create_dir_all(&stage).unwrap();
+        let entry = Entry {
+            path: "weights/sample-pause".into(),
+            bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            url: String::new(),
+        };
+        let part = stage.join(format!("{}.part", entry.sha256));
+        fs::write(&part, b"ab").unwrap();
+        let changes = Changes::default();
+        let mut downloads = Downloads::new(changes);
+        *crate::storage::lock(&downloads.view) = Snapshot {
+            active: false,
+            paused: true,
+            text: tr!("download.paused").into(),
+            progress: Some(Progress {
+                path: entry.path.clone(),
+                downloaded: 2,
+                total: 3,
+            }),
+        };
+        downloads.job = Some((root.clone(), vec![entry.clone()]));
+        assert_eq!(downloads.stop.load(Ordering::Acquire), STOP_NONE);
+        assert!(part.exists());
+        downloads.cancel();
+        assert!(!part.exists());
+        assert!(!downloads.snapshot().paused);
+        assert_eq!(downloads.snapshot().progress, None);
+        assert!(downloads.resume().is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -696,16 +696,7 @@ fn thin_scrollbar(id: &'static str, handle: &ScrollHandle) -> Div {
             .id(id)
             .mode(ScrollbarMode::Always)
             .viewport_from_layout()
-            .styles(|styles| {
-                let thumb = |style: gpui_kit::component::scroll::ScrollbarThumbStyle| {
-                    style.width(px(4.)).inset(px(2.)).radius(px(2.))
-                };
-                styles
-                    .track(|style| style.width(px(8.)))
-                    .thumb(thumb)
-                    .thumb_hover(thumb)
-                    .thumb_active(thumb)
-            }),
+            .styles(thin_scrollbar_styles),
     )
 }
 
@@ -725,6 +716,9 @@ impl Studio {
                 .child(self.status_bar(cx))
                 .when(self.notifications.open, |p| {
                     p.child(self.notification_overlay(cx))
+                })
+                .when(self.workspace.prompt_templates_open, |p| {
+                    p.child(self.prompt_template_overlay(cx))
                 });
         }
         let width: f32 = window.viewport_size().width.into();
@@ -741,6 +735,9 @@ impl Studio {
             .child(self.status_bar(cx))
             .when(self.notifications.open, |p| {
                 p.child(self.notification_overlay(cx))
+            })
+            .when(self.workspace.prompt_templates_open, |p| {
+                p.child(self.prompt_template_overlay(cx))
             })
     }
 

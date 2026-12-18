@@ -85,18 +85,15 @@ impl Studio {
                 ));
             }
         }
-        if !gallery && j.status == Status::Done {
+        if !gallery {
             actions = actions.child(self.delete_work_button(j, cx));
         }
         actions
     }
 
     pub(super) fn delete_work_button(&self, j: &Job, cx: &Context<Self>) -> Div {
-        let Some(output) = &j.output else {
-            return div();
-        };
         let id = j.id.clone();
-        let file = output.display().to_string();
+        let (title, detail, notice) = Self::delete_confirmation(j);
         let theme = cx.theme();
         let color = theme.button_danger_foreground;
         let hover = theme.button_danger_hover;
@@ -114,11 +111,40 @@ impl Studio {
                 .text_color(color)
                 .hover(move |s| s.bg(hover))
                 .on_click(cx.listener(move |u, _, w, cx| {
-                    u.confirm_delete_work(id.clone(), file.clone(), w, cx);
+                    u.confirm_delete_job(
+                        id.clone(),
+                        title.clone(),
+                        detail.clone(),
+                        notice.clone(),
+                        w,
+                        cx,
+                    );
                 }))
                 .child(glyph(IconName::Trash, 14., color))
                 .child(tr!("ui.delete_work")),
         )
+    }
+
+    pub(super) fn delete_confirmation(j: &Job) -> (String, String, String) {
+        if let Some(output) = &j.output {
+            (
+                tr!("ui.delete_work_title").to_owned(),
+                tr!("ui.delete_work_detail", output.display().to_string()),
+                tr!("ui.work_deleted").to_owned(),
+            )
+        } else if j.status == Status::Running {
+            (
+                tr!("ui.delete_task_title").to_owned(),
+                tr!("ui.delete_task_running_detail").to_owned(),
+                tr!("ui.task_deleted").to_owned(),
+            )
+        } else {
+            (
+                tr!("ui.delete_task_title").to_owned(),
+                tr!("ui.delete_task_detail").to_owned(),
+                tr!("ui.task_deleted").to_owned(),
+            )
+        }
     }
 
     pub(super) fn copy_prompt_button(&self, j: &Job, cx: &Context<Self>) -> impl IntoElement {
@@ -158,6 +184,26 @@ impl Studio {
                 j.request.width,
                 j.request.height,
                 j.request.steps
+            )
+        }
+    }
+    /// Split the combined spec line into independently aligned table columns.
+    pub(super) fn job_spec_columns(r: &Request) -> (String, String) {
+        if r.mode.upscale() {
+            (
+                format!("{}×", r.advanced.scale),
+                if backend::image_output(r) {
+                    "PNG".to_owned()
+                } else {
+                    tr!("ui.keep_fps").to_owned()
+                },
+            )
+        } else if r.mode == Mode::RefModBake {
+            (tr!("ui.reusable_refmod").to_owned(), String::new())
+        } else {
+            (
+                format!("{} × {}", r.width, r.height),
+                tr!("ui.job_steps", r.steps),
             )
         }
     }

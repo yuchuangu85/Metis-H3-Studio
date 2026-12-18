@@ -79,6 +79,10 @@ impl Studio {
             let cancel_button_id = format!("queue-cancel-{}", job.id);
             let cancellable = matches!(job.status, Status::Running | Status::Queued);
             let selected_job = self.jobs.selected_job.as_deref() == Some(job.id.as_str());
+            let (resolution, steps) = Self::job_spec_columns(&job.request);
+            let elapsed = elapsed_label(job);
+            let (delete_title, delete_detail, delete_notice) = Self::delete_confirmation(job);
+            let delete_id = job.id.clone();
             rows = rows.child(
                 div()
                     .id(format!("queue-row-{}", job.id))
@@ -142,34 +146,70 @@ impl Studio {
                     )
                     .child(
                         div()
-                            .w(px(190.))
+                            .w(px(96.))
+                            .flex_shrink_0()
                             .text_size(px(10.5))
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(Self::job_specs(job)),
+                            .child(resolution),
                     )
-                    .when_some(elapsed_label(job), |p, elapsed| {
-                        p.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .flex_shrink_0()
-                                .text_size(px(10.5))
-                                .text_color(theme.muted_foreground)
-                                .child(glyph(IconName::Clock, 11., theme.muted_foreground))
-                                .child(tr!("ui.elapsed", @time = elapsed)),
-                        )
-                    })
-                    .when(cancellable, |p| {
-                        p.child(small_icon_button(
-                            cancel_button_id,
-                            IconName::CircleX,
-                            tr!("ui.cancel_task"),
-                            cx,
-                            move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
-                        ))
-                    }),
+                    .child(
+                        div()
+                            .w(px(66.))
+                            .flex_shrink_0()
+                            .text_size(px(10.5))
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(steps),
+                    )
+                    .child(
+                        div()
+                            .w(px(88.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_size(px(10.5))
+                            .text_color(theme.muted_foreground)
+                            .when_some(elapsed, |p, elapsed| {
+                                p.child(glyph(IconName::Clock, 11., theme.muted_foreground))
+                                    .child(tr!("ui.elapsed", @time = elapsed))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .w(px(46.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(2.))
+                            .when(cancellable, |p| {
+                                p.child(small_icon_button(
+                                    cancel_button_id,
+                                    IconName::CircleX,
+                                    tr!("ui.cancel_task"),
+                                    cx,
+                                    move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
+                                ))
+                            })
+                            .child(small_icon_button(
+                                format!("queue-delete-{}", job.id),
+                                IconName::Trash,
+                                tr!("ui.delete_work"),
+                                cx,
+                                move |u, _, w, cx| {
+                                    u.confirm_delete_job(
+                                        delete_id.clone(),
+                                        delete_title.clone(),
+                                        delete_detail.clone(),
+                                        delete_notice.clone(),
+                                        w,
+                                        cx,
+                                    );
+                                },
+                            )),
+                    ),
             );
         }
 

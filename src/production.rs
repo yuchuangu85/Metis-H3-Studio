@@ -4,7 +4,7 @@ use crate::{
     download::{self, Entry},
 };
 use serde::Serialize;
-use std::{fs::File, path::Path, process::Command, sync::atomic::AtomicBool};
+use std::{fs::File, path::Path, process::Command, sync::atomic::AtomicU8};
 
 fn entries(profile: &str) -> Result<Vec<Entry>, String> {
     let extras: &[&str] = match profile {
@@ -136,7 +136,7 @@ pub fn run(profile: &str, root: &Path, install_from: Option<&str>) -> Result<(),
         }
         if !pending.is_empty() {
             let last = std::cell::RefCell::new(String::new());
-            let msg = download::transfer(root, &pending, &AtomicBool::new(false), &|s| {
+            let msg = download::transfer(root, &pending, &AtomicU8::new(0), &|s| {
                 if *last.borrow() != s.text {
                     eprintln!("{}", s.text);
                     last.replace(s.text);

@@ -83,4 +83,93 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.92", "guide.93"),
         ],
     },
+    Section {
+        title: "guide.modelroles",
+        entries: &[
+            ("guide.modelroles.fl", "guide.modelroles.fl_desc"),
+            ("guide.modelroles.rf", "guide.modelroles.rf_desc"),
+            ("guide.modelroles.viggle", "guide.modelroles.viggle_desc"),
+            (
+                "guide.modelroles.viggle_edit",
+                "guide.modelroles.viggle_edit_desc",
+            ),
+            ("guide.modelroles.image", "guide.modelroles.image_desc"),
+            ("guide.modelroles.te", "guide.modelroles.te_desc"),
+            ("guide.modelroles.av", "guide.modelroles.av_desc"),
+            ("guide.modelroles.vv", "guide.modelroles.vv_desc"),
+            ("guide.modelroles.fv", "guide.modelroles.fv_desc"),
+            ("guide.modelroles.iv", "guide.modelroles.iv_desc"),
+            ("guide.modelroles.fast", "guide.modelroles.fast_desc"),
+            (
+                "guide.modelroles.relayvsr",
+                "guide.modelroles.relayvsr_desc",
+            ),
+            (
+                "guide.modelroles.seedvr2_3b",
+                "guide.modelroles.seedvr2_3b_desc",
+            ),
+            (
+                "guide.modelroles.seedvr2_7b",
+                "guide.modelroles.seedvr2_7b_desc",
+            ),
+            (
+                "guide.modelroles.seedvr2_7b_sharp",
+                "guide.modelroles.seedvr2_7b_sharp_desc",
+            ),
+            (
+                "guide.modelroles.download",
+                "guide.modelroles.download_desc",
+            ),
+            ("guide.modelroles.lora", "guide.modelroles.lora_desc"),
+        ],
+    },
+];
+
+pub(super) struct PromptTemplate {
+    pub title: &'static str,
+    pub tag: &'static str,
+    pub text: &'static str,
+}
+
+pub(super) const PROMPT_TEMPLATES: &[PromptTemplate] = &[
+    PromptTemplate {
+        title: "prompt_template.cinematic_title",
+        tag: "prompt_template.cinematic_tag",
+        text: "prompt_template.cinematic_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.timeline_title",
+        tag: "prompt_template.timeline_tag",
+        text: "prompt_template.timeline_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.first_last_title",
+        tag: "prompt_template.first_last_tag",
+        text: "prompt_template.first_last_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.reference_title",
+        tag: "prompt_template.reference_tag",
+        text: "prompt_template.reference_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.photo_title",
+        tag: "prompt_template.photo_tag",
+        text: "prompt_template.photo_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.product_title",
+        tag: "prompt_template.product_tag",
+        text: "prompt_template.product_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.dialogue_title",
+        tag: "prompt_template.dialogue_tag",
+        text: "prompt_template.dialogue_text",
+    },
+    PromptTemplate {
+        title: "prompt_template.swap_title",
+        tag: "prompt_template.swap_tag",
+        text: "prompt_template.swap_text",
+    },
 ];
