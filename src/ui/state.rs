@@ -244,6 +244,10 @@ impl Studio {
                     this.form.steps = field(steps, window, cx);
                     if this.form.fast {
                         this.form.lora = None;
+                        this.form.lora_enabled = true;
+                    } else if this.form.lora.is_none() {
+                        this.form.lora = downloaded_lora(&this.settings.models);
+                        this.form.lora_enabled = true;
                     }
                     cx.notify();
                 }
@@ -264,6 +268,7 @@ impl Studio {
                 }
             },
         );
+        let initial_lora = downloaded_lora(&settings.models);
         Self {
             _refresh_task: refresh_task,
             queue,
@@ -309,7 +314,8 @@ impl Studio {
                 last: None,
                 refs: vec![],
                 fast: false,
-                lora: None,
+                lora: initial_lora,
+                lora_enabled: true,
                 _subscriptions: vec![
                     mode_subscription,
                     duration_subscription,

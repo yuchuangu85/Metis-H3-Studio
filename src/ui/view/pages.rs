@@ -630,6 +630,7 @@ impl Studio {
         }
         match self.workspace.settings_section {
             SettingsSection::General => self.general_settings(cx),
+            SettingsSection::About => self.about_settings(cx),
         }
     }
 
@@ -646,7 +647,10 @@ impl Studio {
         } else {
             tr!("settings.engine_missing")
         };
-        let general_active = self.workspace.page == Page::Preferences;
+        let general_active = self.workspace.page == Page::Preferences
+            && self.workspace.settings_section == SettingsSection::General;
+        let about_active = self.workspace.page == Page::Preferences
+            && self.workspace.settings_section == SettingsSection::About;
         div()
             .w(px(208.))
             .h_full()
@@ -706,6 +710,17 @@ impl Studio {
                         self.workspace.page == Page::Setup,
                         cx,
                         |u, _, _, cx| u.open_aux(Page::Setup, cx),
+                    ))
+                    .child(settings_nav_item(
+                        "settings-about",
+                        IconName::Info,
+                        tr!("ui.about"),
+                        about_active,
+                        cx,
+                        |u, _, _, cx| {
+                            u.workspace.settings_section = SettingsSection::About;
+                            u.open_aux(Page::Preferences, cx);
+                        },
                     )),
             )
             .child(div().flex_1())
@@ -803,6 +818,128 @@ impl Studio {
             )
     }
 
+    fn about_settings(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let version = env!("CARGO_PKG_VERSION");
+        let engine = &crate::config::MMH3_SHA[..7];
+        let platform = if cfg!(target_arch = "aarch64") {
+            "macOS · Apple Silicon".to_owned()
+        } else {
+            format!("macOS · {}", std::env::consts::ARCH)
+        };
+        let info_row = |label: &str, value: String| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.))
+                .px(px(16.))
+                .py(px(10.))
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .child(label.to_owned()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme.foreground)
+                        .child(value),
+                )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(settings_header(
+                cx,
+                IconName::Info,
+                tr!("ui.about"),
+                tr!("ui.about_description"),
+            ))
+            .child(
+                settings_panel(cx)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(14.))
+                            .p(px(18.))
+                            .child(
+                                div()
+                                    .size(px(46.))
+                                    .rounded(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_shrink_0()
+                                    .bg(theme.link.opacity(0.12))
+                                    .child(glyph(IconName::Sparkles, 22., theme.link)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(3.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Metis H3 Studio"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme.muted_foreground)
+                                            .child(tr!("ui.subtitle")),
+                                    ),
+                            )
+                            .child(badge(cx, format!("v{version}"))),
+                    )
+                    .child(info_row(tr!("ui.about_version"), version.to_owned()))
+                    .child(info_row(
+                        tr!("ui.about_engine"),
+                        format!("mmh3 · {engine}"),
+                    ))
+                    .child(info_row(tr!("ui.about_platform"), platform))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme.muted_foreground)
+                                    .line_clamp(2)
+                                    .child(tr!("ui.about_license_text")),
+                            )
+                            .child(row().child(btn(
+                                "about-model-license",
+                                tr!("ui.model_license"),
+                                false,
+                                cx,
+                                |_, _, _| {
+                                    if let Ok(mut c) = Command::new("/usr/bin/open")
+                                        .arg("https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE")
+                                        .spawn()
+                                    {
+                                        std::thread::spawn(move || {
+                                            let _ = c.wait();
+                                        });
+                                    }
+                                },
+                            ))),
+                    ),
+            )
+    }
     pub(super) fn setup(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let engine_ready = backend::executable(&self.settings.engine);
@@ -1901,6 +2038,7 @@ impl Studio {
                                 .files
                                 .first()
                                 .map(|file| self.settings.models.join(&file.path));
+                            self.form.lora_enabled = true;
                         }
                     }
                     Err(e) => self.notify_error(e),

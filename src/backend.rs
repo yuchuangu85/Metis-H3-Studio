@@ -172,14 +172,15 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
     } else {
         c.arg("--frames").arg(r.frames.to_string());
     }
-    for (k, p) in [
-        ("--first-frame", &r.first),
-        ("--last-frame", &r.last),
-        ("--lora", &r.lora),
-    ] {
+    for (k, p) in [("--first-frame", &r.first), ("--last-frame", &r.last)] {
         if let Some(p) = p {
             c.arg(k).arg(p);
         }
+    }
+    if r.lora_enabled
+        && let Some(lora) = &r.lora
+    {
+        c.arg("--lora").arg(lora);
     }
     if r.mode == Mode::RefModVideo {
         for (p, n) in std::iter::once((

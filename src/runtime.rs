@@ -177,6 +177,31 @@ mod tests {
         r.steps = 4;
         assert!(args(&r).contains(&"--patch".into()));
     }
+
+    #[test]
+    fn lora_enabled_flag_controls_the_lora_argument_and_validation() {
+        let lora = std::env::temp_dir().join(format!(
+            "metis-lora-command-{}.safetensors",
+            std::process::id()
+        ));
+        std::fs::write(&lora, b"fixture").unwrap();
+        let mut r = req();
+        r.lora = Some(lora.clone());
+        r.lora_enabled = true;
+        assert!(
+            args(&r)
+                .windows(2)
+                .any(|p| p[0] == "--lora" && p[1] == lora.to_string_lossy())
+        );
+        r.lora_enabled = false;
+        assert!(!args(&r).iter().any(|p| p == "--lora"));
+        r.fast = true;
+        r.steps = 4;
+        assert!(crate::validation::validate(&r).is_ok());
+        r.lora_enabled = true;
+        assert!(crate::validation::validate(&r).is_err());
+        std::fs::remove_file(lora).unwrap();
+    }
     #[test]
     fn post_upscale_requires_a_generated_source_and_an_upscaler() {
         let mut r = req();

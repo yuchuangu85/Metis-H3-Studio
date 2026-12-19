@@ -47,6 +47,12 @@ pub struct Request {
     pub references: Vec<PathBuf>,
     pub fast: bool,
     pub lora: Option<PathBuf>,
+    /// Whether the selected LoRA is applied for this request.
+    #[serde(default = "lora_enabled_default")]
+    pub lora_enabled: bool,
+}
+fn lora_enabled_default() -> bool {
+    true
 }
 
 impl Default for Request {
@@ -65,6 +71,7 @@ impl Default for Request {
             references: vec![],
             fast: false,
             lora: None,
+            lora_enabled: true,
         }
     }
 }
@@ -138,5 +145,22 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"engine":"/e","models":"/m","outputs":"/o"}"#).unwrap();
         assert!(!settings.reuse_model);
+    }
+
+    #[test]
+    fn old_requests_default_lora_enabled_and_disabled_round_trips() {
+        let mut value = serde_json::to_value(Request::default()).unwrap();
+        value.as_object_mut().unwrap().remove("lora_enabled");
+        let old: Request = serde_json::from_value(value).unwrap();
+        assert!(old.lora_enabled);
+        let request = Request {
+            lora: Some("adapter.safetensors".into()),
+            lora_enabled: false,
+            ..Default::default()
+        };
+        let restored: Request =
+            serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
+        assert!(!restored.lora_enabled);
+        assert_eq!(restored.lora, request.lora);
     }
 }

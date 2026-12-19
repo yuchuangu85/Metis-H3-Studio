@@ -54,6 +54,7 @@ pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) refs: Vec<PathBuf>,
     pub(in crate::ui) fast: bool,
     pub(in crate::ui) lora: Option<PathBuf>,
+    pub(in crate::ui) lora_enabled: bool,
     pub(in crate::ui) _subscriptions: Vec<Subscription>,
 }
 
@@ -180,6 +181,7 @@ impl GenerationForm {
             },
             fast: self.fast,
             lora: effective_lora(self.mode, self.fast, self.lora.clone()),
+            lora_enabled: self.lora_enabled,
         })
     }
 }
@@ -406,7 +408,12 @@ impl Studio {
         self.form.post_select.update(cx, |state, cx| {
             state.set_selected_value(&None, w, cx);
         });
-        self.form.lora = None;
+        self.form.lora = if m.supports_lora(keep_fast) {
+            downloaded_lora(&self.settings.models)
+        } else {
+            None
+        };
+        self.form.lora_enabled = true;
         self.form.refs.clear();
         self.form.workflow = Default::default();
         self.form.custom_duration = false;
@@ -598,6 +605,7 @@ impl Studio {
             state.set_selected_value(if r.fast { &"fasth3" } else { &"base" }, w, cx);
         });
         self.form.lora = effective_lora(r.mode, r.fast, r.lora.clone());
+        self.form.lora_enabled = r.lora_enabled;
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
         self.form.width = field(r.width, w, cx);
         self.form.height = field(r.height, w, cx);

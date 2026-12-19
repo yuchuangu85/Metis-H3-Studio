@@ -13,6 +13,13 @@ impl NotificationKind {
             Self::Error => "ui.notification_error",
         }
     }
+    fn severity(self) -> u8 {
+        match self {
+            Self::Notice => 0,
+            Self::Warning => 1,
+            Self::Error => 2,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +69,13 @@ impl NotificationsState {
     pub(in crate::ui) fn close(&mut self) {
         self.open = false;
     }
+    /// Highest severity among the current notifications, used for the bell tone.
+    pub(in crate::ui) fn highest_kind(&self) -> Option<NotificationKind> {
+        self.items
+            .iter()
+            .map(|item| item.kind)
+            .max_by_key(|kind| kind.severity())
+    }
 }
 
 #[cfg(test)]
@@ -98,5 +112,19 @@ mod tests {
             "ui.notification_warning"
         );
         assert_eq!(NotificationKind::Error.label_key(), "ui.notification_error");
+    }
+
+    #[test]
+    fn highest_notification_kind_follows_severity() {
+        let mut state = NotificationsState::default();
+        assert_eq!(state.highest_kind(), None);
+        state.push(NotificationKind::Notice, "notice");
+        assert_eq!(state.highest_kind(), Some(NotificationKind::Notice));
+        state.push(NotificationKind::Warning, "warning");
+        assert_eq!(state.highest_kind(), Some(NotificationKind::Warning));
+        state.push(NotificationKind::Notice, "another notice");
+        assert_eq!(state.highest_kind(), Some(NotificationKind::Warning));
+        state.push(NotificationKind::Error, "error");
+        assert_eq!(state.highest_kind(), Some(NotificationKind::Error));
     }
 }

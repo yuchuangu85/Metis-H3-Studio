@@ -228,10 +228,22 @@ impl Studio {
     fn notification_button(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let active = self.notifications.open;
-        let color = if active {
+        let severity = self.notifications.highest_kind();
+        let severity_color = severity.map(|kind| match kind {
+            NotificationKind::Notice => theme.success,
+            NotificationKind::Warning => theme.warning,
+            NotificationKind::Error => theme.danger,
+        });
+        let color = severity_color.unwrap_or(if active {
             theme.link
         } else {
             theme.muted_foreground
+        });
+        let badge_text = match severity {
+            Some(NotificationKind::Error) => theme.danger_foreground,
+            Some(NotificationKind::Warning) => theme.warning_foreground,
+            Some(NotificationKind::Notice) => theme.success_foreground,
+            None => theme.danger_foreground,
         };
         let label = tr!("ui.notifications");
         let unread = self.notifications.unread;
@@ -271,7 +283,7 @@ impl Studio {
                         .h(px(14.))
                         .px(px(3.))
                         .rounded_full()
-                        .bg(theme.danger)
+                        .bg(severity_color.unwrap_or(theme.danger))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -279,7 +291,7 @@ impl Studio {
                             div()
                                 .text_size(px(8.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.danger_foreground)
+                                .text_color(badge_text)
                                 .child(count),
                         ),
                 )
@@ -396,7 +408,14 @@ impl Studio {
                     .px(px(12.))
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(glyph(IconName::Bell, 14., theme.link))
+                    .child(glyph(
+                        IconName::Bell,
+                        14.,
+                        self.notifications
+                            .highest_kind()
+                            .map(|kind| notification_tone(kind, cx).1)
+                            .unwrap_or(theme.link),
+                    ))
                     .child(
                         div()
                             .flex_1()

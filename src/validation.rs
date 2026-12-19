@@ -68,7 +68,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         }
     }
     if r.mode == Mode::ViggleSwap
-        && (r.steps != r.mode.default_steps() || r.fast || r.lora.is_some())
+        && (r.steps != r.mode.default_steps() || r.fast || (r.lora_enabled && r.lora.is_some()))
     {
         return Err(tr!("backend.22").into());
     }
@@ -99,7 +99,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         return Err(tr!("backend.26").into());
     }
     if r.fast && (!r.mode.supports_fast() || !Mode::step_enabled(r.steps, true))
-        || (r.lora.is_some() && !r.mode.supports_lora(r.fast))
+        || (r.lora_enabled && r.lora.is_some() && !r.mode.supports_lora(r.fast))
     {
         return Err(tr!("backend.27").into());
     }
@@ -140,7 +140,8 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if images > max_images || r.references.len() > r.mode.max_references() {
         return Err(tr!("backend.35").into());
     }
-    if let Some(p) = &r.lora
+    if r.lora_enabled
+        && let Some(p) = &r.lora
         && (!file(p) || p.extension().is_none_or(|e| e != "safetensors"))
     {
         return Err(tr!("backend.36").into());

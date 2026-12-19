@@ -161,7 +161,10 @@ impl Studio {
                             Slot::First => u.form.first = Some(p),
                             Slot::Last => u.form.last = Some(p),
                             Slot::References => u.form.refs.extend(paths),
-                            Slot::Lora => u.form.lora = Some(p),
+                            Slot::Lora => {
+                                u.form.lora = Some(p);
+                                u.form.lora_enabled = true;
+                            }
                         }
                         if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
                             u.models.download_review = None;

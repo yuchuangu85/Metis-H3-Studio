@@ -33,6 +33,7 @@ impl Page {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SettingsSection {
     General,
+    About,
 }
 #[derive(Debug, Clone, Copy)]
 enum Slot {
@@ -166,6 +167,14 @@ fn prompt(v: String, w: &mut Window, cx: &mut Context<Studio>) -> Entity<Textare
         state
     })
 }
+/// Pick a catalog LoRA that is already present in the model directory.
+fn downloaded_lora(models: &Path) -> Option<PathBuf> {
+    crate::download::lora_models()
+        .into_iter()
+        .flat_map(|model| model.files)
+        .map(|file| models.join(file.path))
+        .find(|path| backend::file(path))
+}
 /// The queue dock and prompt field share the same slim always-visible scrollbar.
 fn thin_scrollbar_styles(styles: ScrollbarStyles) -> ScrollbarStyles {
     let thumb = |style: ScrollbarThumbStyle| style.width(px(4.)).inset(px(2.)).radius(px(2.));
@@ -298,6 +307,7 @@ pub fn run(queue: Queue, settings: Settings, state_dir: PathBuf, warning: String
 #[cfg(test)]
 mod tests {
     use super::Page;
+    use super::downloaded_lora;
 
     #[test]
     fn utility_pages_do_not_replace_the_active_workspace() {
@@ -307,5 +317,25 @@ mod tests {
         for page in [Page::Setup, Page::Jobs, Page::Preferences, Page::Guide] {
             assert!(!page.workspace());
         }
+    }
+
+    #[test]
+    fn detects_a_downloaded_catalog_lora() {
+        let root = std::env::temp_dir().join(format!("metis-lora-detect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = crate::download::lora_models()
+            .into_iter()
+            .next()
+            .unwrap()
+            .files
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(downloaded_lora(&root), None);
+        let path = root.join(&file.path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"adapter").unwrap();
+        assert_eq!(downloaded_lora(&root), Some(path));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
