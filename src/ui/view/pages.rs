@@ -2162,7 +2162,7 @@ impl Studio {
                                 .files
                                 .first()
                                 .map(|file| self.settings.models.join(&file.path));
-                            self.form.lora_enabled = true;
+                            self.form.lora_enabled = false;
                         }
                     }
                     Err(e) => self.notify_error(e),

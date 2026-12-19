@@ -703,5 +703,6 @@
   "ltx.model_label": "Paquete de modelo LTX-Video",
   "ltx.text_encoder_label": "Codificador de texto LTX (opcional)",
   "ltx.settings_help": "LTX-Video se ejecuta mediante el motor MLX externo ltx-2-mlx. Estas rutas solo se usan para LTX-Video; ni el motor ni los pesos se incluyen.",
-  "ltx.hint": "LTX-Video: texto a vídeo / primer-último fotograma · 8n+1 fotogramas a 24 fps"
+  "ltx.hint": "LTX-Video: texto a vídeo / primer-último fotograma · 8n+1 fotogramas a 24 fps",
+  "ui.quality_baseline": "Usar referencia de calidad"
 }

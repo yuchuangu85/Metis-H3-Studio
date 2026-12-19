@@ -703,5 +703,6 @@
   "ltx.model_label": "LTX-Video 模型包",
   "ltx.text_encoder_label": "LTX 文字編碼器（選填）",
   "ltx.settings_help": "LTX-Video 透過外部 ltx-2-mlx MLX 執行器運行；這些路徑僅用於 LTX-Video 模型系列，應用不內建執行器與權重。",
-  "ltx.hint": "LTX-Video：文生影片 / 首尾幀 · 8n+1 幀，24 fps"
+  "ltx.hint": "LTX-Video：文生影片 / 首尾幀 · 8n+1 幀，24 fps",
+  "ui.quality_baseline": "使用品質基線"
 }

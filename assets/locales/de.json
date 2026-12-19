@@ -703,5 +703,6 @@
   "ltx.model_label": "LTX-Video-Modellpaket",
   "ltx.text_encoder_label": "LTX-Textcodierer (optional)",
   "ltx.settings_help": "LTX-Video läuft über den externen ltx-2-mlx-MLX-Runner. Die Pfade gelten nur für LTX-Video; weder Runner noch Gewichte sind enthalten.",
-  "ltx.hint": "LTX-Video: Text-zu-Video / Erst-Letztbild · 8n+1 Frames bei 24 fps"
+  "ltx.hint": "LTX-Video: Text-zu-Video / Erst-Letztbild · 8n+1 Frames bei 24 fps",
+  "ui.quality_baseline": "Qualitätsbasis verwenden"
 }

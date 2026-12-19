@@ -424,6 +424,18 @@ impl Studio {
                     .child(tr!("ltx.hint")),
             );
         }
+        if self.form.family == ModelFamily::H3 {
+            section = section.child(div().pt(px(4.)).child(btn(
+                "quality-baseline",
+                tr!("ui.quality_baseline"),
+                false,
+                cx,
+                |u, w, cx| {
+                    u.apply_quality_baseline(w, cx);
+                    cx.notify();
+                },
+            )));
+        }
         section
     }
 

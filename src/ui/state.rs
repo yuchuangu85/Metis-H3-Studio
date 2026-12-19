@@ -242,10 +242,21 @@ impl Studio {
                 cx,
             )
         });
+        // Quality baseline (the A arm of the prompt/sampling comparison):
+        // 5 s, 720p landscape with the 20-step base recipe and no LoRA.
+        let baseline_resolution = CanvasPreset::standard(Resolution::new(720, false));
+        let baseline_index = Self::resolution_presets(r.mode)
+            .iter()
+            .position(|preset| *preset == baseline_resolution)
+            .unwrap_or(0);
         let resolution_select = cx.new(|cx| {
             SelectState::new(
                 Self::resolution_options(r.mode),
-                Some(gpui_kit::component::IndexPath::new(0)),
+                Some(gpui_kit::component::IndexPath::new(if ltx_selected {
+                    0
+                } else {
+                    baseline_index
+                })),
                 w,
                 cx,
             )
@@ -301,10 +312,10 @@ impl Studio {
                     this.form.steps = field(steps, window, cx);
                     if this.form.fast {
                         this.form.lora = None;
-                        this.form.lora_enabled = true;
+                        this.form.lora_enabled = false;
                     } else if this.form.lora.is_none() {
                         this.form.lora = downloaded_lora(&this.settings.models);
-                        this.form.lora_enabled = true;
+                        this.form.lora_enabled = false;
                     }
                     cx.notify();
                 }
@@ -325,6 +336,8 @@ impl Studio {
                 }
             },
         );
+        // Pre-select a downloaded LoRA but leave it disabled until the user
+        // ticks the enable checkbox.
         let initial_lora = if ltx_selected {
             None
         } else {
@@ -360,8 +373,8 @@ impl Studio {
                 overlap: field(r.advanced.overlap, w, cx),
                 pins: field("", w, cx),
                 prompt: prompt(String::new(), w, cx),
-                width: field(if ltx_selected { 864 } else { 854 }, w, cx),
-                height: field(480, w, cx),
+                width: field(if ltx_selected { 864 } else { 1280 }, w, cx),
+                height: field(if ltx_selected { 480 } else { 720 }, w, cx),
                 frames: field(
                     if ltx_selected {
                         crate::ltx::frames_for_seconds(5)
@@ -394,7 +407,7 @@ impl Studio {
                 refs: vec![],
                 fast: false,
                 lora: initial_lora,
-                lora_enabled: true,
+                lora_enabled: false,
                 _subscriptions: vec![
                     family_subscription,
                     mode_subscription,

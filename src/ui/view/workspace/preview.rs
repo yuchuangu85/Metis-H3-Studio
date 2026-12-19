@@ -135,9 +135,20 @@ impl Studio {
         } else {
             None
         };
+        let previous_path = self.preview.path.clone();
         self.preview.set_target(target);
         if self.preview.path.is_none() {
             return;
+        }
+        // Decode a full-resolution opening frame instead of leaving the 320px
+        // sidebar poster stretched over the preview until the user presses play.
+        // Only on a target change, so a failed player is not retried every frame.
+        if self.preview.path != previous_path {
+            if !self.ensure_preview_player() {
+                return;
+            }
+            self.preview.refresh = 24;
+            window.request_animation_frame();
         }
         let Some(player) = self.preview.player.as_ref() else {
             return;

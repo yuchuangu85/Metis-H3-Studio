@@ -419,7 +419,8 @@ impl Studio {
         } else {
             None
         };
-        self.form.lora_enabled = true;
+        // Auto-selected LoRAs stay off until the user ticks the checkbox.
+        self.form.lora_enabled = false;
         self.form.refs.clear();
         self.form.workflow = Default::default();
         self.form.custom_duration = false;
@@ -535,8 +536,12 @@ impl Studio {
 
         // FastH3, LoRA, duration presets and post-upscaling are H3-only.
         self.form.fast = false;
-        self.form.lora = None;
-        self.form.lora_enabled = true;
+        self.form.lora = if family == ModelFamily::H3 {
+            downloaded_lora(&self.settings.models)
+        } else {
+            None
+        };
+        self.form.lora_enabled = false;
         self.form.workflow = Default::default();
         self.form.custom_duration = false;
         self.form.post_select.update(cx, |state, cx| {
@@ -593,6 +598,53 @@ impl Studio {
         });
         self.form.seconds = field(seconds, w, cx);
         self.models.download_review = None;
+        cx.notify()
+    }
+
+    /// Apply the MiniMax-H3 text-video quality baseline from the A/B comparison:
+    /// 5 s, 720p landscape, 20 steps, base recipe, no LoRA, seed 42. Keeps the prompt.
+    pub(in crate::ui) fn apply_quality_baseline(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.form.family != ModelFamily::H3 {
+            self.set_family(ModelFamily::H3, w, cx);
+        }
+        if self.form.mode != Mode::TextVideo {
+            self.mode(Mode::TextVideo, w, cx);
+        }
+        self.form.workflow = crate::model::Options {
+            duration_seconds: Some(5),
+            ..Default::default()
+        };
+        self.form.custom_duration = false;
+        self.form.fast = false;
+        self.form.lora = downloaded_lora(&self.settings.models);
+        self.form.lora_enabled = false;
+        self.form.first = None;
+        self.form.last = None;
+        self.form.refs.clear();
+        self.form.seconds = field(5, w, cx);
+        self.form.frames = field(120, w, cx);
+        self.form.width = field(1280, w, cx);
+        self.form.height = field(720, w, cx);
+        self.form.seed = field(42, w, cx);
+        self.form.steps = field(20, w, cx);
+        self.form.step_select.update(cx, |state, cx| {
+            state.set_items(Self::step_options(false), w, cx);
+            state.set_selected_value(&"20".to_string(), w, cx);
+        });
+        self.form.recipe_select.update(cx, |state, cx| {
+            state.set_selected_value(&"base", w, cx);
+        });
+        self.form.post_select.update(cx, |state, cx| {
+            state.set_selected_value(&None, w, cx);
+        });
+        let preset = CanvasPreset::standard(Resolution::new(720, false));
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_items(Self::resolution_options(Mode::TextVideo), w, cx);
+            state.set_selected_value(&preset, w, cx);
+        });
+        self.form.duration_select.update(cx, |state, cx| {
+            state.set_selected_value(&"5".to_string(), w, cx);
+        });
         cx.notify()
     }
 

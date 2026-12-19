@@ -703,5 +703,6 @@
   "ltx.model_label": "LTX-Video model pack",
   "ltx.text_encoder_label": "LTX text encoder (optional)",
   "ltx.settings_help": "LTX-Video runs through the external ltx-2-mlx MLX runner. These paths are used only for the LTX-Video family; the studio bundles neither the runner nor the weights.",
-  "ltx.hint": "LTX-Video: text-to-video / first-last frame · 8n+1 frames at 24 fps"
+  "ltx.hint": "LTX-Video: text-to-video / first-last frame · 8n+1 frames at 24 fps",
+  "ui.quality_baseline": "Use quality baseline"
 }
