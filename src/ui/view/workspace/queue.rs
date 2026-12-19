@@ -83,6 +83,7 @@ impl Studio {
             let elapsed = elapsed_label(job);
             let (delete_title, delete_detail, delete_notice) = Self::delete_confirmation(job);
             let delete_id = job.id.clone();
+            let regenerate_request = job.request.clone();
             rows = rows.child(
                 div()
                     .id(format!("queue-row-{}", job.id))
@@ -178,7 +179,7 @@ impl Studio {
                     )
                     .child(
                         div()
-                            .w(px(46.))
+                            .w(px(128.))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -193,6 +194,18 @@ impl Studio {
                                     move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
                                 ))
                             })
+                            .child(
+                                badge(cx, tr!("ui.regenerate"))
+                                    .id(format!("queue-regenerate-{}", job.id))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(theme.button_secondary_hover))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(move |u, _, w, cx| {
+                                        u.load(&regenerate_request, w, cx);
+                                    })),
+                            )
                             .child(small_icon_button(
                                 format!("queue-delete-{}", job.id),
                                 IconName::Trash,

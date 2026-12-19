@@ -12,6 +12,41 @@ pub struct Settings {
     /// Reuse the loaded DiT across shots/windows of one job (opt-in).
     #[serde(default)]
     pub reuse_model: bool,
+    /// Download Hugging Face files through the hf-mirror.com mirror.
+    #[serde(default)]
+    pub hf_mirror: bool,
+    /// Model family the studio currently composes requests for.
+    #[serde(default)]
+    pub family: ModelFamily,
+    /// Paths for the optional local LTX-Video MLX runner.
+    #[serde(default)]
+    pub ltx: LtxSettings,
+}
+
+/// Families that share the studio UI but not the model runtime or the
+/// generation constraints. `H3` is the existing MiniMax-H3/mmh3 studio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelFamily {
+    #[default]
+    H3,
+    LtxVideo,
+}
+
+impl ModelFamily {
+    pub const ALL: [Self; 2] = [Self::H3, Self::LtxVideo];
+}
+
+/// Local files used by the external `ltx-2-mlx` command-line runner.
+/// The runner is not bundled and no weights are downloaded by the studio.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LtxSettings {
+    /// Path to the executable `ltx-2-mlx` launcher (its Python venv).
+    pub engine: PathBuf,
+    /// Directory of a converted local model pack (e.g. ltx-2.3-mlx-q4).
+    pub model: PathBuf,
+    /// Optional local Gemma directory; empty uses the runner's HF default.
+    pub text_encoder: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +85,10 @@ pub struct Request {
     /// Whether the selected LoRA is applied for this request.
     #[serde(default = "lora_enabled_default")]
     pub lora_enabled: bool,
+    /// Model family this request was composed for. Requests saved before
+    /// LTX-Video support existed deserialize as MiniMax-H3.
+    #[serde(default)]
+    pub family: ModelFamily,
 }
 fn lora_enabled_default() -> bool {
     true
@@ -72,6 +111,7 @@ impl Default for Request {
             fast: false,
             lora: None,
             lora_enabled: true,
+            family: ModelFamily::H3,
         }
     }
 }
@@ -145,6 +185,24 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"engine":"/e","models":"/m","outputs":"/o"}"#).unwrap();
         assert!(!settings.reuse_model);
+        assert!(!settings.hf_mirror);
+        assert_eq!(settings.family, ModelFamily::H3);
+        assert_eq!(settings.ltx, LtxSettings::default());
+    }
+
+    #[test]
+    fn old_requests_are_minimax_h3_and_ltx_round_trips() {
+        let mut value = serde_json::to_value(Request::default()).unwrap();
+        value.as_object_mut().unwrap().remove("family");
+        let old: Request = serde_json::from_value(value).unwrap();
+        assert_eq!(old.family, ModelFamily::H3);
+        let request = Request {
+            family: ModelFamily::LtxVideo,
+            ..Default::default()
+        };
+        let restored: Request =
+            serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
+        assert_eq!(restored.family, ModelFamily::LtxVideo);
     }
 
     #[test]
@@ -162,5 +220,22 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
         assert!(!restored.lora_enabled);
         assert_eq!(restored.lora, request.lora);
+    }
+
+    #[test]
+    fn settings_family_and_ltx_paths_round_trip() {
+        let settings = Settings {
+            family: ModelFamily::LtxVideo,
+            ltx: LtxSettings {
+                engine: "/opt/ltx/ltx-2-mlx".into(),
+                model: "/models/ltx-2.3-mlx-q4".into(),
+                text_encoder: "/models/gemma".into(),
+            },
+            ..Default::default()
+        };
+        let restored: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(restored.family, ModelFamily::LtxVideo);
+        assert_eq!(restored.ltx, settings.ltx);
     }
 }

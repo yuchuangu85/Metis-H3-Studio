@@ -1,0 +1,37 @@
+diff --git a/crates/mmh3-metal/src/model.rs b/crates/mmh3-metal/src/model.rs
+index efe030b..35eae74 100644
+--- a/crates/mmh3-metal/src/model.rs
++++ b/crates/mmh3-metal/src/model.rs
+@@ -1087,7 +1087,12 @@ impl Weights {
+ 
+             let down = load(&info.name)?;
+             let up = load(&format!("{PREFIX}{layer}.lora_B.weight"))?;
+-            let alpha = load(&format!("{PREFIX}{layer}.alpha"))?;
++            // Plain H3 LoRAs may omit per-layer alpha; then alpha = rank, i.e. a 1.0 scale.
++            let alpha = if file.get(&format!("{PREFIX}{layer}.alpha")).is_some() {
++                Some(load(&format!("{PREFIX}{layer}.alpha"))?)
++            } else {
++                None
++            };
+             let shape = self.shape(&format!("{layer}.weight"))?;
+             if down.shape.len() != 2
+                 || up.shape.len() != 2
+@@ -1095,8 +1100,7 @@ impl Weights {
+                 || down.shape[0] == 0
+                 || down.shape[1] != shape[1]
+                 || up.shape != [shape[0], down.shape[0]]
+-                || alpha.data.len() != 1
+-                || !alpha.data[0].is_finite()
++                || alpha.as_ref().is_some_and(|a| a.data.len() != 1 || !a.data[0].is_finite())
+             {
+                 return Err(Error::new(format!("LoRA does not fit {layer}")));
+             }
+@@ -1111,7 +1115,7 @@ impl Weights {
+                     &self.device,
+                     (&down.data, down.shape[0], down.shape[1]),
+                     (&up.data, up.shape[0], up.shape[1]),
+-                    strength * alpha.data[0] / down.shape[0] as f32,
++                    strength * alpha.map_or(down.shape[0] as f32, |a| a.data[0]) / down.shape[0] as f32,
+                     self.device.supports_tensor_ops(),
+                     self.is_int8(layer) && shape[1].is_multiple_of(256),
+                 )?,

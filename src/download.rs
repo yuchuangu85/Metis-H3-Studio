@@ -147,6 +147,7 @@ pub struct Downloads {
     stop: Arc<AtomicU8>,
     job: Option<(PathBuf, Vec<Entry>)>,
     worker: Option<thread::JoinHandle<()>>,
+    mirror: bool,
 }
 const STOP_NONE: u8 = 0;
 const STOP_PAUSE: u8 = 1;
@@ -159,7 +160,11 @@ impl Downloads {
             stop: Default::default(),
             job: None,
             worker: None,
+            mirror: false,
         }
+    }
+    pub fn set_mirror(&mut self, mirror: bool) {
+        self.mirror = mirror;
     }
     pub fn snapshot(&self) -> Snapshot {
         crate::storage::lock(&self.view).clone()
@@ -224,6 +229,7 @@ impl Downloads {
         let stop = self.stop.clone();
         let view = self.view.clone();
         let changes = self.changes.clone();
+        let mirror = self.mirror;
         changes.mark(MODELS);
         self.worker = Some(thread::spawn(move || {
             let update = |update: Update| {
@@ -235,7 +241,7 @@ impl Downloads {
                     changes.mark(MODELS);
                 }
             };
-            let result = transfer(&root, &items, &stop, &update);
+            let result = transfer_with_mirror(&root, &items, &stop, &update, mirror);
             let failed = result.is_err();
             let stopped = stop.load(Ordering::Acquire);
             if failed && stopped == STOP_PAUSE {
@@ -352,6 +358,15 @@ pub(crate) fn transfer(
     stop: &AtomicU8,
     update: &impl Fn(Update),
 ) -> Result<String, String> {
+    transfer_with_mirror(root, items, stop, update, false)
+}
+fn transfer_with_mirror(
+    root: &Path,
+    items: &[Entry],
+    stop: &AtomicU8,
+    update: &impl Fn(Update),
+    mirror: bool,
+) -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
     fs::create_dir_all(root).map_err(io)?;
     let staging = root.join(".metis-downloads");
@@ -404,7 +419,11 @@ pub(crate) fn transfer(
                 "--output",
             ])
             .arg(&p)
-            .arg(&e.url);
+            .arg(if mirror {
+                mirror_url(&e.url)
+            } else {
+                e.url.clone()
+            });
             run(
                 cmd,
                 stop,
@@ -450,6 +469,11 @@ pub(crate) fn transfer(
         fs::remove_file(&p).map_err(io)?;
     }
     Ok(tr!("download.14", items.len()))
+}
+fn mirror_url(url: &str) -> String {
+    url.strip_prefix("https://huggingface.co/")
+        .map(|rest| format!("https://hf-mirror.com/{rest}"))
+        .unwrap_or_else(|| url.to_string())
 }
 #[cfg(test)]
 mod tests {
@@ -698,5 +722,17 @@ mod tests {
         assert_eq!(downloads.snapshot().progress, None);
         assert!(downloads.resume().is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mirror_url_rewrites_only_huggingface_origin() {
+        assert_eq!(
+            mirror_url("https://huggingface.co/org/repo/resolve/abc/file.safetensors"),
+            "https://hf-mirror.com/org/repo/resolve/abc/file.safetensors"
+        );
+        assert_eq!(
+            mirror_url("https://example.com/file"),
+            "https://example.com/file"
+        );
     }
 }

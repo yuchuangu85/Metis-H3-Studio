@@ -8,7 +8,7 @@ mod preview;
 mod workspace;
 
 pub(super) use form::GenerationForm;
-pub(super) use notifications::{NotificationKind, NotificationsState};
+pub(super) use notifications::{NotificationDownload, NotificationKind, NotificationsState};
 pub(in crate::ui) use preview::IMAGE_ZOOM_MAX;
 pub(super) use preview::PreviewState;
 pub(super) use workspace::WorkspaceState;
@@ -48,8 +48,11 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> Self {
         let r = Request::default();
+        let family = settings.family;
+        let ltx_selected = family == ModelFamily::LtxVideo;
         let changes = queue.changes();
-        let downloads = crate::download::Downloads::new(changes.clone());
+        let mut downloads = crate::download::Downloads::new(changes.clone());
+        downloads.set_mirror(settings.hf_mirror);
         // Recheck externally moved files on activation. Serialize refreshes so an
         // older background result can never overwrite a newer queue transition.
         cx.observe_window_activation(w, |studio, w, _| {
@@ -90,6 +93,38 @@ impl Studio {
                             studio.models.refresh_patch = true;
                         }
                         if let Some(view) = snapshot {
+                            if !initial {
+                                let previously_failed: std::collections::HashSet<_> = studio
+                                    .jobs
+                                    .snapshot
+                                    .recent_jobs(usize::MAX, false)
+                                    .1
+                                    .into_iter()
+                                    .filter(|job| job.status == Status::Failed)
+                                    .map(|job| job.id.clone())
+                                    .collect();
+                                let newly_failed: Vec<String> = view
+                                    .recent_jobs(usize::MAX, false)
+                                    .1
+                                    .into_iter()
+                                    .filter(|job| {
+                                        job.status == Status::Failed
+                                            && !previously_failed.contains(&job.id)
+                                    })
+                                    .map(|job| job.message.clone())
+                                    .collect();
+                                for detail in newly_failed {
+                                    let detail = detail.trim();
+                                    if detail.is_empty() {
+                                        studio.notify_error(tr!("ui.generation_failed"));
+                                    } else {
+                                        studio.notify_error(tr!(
+                                            "ui.generation_failed_detail",
+                                            detail
+                                        ));
+                                    }
+                                }
+                            }
                             if initial && studio.jobs.selected_job.is_none() {
                                 studio.jobs.selected_job = view
                                     .recent_jobs(1, true)
@@ -134,12 +169,34 @@ impl Studio {
         .detach();
         let mode_select = cx.new(|cx| {
             SelectState::new(
-                Self::mode_options(),
+                Self::mode_options(family),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
             )
         });
+        let family_select = cx.new(|cx| {
+            SelectState::new(
+                Self::family_options(),
+                Some(gpui_kit::component::IndexPath::new(
+                    ModelFamily::ALL
+                        .iter()
+                        .position(|candidate| *candidate == family)
+                        .unwrap_or(0),
+                )),
+                w,
+                cx,
+            )
+        });
+        let family_subscription = cx.subscribe_in(
+            &family_select,
+            w,
+            |this, _, event: &SelectEvent<SearchableVec<FamilyChoice>>, window, cx| {
+                if let SelectEvent::Confirm(Some(family)) = event {
+                    this.set_family(*family, window, cx);
+                }
+            },
+        );
         let mode_subscription = cx.subscribe_in(
             &mode_select,
             w,
@@ -235,7 +292,7 @@ impl Studio {
             w,
             |this, _, event: &SelectEvent<SearchableVec<RecipeChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
-                    this.form.fast = this.form.mode.supports_fast() && *value == "fasth3";
+                    this.form.fast = this.form.supports_fast() && *value == "fasth3";
                     let steps = this.form.mode.recipe_steps(this.form.fast);
                     this.form.step_select.update(cx, |state, cx| {
                         state.set_items(Self::step_options(this.form.fast), window, cx);
@@ -268,7 +325,11 @@ impl Studio {
                 }
             },
         );
-        let initial_lora = downloaded_lora(&settings.models);
+        let initial_lora = if ltx_selected {
+            None
+        } else {
+            downloaded_lora(&settings.models)
+        };
         Self {
             _refresh_task: refresh_task,
             queue,
@@ -290,20 +351,38 @@ impl Studio {
             form: GenerationForm {
                 custom_duration: false,
                 mode: r.mode,
+                family,
                 workflow: crate::model::Options {
-                    duration_seconds: Some(5),
+                    duration_seconds: if ltx_selected { None } else { Some(5) },
                     ..Default::default()
                 },
                 window_frames: field(r.advanced.window, w, cx),
                 overlap: field(r.advanced.overlap, w, cx),
                 pins: field("", w, cx),
                 prompt: prompt(String::new(), w, cx),
-                width: field(854, w, cx),
+                width: field(if ltx_selected { 864 } else { 854 }, w, cx),
                 height: field(480, w, cx),
-                frames: field(120, w, cx),
+                frames: field(
+                    if ltx_selected {
+                        crate::ltx::frames_for_seconds(5)
+                    } else {
+                        120
+                    },
+                    w,
+                    cx,
+                ),
                 seconds: field(5, w, cx),
-                steps: field(r.steps, w, cx),
+                steps: field(
+                    if ltx_selected {
+                        crate::ltx::DEFAULT_STEPS
+                    } else {
+                        r.steps
+                    },
+                    w,
+                    cx,
+                ),
                 mode_select,
+                family_select,
                 step_select,
                 recipe_select,
                 post_select,
@@ -317,6 +396,7 @@ impl Studio {
                 lora: initial_lora,
                 lora_enabled: true,
                 _subscriptions: vec![
+                    family_subscription,
                     mode_subscription,
                     duration_subscription,
                     resolution_subscription,

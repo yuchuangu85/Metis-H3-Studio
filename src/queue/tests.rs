@@ -158,6 +158,7 @@ fn running_and_old_queued_tasks_remain_cancellable_after_two_full_batches() {
     let running = insert(&q, &s.0, "wait");
     until(&q, &running, Status::Running);
     assert_eq!(q.snapshot().job_page(1).jobs[0].id, running);
+    assert_eq!(q.snapshot().running_job().unwrap().id, running);
     let settings = Settings {
         outputs: s.0.join("out"),
         ..Default::default()
@@ -198,6 +199,7 @@ fn status_overview_counts_and_selects_the_visible_job() {
     let q = Queue::open_with(s.0.clone(), fixture).unwrap();
     let done = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
     let failed = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+    assert!(q.snapshot().running_job().is_none());
     let (counts, current) = q.snapshot().status_overview(Some(&failed.id), false);
     assert_eq!(current, Some(Status::Failed));
     let count = |status| {

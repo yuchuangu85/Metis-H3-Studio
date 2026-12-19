@@ -27,6 +27,9 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
         // Media probing belongs to the background workflow, not to GPUI submission.
         return Ok(());
     }
+    if r.family == crate::model::ModelFamily::LtxVideo {
+        return crate::ltx::preflight(s, r);
+    }
     if !executable(&s.engine) {
         return Err(tr!("backend.38").into());
     }
@@ -53,6 +56,9 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
 }
 pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
     crate::validation::validate(r)?;
+    if r.family == crate::model::ModelFamily::LtxVideo {
+        return crate::ltx::command(s, r, out);
+    }
     if r.mode.workflow()
         || r.advanced.duration_seconds.is_some()
         || r.advanced.post_upscale.is_some()
@@ -120,6 +126,9 @@ fn post_request(r: &Request, mode: Mode, source: PathBuf) -> Result<Request, Str
     Ok(post)
 }
 fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<(), String> {
+    if r.family == crate::model::ModelFamily::LtxVideo {
+        return crate::ltx::run(s, r, out);
+    }
     match r.mode {
         Mode::TextVideo if r.advanced.duration_seconds.is_some() => {
             let shots = crate::timeline::shots(r)?;

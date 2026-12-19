@@ -86,6 +86,11 @@ impl QueueSnapshot {
             .map(|&i| &self.jobs[i])
     }
 
+    /// The job the queue is actively generating right now, if any.
+    pub fn running_job(&self) -> Option<&Job> {
+        self.running.map(|i| &self.jobs[i])
+    }
+
     pub fn poster(&self, job: &Job) -> Option<PathBuf> {
         self.posters.get(&job.id).cloned()
     }

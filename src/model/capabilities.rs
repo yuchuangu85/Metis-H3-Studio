@@ -1,5 +1,5 @@
 //! Shared mode policy for the form, request validator and engine adapters.
-use super::Mode;
+use super::{Mode, ModelFamily};
 
 impl Mode {
     pub const FAST_STEPS: u32 = 4;
@@ -87,9 +87,53 @@ impl Mode {
     }
 }
 
+/// Family-level capability gates. Every UI control and validator asks these
+/// rather than assuming the MiniMax-H3 rule set when the selected model is
+/// LTX-Video. H3 keeps all of its existing modes and workflows.
+impl ModelFamily {
+    pub fn supports_mode(self, mode: Mode) -> bool {
+        match self {
+            Self::H3 => true,
+            Self::LtxVideo => matches!(mode, Mode::TextVideo | Mode::FirstLast),
+        }
+    }
+
+    /// H3's FastH3 recipe only patches its own mmh3 DiT.
+    pub fn supports_fast(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_fast()
+    }
+
+    /// LoRA files are only applied by mmh3 (dataset-specific adapter files).
+    pub fn supports_lora(self, mode: Mode, fast: bool) -> bool {
+        self == Self::H3 && mode.supports_lora(fast)
+    }
+
+    /// The two MLX video upscalers are wired only to the H3 post-pass.
+    pub fn supports_post_upscale(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_post_upscale()
+    }
+
+    /// Timed scripts reuse the H3 17n+5 grid and its multi-window planner.
+    pub fn supports_timeline(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_timeline()
+    }
+
+    /// Duration presets convert to the H3 grid; LTX-Video takes manual 8n+1 frames.
+    pub fn supports_duration(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_duration()
+    }
+
+    pub fn supports_endpoints(self, mode: Mode) -> bool {
+        match self {
+            Self::H3 => mode.supports_endpoints(),
+            Self::LtxVideo => mode == Mode::FirstLast,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Mode;
+    use super::{Mode, ModelFamily};
 
     #[test]
     fn only_base_presets_and_the_four_step_patch_are_selectable() {
@@ -118,6 +162,101 @@ mod tests {
         }
         for mode in [Mode::Image, Mode::Replace, Mode::LongClip] {
             assert!(!mode.supports_duration());
+        }
+    }
+
+    #[test]
+    fn ltx_video_restricts_modes_and_h3_only_features() {
+        for mode in [Mode::TextVideo, Mode::FirstLast] {
+            assert!(ModelFamily::LtxVideo.supports_mode(mode));
+            assert!(!ModelFamily::LtxVideo.supports_fast(mode));
+            assert!(!ModelFamily::LtxVideo.supports_lora(mode, false));
+            assert!(!ModelFamily::LtxVideo.supports_post_upscale(mode));
+            assert!(!ModelFamily::LtxVideo.supports_duration(mode));
+            assert!(!ModelFamily::LtxVideo.supports_timeline(mode));
+        }
+        assert!(ModelFamily::LtxVideo.supports_endpoints(Mode::FirstLast));
+        assert!(!ModelFamily::LtxVideo.supports_endpoints(Mode::TextVideo));
+        // Endpoints stay a mode property for H3: an image request never takes
+        // first/last frames, even though they share the same family.
+        assert!(ModelFamily::H3.supports_endpoints(Mode::FirstLast));
+        assert!(ModelFamily::H3.supports_endpoints(Mode::LongClip));
+        assert!(!ModelFamily::H3.supports_endpoints(Mode::TextVideo));
+        assert!(!ModelFamily::H3.supports_endpoints(Mode::Image));
+        assert!(!ModelFamily::H3.supports_endpoints(Mode::Reference));
+        for mode in [
+            Mode::Reference,
+            Mode::Image,
+            Mode::ViggleSwap,
+            Mode::Replace,
+            Mode::Repaint,
+            Mode::LongClip,
+            Mode::SeedVR2,
+            Mode::RelayVSR,
+            Mode::RefModBake,
+            Mode::RefModVideo,
+        ] {
+            assert!(!ModelFamily::LtxVideo.supports_mode(mode), "{mode:?}");
+        }
+        // MiniMax-H3 keeps every previously offered mode.
+        for mode in [
+            Mode::TextVideo,
+            Mode::FirstLast,
+            Mode::Reference,
+            Mode::Image,
+            Mode::ViggleSwap,
+            Mode::SeedVR2,
+        ] {
+            assert!(ModelFamily::H3.supports_mode(mode));
+        }
+        assert!(ModelFamily::H3.supports_fast(Mode::TextVideo));
+        assert!(ModelFamily::H3.supports_lora(Mode::TextVideo, false));
+    }
+
+    #[test]
+    fn h3_family_wrappers_match_the_existing_mode_rules() {
+        // A regression test for the wrapper predicates: for H3 every
+        // family-level gate must equal the original Mode capability.
+        for mode in [
+            Mode::TextVideo,
+            Mode::FirstLast,
+            Mode::Reference,
+            Mode::Image,
+            Mode::Replace,
+            Mode::ViggleSwap,
+            Mode::Repaint,
+            Mode::LongClip,
+            Mode::SeedVR2,
+            Mode::RelayVSR,
+            Mode::RefModBake,
+            Mode::RefModVideo,
+        ] {
+            assert!(ModelFamily::H3.supports_mode(mode));
+            assert_eq!(ModelFamily::H3.supports_fast(mode), mode.supports_fast());
+            assert_eq!(
+                ModelFamily::H3.supports_lora(mode, false),
+                mode.supports_lora(false)
+            );
+            assert_eq!(
+                ModelFamily::H3.supports_lora(mode, true),
+                mode.supports_lora(true)
+            );
+            assert_eq!(
+                ModelFamily::H3.supports_post_upscale(mode),
+                mode.supports_post_upscale()
+            );
+            assert_eq!(
+                ModelFamily::H3.supports_timeline(mode),
+                mode.supports_timeline()
+            );
+            assert_eq!(
+                ModelFamily::H3.supports_duration(mode),
+                mode.supports_duration()
+            );
+            assert_eq!(
+                ModelFamily::H3.supports_endpoints(mode),
+                mode.supports_endpoints()
+            );
         }
     }
 }

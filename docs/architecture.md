@@ -8,7 +8,7 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `model.rs` | 可序列化的 `Settings`、`Mode`、`Request`、`Options`，不依赖应用层模块 |
+| `model.rs` | 可序列化的 `Settings`、`ModelFamily`、`Mode`、`Request`、`Options`，不依赖应用层模块 |
 | `model/capabilities.rs` | 模式能力、预设步数、参考素材数量与 LoRA、后置超分的可用条件 |
 | `backend.rs` | mmh3 引擎命令构造、资源文件名与文件存在性等底层辅助 |
 | `tools.rs` | 进程、FFmpeg、探测与检查等共享工具 |
@@ -27,6 +27,7 @@
 | `longclip.rs` | 手动长片分窗、联合/接力规划 |
 | `repaint.rs`、`facefix.rs` | 局部重绘与蒙版/修复 |
 | `upscale.rs` | RelayVSR / SeedVR2 超分 |
+| `ltx.rs` | LTX-Video 外部 `ltx-2-mlx` 适配：帧网格与请求校验、运行器/权重预检、CLI 命令构造 |
 | `refmod.rs` | 参考模型包校验与预处理 |
 
 工作流可以依赖基础层和其他工作流（例如 `timeline` 调用 `timed` 的镜头渲染），但不得依赖 `runtime`、`validation`、`queue` 或 `ui`。
@@ -60,6 +61,8 @@
 - `ui/view/workspace/`：按持久面板拆分：`chrome`、`browser`、`preview`、`inspector`、`storyboard`、`gallery`、`jobs`、`queue`。
 
 `Studio` 将工作区、生成表单、播放器、故事板、任务和模型管理交给六组状态。工作区切换在 `ui/state/workspace.rs`，预览媒体切换与清理在 `ui/state/preview.rs`。表单和请求校验共同使用 `Mode` 能力规则。UI 中基础配方提供 8、12、16、20 步，FastH3 使用 4 步。CLI 与历史基础请求仍接受 1–200 步。
+
+模型系列（`Settings.family` / `Request.family`，`ModelFamily`）再收窄一套能力：LTX-Video 只允许文生视频与首尾帧，其他模式和 H3 专属配方在切换时被清除；`ltx.rs` 负责 8n+1 帧网格、外部 `ltx-2-mlx` 运行器预检与命令行。旧请求缺省为 H3。
 
 队列初始加载、任务状态变化和窗口重新激活会触发后台刷新。锁内只复制任务，解锁后检查文件和海报。进度消息只更新当前运行项。各面板共享最近一次快照，预览可按 ID 找到其他分页的任务。外部文件变动在下次刷新时可见。快照需要与历史数量成正比的额外内存，且持久化仍以完整队列为单位。
 

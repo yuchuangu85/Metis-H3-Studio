@@ -12,7 +12,7 @@ impl Studio {
     }
 
     pub(super) fn source_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.form.mode.supports_endpoints() {
+        if self.form.supports_endpoints() {
             prompt = prompt
                 .child(self.choose_row(
                     Slot::First,

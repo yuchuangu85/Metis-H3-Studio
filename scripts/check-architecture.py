@@ -7,7 +7,7 @@ import sys
 
 LAYERS = (
     "backend changes config engine_session i18n json media model storage tools video",
-    "facefix longclip refmod repaint timed timeline upscale",
+    "facefix longclip ltx refmod repaint timed timeline upscale",
     "runtime validation",
     "board download production queue",
     "ui",

@@ -636,7 +636,12 @@ impl Studio {
 
     fn settings_sidebar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let engine_ready = backend::executable(&self.settings.engine);
+        let ltx_family = self.settings.family == ModelFamily::LtxVideo;
+        let engine_ready = if ltx_family {
+            backend::executable(&self.settings.ltx.engine)
+        } else {
+            backend::executable(&self.settings.engine)
+        };
         let engine_color = if engine_ready {
             theme.success
         } else {
@@ -752,7 +757,11 @@ impl Studio {
                             .text_size(px(9.5))
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(shown(Some(&self.settings.engine))),
+                            .child(shown(Some(if ltx_family {
+                                self.settings.ltx.engine.as_path()
+                            } else {
+                                self.settings.engine.as_path()
+                            }))),
                     ),
             )
     }
@@ -942,7 +951,12 @@ impl Studio {
     }
     pub(super) fn setup(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let engine_ready = backend::executable(&self.settings.engine);
+        let ltx_family = self.settings.family == ModelFamily::LtxVideo;
+        let engine_ready = if ltx_family {
+            backend::executable(&self.settings.ltx.engine)
+        } else {
+            backend::executable(&self.settings.engine)
+        };
         let engine_color = if engine_ready {
             theme.success
         } else {
@@ -988,7 +1002,11 @@ impl Studio {
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| self.settings.outputs.display().to_string());
-        let engine_path = shown(Some(&self.settings.engine));
+        let engine_path = shown(Some(if ltx_family {
+            self.settings.ltx.engine.as_path()
+        } else {
+            self.settings.engine.as_path()
+        }));
         let models_path = shown(Some(&self.settings.models));
         let outputs_path = shown(Some(&self.settings.outputs));
         let local_status = if engine_ready {
@@ -1002,7 +1020,11 @@ impl Studio {
             .child(settings_summary_card(
                 cx,
                 IconName::Cpu,
-                tr!("settings.engine_label"),
+                if ltx_family {
+                    tr!("ltx.engine_label")
+                } else {
+                    tr!("settings.engine_label")
+                },
                 if engine_ready {
                     tr!("settings.engine_ready")
                 } else {
@@ -1011,14 +1033,16 @@ impl Studio {
                 engine_color,
                 engine_path.clone(),
             ))
-            .child(settings_summary_card(
-                cx,
-                IconName::HardDrive,
-                tr!("ui.weights_readiness"),
-                format!("{found} / {total}"),
-                model_color,
-                models_path.clone(),
-            ))
+            .when(!ltx_family, |s| {
+                s.child(settings_summary_card(
+                    cx,
+                    IconName::HardDrive,
+                    tr!("ui.weights_readiness"),
+                    format!("{found} / {total}"),
+                    model_color,
+                    models_path.clone(),
+                ))
+            })
             .child(settings_summary_card(
                 cx,
                 IconName::FolderOpen,
@@ -1062,7 +1086,42 @@ impl Studio {
                 &self.settings.outputs,
                 cx,
             ))
-            .child(self.settings_reuse_row(cx));
+            .child(self.settings_reuse_row(cx))
+            .child(self.settings_mirror_row(cx))
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(settings_header(
+                        cx,
+                        IconName::Cpu,
+                        tr!("family.ltx_video"),
+                        tr!("ltx.settings_help"),
+                    )),
+            )
+            .child(self.settings_path_row(
+                Slot::LtxEngine,
+                IconName::Cpu,
+                tr!("ltx.engine_label"),
+                &self.settings.ltx.engine,
+                cx,
+            ))
+            .child(self.settings_path_row(
+                Slot::LtxModel,
+                IconName::HardDrive,
+                tr!("ltx.model_label"),
+                &self.settings.ltx.model,
+                cx,
+            ))
+            .child(self.settings_path_row(
+                Slot::LtxTextEncoder,
+                IconName::FolderOpen,
+                tr!("ltx.text_encoder_label"),
+                &self.settings.ltx.text_encoder,
+                cx,
+            ));
         div()
             .flex()
             .flex_col()
@@ -1102,12 +1161,16 @@ impl Studio {
             )
             .child(summary)
             .child(paths)
-            .when(!self.form.mode.upscale(), |p| {
-                p.child(self.download_panel(cx))
+            // The weight download and inventory panels only describe the
+            // MiniMax-H3 mmh3 assets. An LTX-Video setup keeps its paths above.
+            .when(!ltx_family, |p| {
+                p.when(!self.form.mode.upscale(), |p| {
+                    p.child(self.download_panel(cx))
+                })
+                .child(self.model_inventory_panel(cx))
+                .child(self.lora_inventory_panel(cx))
+                .child(self.weight_inventory_panel(&inventory, found, &required, cx))
             })
-            .child(self.model_inventory_panel(cx))
-            .child(self.lora_inventory_panel(cx))
-            .child(self.weight_inventory_panel(&inventory, found, &required, cx))
     }
 
     fn settings_path_row(
@@ -1222,6 +1285,67 @@ impl Studio {
                 cx,
                 |u, _, cx| {
                     u.settings.reuse_model = !u.settings.reuse_model;
+                    u.persist_settings(cx);
+                    cx.notify();
+                },
+            ))
+    }
+
+    fn settings_mirror_row(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(14.))
+            .py(px(11.))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .size(px(28.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .bg(theme.muted)
+                    .child(glyph(IconName::Download, 14., theme.muted_foreground)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(tr!("studio.download_mirror")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .line_clamp(2)
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("studio.download_mirror_help")),
+                    ),
+            )
+            .child(btn(
+                "download-mirror",
+                if self.settings.hf_mirror {
+                    tr!("ui.on")
+                } else {
+                    tr!("ui.off")
+                },
+                self.settings.hf_mirror,
+                cx,
+                |u, _, cx| {
+                    u.settings.hf_mirror = !u.settings.hf_mirror;
+                    u.models.downloads.set_mirror(u.settings.hf_mirror);
                     u.persist_settings(cx);
                     cx.notify();
                 },
@@ -2033,7 +2157,7 @@ impl Studio {
                 self.models.download_review = None;
                 match self.models.downloads.start(self.settings.models.clone(), v) {
                     Ok(()) => {
-                        if self.form.mode.supports_lora(self.form.fast) {
+                        if self.form.supports_lora() {
                             self.form.lora = model
                                 .files
                                 .first()

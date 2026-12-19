@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metis H3 Studio · Inference Atlas</title>
+<style>
+:root {
+  --bg: #040b09;
+  --line: #173c30;
+  --line-2: #225246;
+  --ink: #d9f4e8;
+  --muted: #73978a;
+  --dim: #3d6154;
+  --mint: #76e4b9;
+  --teal: #0eaa7d;
+  --amber: #e4b45e;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--ink);
+  background: radial-gradient(900px 620px at 68% 47%, rgba(12, 132, 97, .2), transparent 65%), radial-gradient(760px 500px at 22% 78%, rgba(10, 84, 69, .14), transparent 70%), var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(110, 240, 194, .032) 1px, transparent 1px), linear-gradient(90deg, rgba(110, 240, 194, .032) 1px, transparent 1px);
+  background-size: 52px 52px;
+  -webkit-mask-image: radial-gradient(ellipse at 55% 48%, #000 15%, transparent 82%);
+  mask-image: radial-gradient(ellipse at 55% 48%, #000 15%, transparent 82%);
+}
+.sheet { position: relative; width: 1500px; margin: 0 auto; padding: 22px 0 8px; }
+.topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 0 7px; }
+.brand { color: #80ad9e; font: 700 10px var(--mono); letter-spacing: .22em; }
+.brand b { color: var(--mint); font-weight: 500; }
+h1 { margin: 8px 0 0; font-size: 28px; line-height: 1.15; letter-spacing: .05em; font-weight: 580; color: #e5fff5; }
+h1 small { margin-left: 13px; font: 600 10px var(--mono); letter-spacing: .23em; color: var(--muted); vertical-align: middle; }
+.top-right { text-align: right; padding-top: 2px; }
+.live { display: inline-flex; align-items: center; gap: 7px; color: #8dc6b3; font: 600 10px var(--mono); letter-spacing: .12em; }
+.live i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+.top-step { margin-top: 8px; color: #b6e2d0; font: 500 13px var(--mono); letter-spacing: .03em; }
+.top-step span { color: var(--muted); }
+.stage { position: relative; width: 1500px; height: 610px; margin-top: 15px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stage::after { content: ""; position: absolute; left: 28%; top: 20%; width: 520px; height: 420px; border-radius: 50%; background: radial-gradient(closest-side, rgba(26, 180, 131, .13), rgba(26, 180, 131, 0)); filter: blur(22px); pointer-events: none; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.zone { position: absolute; z-index: 2; }
+.kick { display: flex; align-items: center; gap: 8px; color: var(--muted); font: 600 9.5px var(--mono); letter-spacing: .16em; white-space: nowrap; }
+.kick b { color: var(--mint); font-weight: 500; }
+.kick .cn { font: 500 10px var(--font); letter-spacing: .08em; color: #5f8e7e; }
+.prompt { left: 2px; top: 34px; width: 252px; }
+.tokens { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 3px; width: 248px; height: 356px; margin-top: 15px; overflow: hidden; padding-right: 7px; }
+.tok { display: inline-block; padding: 2px 5px 3px; border: 1px solid rgba(95, 212, 167, .12); border-radius: 4px; background: rgba(95, 212, 167, .045); color: rgba(210, 242, 228, .66); font-size: 11.5px; line-height: 1.45; white-space: nowrap; }
+.tok.hot { border-color: rgba(112, 235, 187, .34); background: rgba(68, 201, 151, .14); color: #dcfff2; }
+.token-stats { display: flex; flex-wrap: wrap; gap: 6px 13px; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line); }
+.token-stats span { color: #719084; font: 10px var(--mono); letter-spacing: .02em; }
+.token-stats b { color: #a5d6c4; font-weight: 500; }
+.encoder { left: 290px; top: 118px; width: 155px; }
+.embedding { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; width: 128px; height: 222px; margin: 13px 0 13px 5px; }
+.embedding i { display: block; border-radius: 50%; }
+.model-name { color: #cdf5e3; font-size: 12px; font-weight: 650; line-height: 1.3; letter-spacing: .01em; }
+.model-meta { margin-top: 3px; color: #618a7a; font: 9.5px var(--mono); letter-spacing: .04em; }
+.dit { left: 476px; top: 20px; width: 376px; }
+.dit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dit-name { margin-top: 7px; color: #e0fff2; font-size: 17px; font-weight: 630; letter-spacing: .015em; }
+.dit-name span { margin-left: 8px; color: #68ae96; font: 600 9.5px var(--mono); letter-spacing: .07em; }
+.attention { position: relative; width: 372px; margin-top: 15px; padding: 14px 14px 11px; border: 1px solid rgba(92, 199, 159, .2); border-radius: 12px; background: linear-gradient(150deg, rgba(10, 34, 27, .73), rgba(4, 15, 12, .56)); box-shadow: inset 0 0 50px rgba(36, 177, 132, .055); }
+.attn-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: #5e8f7d; font: 9px var(--mono); letter-spacing: .15em; }
+.attn-label em { font-style: normal; color: #477265; letter-spacing: .01em; }
+.attn { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; }
+.attn i { display: block; aspect-ratio: 1 / 1; border-radius: 1.5px; }
+.qkv { display: flex; gap: 5px; margin-top: 11px; }
+.qkv span { display: inline-flex; align-items: center; justify-content: center; width: 21px; height: 18px; border: 1px solid rgba(113, 227, 187, .32); border-radius: 4px; color: #a9ecd1; font: 600 9px var(--mono); }
+.qkv em { margin-left: auto; align-self: center; color: #6b9987; font: 10px var(--mono); font-style: normal; letter-spacing: .02em; }
+.dit-rail { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-left: 2px; color: #527e6e; font: 9px var(--mono); letter-spacing: .12em; }
+.dit-rail b { color: #8fc8b3; font-weight: 500; }
+.dit-rail i { flex: 1; height: 1px; background: linear-gradient(90deg, rgba(87, 188, 151, .32), transparent); }
+.lora { display: flex; align-items: center; gap: 8px; width: 360px; margin-top: 15px; padding: 9px 11px; border: 1px solid rgba(227, 178, 92, .38); border-radius: 8px; background: linear-gradient(90deg, rgba(143, 94, 20, .18), rgba(143, 94, 20, .04)); box-shadow: 0 0 26px rgba(208, 158, 70, .08); }
+.lora .hex { display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 28px; border: 1px solid rgba(232, 183, 98, .6); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); color: var(--amber); font: 700 8px var(--mono); background: rgba(233, 178, 94, .12); }
+.lora b { color: #f3cf8e; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.lora span { margin-left: auto; color: #aa8246; font: 9px var(--mono); letter-spacing: .05em; }
+.sampler { left: 876px; top: 83px; width: 218px; }
+.step-no { margin: 9px 0 3px; display: flex; align-items: baseline; gap: 5px; }
+.step-no strong { color: #d6fff0; font: 500 55px/.9 var(--mono); letter-spacing: -.07em; text-shadow: 0 0 30px rgba(89, 236, 186, .35); }
+.step-no span { color: #6d9c8a; font: 16px var(--mono); }
+.step-no small { margin-left: auto; color: #5a8a79; font: 9px var(--mono); letter-spacing: .1em; }
+.step-line { position: relative; width: 100%; height: 2px; margin: 10px 0 14px; background: #193e33; }
+.step-line i { position: absolute; inset: 0 auto 0 0; width: 35%; background: linear-gradient(90deg, #10a47b, #a5f8d7); box-shadow: 0 0 12px rgba(90, 232, 183, .55); }
+.latents { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.latent { position: relative; aspect-ratio: 1 / 1; overflow: hidden; border: 1px solid rgba(101, 206, 168, .24); border-radius: 5px; background: #06130f; }
+.latent canvas { display: block; width: 100%; height: 100%; }
+.latent .tval { position: absolute; right: 3px; bottom: 2px; color: rgba(224, 255, 240, .67); font: 7px var(--mono); text-shadow: 0 1px 3px #000; }
+.latent:last-child { border-color: rgba(139, 246, 203, .62); box-shadow: 0 0 17px rgba(92, 228, 178, .25); }
+.latent-axis { display: flex; justify-content: space-between; margin-top: 7px; color: #517e6d; font: 8px var(--mono); letter-spacing: .03em; }
+.sampler-note { margin-top: 20px; color: #588575; font-size: 9px; line-height: 1.6; }
+.sampler-note b { color: #9bd1bd; font-weight: 500; }
+.vae { left: 1110px; top: 228px; width: 88px; text-align: center; }
+.vae-ring { display: flex; align-items: center; justify-content: center; width: 66px; height: 66px; margin: 13px auto 11px; border: 1px solid rgba(100, 223, 177, .53); border-radius: 50%; background: radial-gradient(circle, rgba(22, 124, 93, .33), rgba(4, 17, 13, .2) 66%); box-shadow: 0 0 26px rgba(39, 198, 143, .18), inset 0 0 20px rgba(58, 208, 153, .16); color: #b8f2da; font: 500 21px var(--mono); }
+.vae .model-name { font-size: 10.5px; }
+.vae .model-meta { font-size: 8.5px; }
+.output { left: 1220px; top: 60px; width: 252px; }
+.out-frame { position: relative; aspect-ratio: 16 / 9; margin-top: 14px; overflow: hidden; border: 1px solid rgba(124, 239, 196, .5); border-radius: 8px; background: #071510; box-shadow: 0 0 38px rgba(20, 191, 132, .24), 0 16px 32px rgba(0, 0, 0, .34); }
+.out-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.out-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(1, 12, 9, .12), transparent 45%, rgba(1, 12, 9, .56)); pointer-events: none; }
+.out-pill { position: absolute; z-index: 2; top: 8px; left: 8px; padding: 3px 5px; border: 1px solid rgba(157, 255, 215, .42); border-radius: 3px; background: rgba(1, 13, 10, .46); color: #c7ffe8; font: 8px var(--mono); letter-spacing: .12em; }
+.out-time { position: absolute; z-index: 2; right: 8px; bottom: 7px; color: #e3fff2; font: 9px var(--mono); text-shadow: 0 1px 4px #000; }
+.out-specs { margin-top: 12px; color: #729785; font: 9.5px var(--mono); line-height: 1.65; }
+.out-specs b { color: #b2dfcc; font-weight: 500; }
+.audio-lane { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: #628c7b; font: 8.5px var(--mono); }
+.wave { width: 43px; height: 13px; background: repeating-linear-gradient(90deg, #3d7a65 0 1px, transparent 1px 4px); -webkit-mask-image: linear-gradient(180deg, transparent 0 8%, #000 8% 92%, transparent 92% 100%); opacity: .95; }
+.audio-lane b { color: #9ccdb9; font-weight: 500; }
+.footerbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 7px 0; color: #5e8475; font-size: 10px; line-height: 1.45; }
+.footerbar b { color: #9ccdb8; font-weight: 550; }
+.route { display: flex; gap: 9px; align-items: center; color: #466f5f; font: 8.5px var(--mono); letter-spacing: .12em; }
+.route em { color: #7bb39d; font-style: normal; }
+.route i { color: #24483c; font-style: normal; }
+.variant { margin-top: 8px; color: #4e7465; font-size: 9.5px; }
+.variant b { color: #79aa97; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="topbar">
+    <div>
+      <div class="brand">METIS H3 STUDIO <b>/</b> INFERENCE ATLAS</div>
+      <h1>文生视频 · 推理图谱 <small>DENOISE → DECODE → 画面</small></h1>
+    </div>
+    <div class="top-right">
+      <div class="live"><i></i>GENERATING</div>
+      <div class="top-step">STEP 07 <span>/ 20</span></div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <svg class="wires" viewBox="0 0 1500 610" aria-hidden="true">
+      <defs>
+        <linearGradient id="wire" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stop-color="#457d6a" stop-opacity=".25"/>
+          <stop offset=".55" stop-color="#65caa5" stop-opacity=".8"/>
+          <stop offset="1" stop-color="#a1f3d2" stop-opacity=".95"/>
+        </linearGradient>
+        <linearGradient id="wire-amber" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stop-color="#8e622b" stop-opacity=".1"/>
+          <stop offset="1" stop-color="#e0b25e" stop-opacity=".7"/>
+        </linearGradient>
+        <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g fill="none" stroke="url(#wire)" stroke-width="1.3" filter="url(#glow)">
+        <path d="M250 293 C266 293 267 300 287 300"/><path d="M252 300 L287 300"/><path d="M250 307 C266 307 267 300 287 300"/>
+        <path d="M445 294 C459 294 462 300 479 300"/><path d="M445 300 L479 300"/><path d="M445 306 C459 306 462 300 479 300"/>
+        <path d="M849 293 C860 293 862 300 877 300"/><path d="M849 300 L877 300"/><path d="M849 307 C860 307 862 300 877 300"/>
+        <path d="M1093 300 L1114 300"/><path d="M1197 300 L1221 300"/>
+      </g>
+      <g fill="#a8f3d2" filter="url(#glow)">
+        <circle cx="287" cy="300" r="2.2"/><circle cx="479" cy="300" r="2.2"/><circle cx="877" cy="300" r="2.2"/><circle cx="1114" cy="300" r="2.2"/><circle cx="1221" cy="300" r="2.2"/>
+      </g>
+      <path d="M300 600 H1190" fill="none" stroke="#183d31" stroke-width="1" stroke-dasharray="2 8"/>
+      <text x="316" y="590" fill="#3f6658" font-family="SF Mono, Menlo, monospace" font-size="8" letter-spacing="1.8">LOAD → ENCODE → SAMPLE → DECODE → MUX</text>
+    </svg>
+
+    <section class="zone prompt">
+      <div class="kick"><b>01</b><span>PROMPT</span><span class="cn">输入提示词</span></div>
+      <div class="tokens" id="tokens"></div>
+      <div class="token-stats"><span><b>449</b> TOKENS</span><span><b>1280</b>×<b>720</b></span><span><b>5.0</b>s</span><span>SEED <b>42</b></span></div>
+    </section>
+
+    <section class="zone encoder">
+      <div class="kick"><b>02</b><span>TEXT ENCODER</span></div>
+      <div class="embedding" id="embedding"></div>
+      <div class="model-name">Qwen3-VL 32B</div>
+      <div class="model-meta">文本编码器 · INT8 · ConvRot</div>
+    </section>
+
+    <section class="zone dit">
+      <div class="dit-head"><div class="kick"><b>03</b><span>DIFFUSION TRANSFORMER</span></div></div>
+      <div class="dit-name">FL2VA DiT <span>INT8 · ConvRot</span></div>
+      <div class="attention">
+        <div class="attn-label"><span>ATTENTION · QKV</span><em>softmax(QKᵀ / √d) · V</em></div>
+        <div class="attn" id="attention"></div>
+        <div class="qkv"><span>Q</span><span>K</span><span>V</span><em>→ 去噪采样</em></div>
+      </div>
+      <div class="dit-rail"><b>ATTENTION</b><i></i><b>FFN</b><i></i><b>RESIDUAL</b><i></i><b>× BLOCKS</b></div>
+      <div class="lora"><span class="hex">LoRA</span><b>H3 Realism People</b><span>r34l1sm · ENABLED</span></div>
+    </section>
+
+    <section class="zone sampler">
+      <div class="kick"><b>04</b><span>LATENT TRACE</span></div>
+      <div class="step-no"><strong>07</strong><span>/ 20</span><small>DENOISE</small></div>
+      <div class="step-line"><i></i></div>
+      <div class="latents">
+        <div class="latent"><canvas width="110" height="110" data-step="0"></canvas><span class="tval">t20</span></div>
+        <div class="latent"><canvas width="110" height="110" data-step="1"></canvas><span class="tval">t15</span></div>
+        <div class="latent"><canvas width="110" height="110" data-step="2"></canvas><span class="tval">t10</span></div>
+        <div class="latent"><canvas width="110" height="110" data-step="3"></canvas><span class="tval">t05</span></div>
+        <div class="latent"><canvas width="110" height="110" data-step="4"></canvas><span class="tval">t00</span></div>
+      </div>
+      <div class="latent-axis"><span>PURE NOISE</span><span>LATENT → RGB</span></div>
+      <div class="sampler-note"><b>CFG 1.0</b> · 24 fps · 5 秒<br>步进 7 / 20 · 最后 3 步降噪到清晰画面</div>
+    </section>
+
+    <section class="zone vae">
+      <div class="kick"><b>05</b><span>DECODE</span></div>
+      <div class="vae-ring">VAE</div>
+      <div class="model-name">Video VAE</div>
+      <div class="model-meta">INT8 · 解码</div>
+    </section>
+
+    <section class="zone output">
+      <div class="kick"><b>06</b><span>OUTPUT</span></div>
+      <div class="out-frame">
+        <img id="sample" src="preview-pipeline-sample.jpg" alt="">
+        <span class="out-pill">VIDEO</span><span class="out-time">00:05</span>
+      </div>
+      <div class="out-specs"><b>MP4</b> · H.264 + AAC<br><b>1280 × 720</b> · 24 fps · 5.00 s</div>
+      <div class="audio-lane"><span class="wave"></span><span><b>Audio VAE</b> · FP32 → 音轨</span></div>
+    </section>
+  </main>
+
+  <footer class="footerbar">
+    <div class="route"><em>01 提示词</em><i>→</i><em>02 条件编码</em><i>→</i><em>03 DiT 去噪</em><i>→</i><em>04 潜变量</em><i>→</i><em>05 VAE 解码</em><i>→</i><em>06 输出</em></div>
+    <div>使用 4 个必需权重 + 1 个 LoRA · <b>LoRA 已启用</b> · FastH3 未启用</div>
+  </footer>
+  <div class="variant"><b>图片模式</b>：同样构图自动切换为 Image DiT + Image VAE → PNG；隐藏 Audio VAE 与音轨。</div>
+</div>
+<script>
+(function () {
+  var prompt = "宏大的中国传统水墨重彩画风，超广角全景视野。齐天大圣立于云端翻涌的群山之巅，背对画面微侧身回眸，英姿飒爽，霸气凛然。他头戴凤翅紫金冠，红绸与雉鸡翎如烈火般划破长空，披甲执棒，衣袂飘飘。画面下方是浩瀚无垠的云海、飞瀑与苍松，极强的空间纵深感。背景融合泼墨、飞白技法与璀璨的泥金色彩，墨色浓烈与金光交织，气势磅礴，极具东方美学张力，超高细节，大师级国风概念设计。";
+  var hot = ["水墨", "重彩", "齐天大圣", "凤翅", "红绸", "泼墨", "飞白", "泥金", "金光", "云海"];
+  var holder = document.getElementById("tokens");
+  var parts = ["宏大的", "中国传统", "水墨", "重彩", "画风，", "超广角", "全景", "视野。", "齐天大圣", "立于", "云端", "翻涌的", "群山之巅，", "背对画面", "微侧身", "回眸，", "英姿飒爽，", "霸气凛然。", "他头戴", "凤翅", "紫金冠，", "红绸", "与", "雉鸡翎", "如烈火般", "划破", "长空，", "披甲", "执棒，", "衣袂", "飘飘。", "画面下方", "是", "浩瀚无垠的", "云海、", "飞瀑", "与", "苍松，", "极强的", "空间纵深感。", "背景", "融合", "泼墨、", "飞白", "技法", "与", "璀璨的", "泥金", "色彩，", "墨色", "浓烈", "与", "金光", "交织，", "气势磅礴，", "极具", "东方美学", "张力，", "超高细节，", "大师级", "国风", "概念设计。"];
+  parts.forEach(function (word) {
+    var span = document.createElement("span");
+    span.className = "tok" + (hot.some(function (h) { return word.indexOf(h) >= 0; }) ? " hot" : "");
+    span.textContent = word;
+    holder.appendChild(span);
+  });
+  var seed = 7;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var embedding = document.getElementById("embedding");
+  for (var er = 0; er < 15; er++) for (var ec = 0; ec < 8; ec++) {
+    var dot = document.createElement("i");
+    var ea = Math.max(0.06, 0.12 + 0.78 * Math.exp(-Math.pow(er - (ec * 1.45 + 2), 2) / 24) * (0.6 + rnd() * 0.4));
+    dot.style.background = "rgba(91,231,183," + ea.toFixed(2) + ")";
+    dot.style.boxShadow = ea > 0.52 ? "0 0 8px rgba(91,231,183,.35)" : "none";
+    embedding.appendChild(dot);
+  }
+  var attention = document.getElementById("attention");
+  for (var ar = 0; ar < 10; ar++) for (var ac = 0; ac < 14; ac++) {
+    var cell = document.createElement("i");
+    var band = Math.exp(-Math.pow(ar - ac * 0.62, 2) / 4.5);
+    var aa = Math.max(0.035, 0.04 + band * (0.3 + rnd() * 0.55));
+    cell.style.background = band > 0.5 && rnd() > 0.27 ? "rgba(232,183,99," + Math.min(0.95, aa + 0.1).toFixed(2) + ")" : "rgba(87,224,184," + aa.toFixed(2) + ")";
+    cell.style.boxShadow = aa > 0.62 ? "0 0 5px rgba(87,224,184,.28)" : "none";
+    attention.appendChild(cell);
+  }
+  var sample = document.getElementById("sample");
+  function paintLatents() {
+    var tiles = document.querySelectorAll(".latent canvas");
+    tiles.forEach(function (canvas) {
+      var step = Number(canvas.dataset.step);
+      var ctx = canvas.getContext("2d");
+      var w = canvas.width, h = canvas.height;
+      var data = ctx.createImageData(w, h);
+      for (var p = 0; p < w * h; p++) {
+        var n = Math.floor(rnd() * 210) + 20;
+        data.data[p * 4] = n * 0.82; data.data[p * 4 + 1] = n; data.data[p * 4 + 2] = n * 0.95; data.data[p * 4 + 3] = 255;
+      }
+      ctx.putImageData(data, 0, 0);
+      var clarity = [0.04, 0.16, 0.37, 0.62, 0.95][step];
+      if (sample.naturalWidth) { ctx.globalAlpha = clarity; ctx.drawImage(sample, 0, 0, w, h); ctx.globalAlpha = 1; }
+      if (step < 4) { ctx.fillStyle = "rgba(0,12,9," + (0.45 - step * 0.11) + ")"; ctx.fillRect(0, 0, w, h); }
+    });
+  }
+  if (sample.complete && sample.naturalWidth) paintLatents(); else sample.addEventListener("load", paintLatents);
+})();
+</script>
+</body>
+</html>

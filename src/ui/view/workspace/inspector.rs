@@ -72,7 +72,8 @@ impl Studio {
         if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake) {
             body = body.child(self.inspector_prompt(cx));
         }
-        if !self.form.mode.supports_timeline() {
+        // Text-to-video has no extra input section for either family.
+        if !(self.form.supports_timeline() || self.form.mode == Mode::TextVideo) {
             body = body.child(self.inspector_inputs(cx));
         }
         if self.show_generation_section() {
@@ -123,8 +124,14 @@ impl Studio {
                 div()
                     .flex()
                     .items_center()
+                    .gap(px(4.))
                     .text_size(px(10.))
                     .text_color(theme.muted_foreground)
+                    .child(match self.form.family {
+                        ModelFamily::H3 => tr!("family.h3"),
+                        ModelFamily::LtxVideo => tr!("family.ltx_video"),
+                    })
+                    .child("·")
                     .child(self.form.mode.name()),
             )
     }
@@ -153,13 +160,13 @@ impl Studio {
     }
 
     fn show_generation_section(&self) -> bool {
-        self.sr_mode().is_some() || self.form.mode.supports_post_upscale()
+        self.sr_mode().is_some() || self.form.supports_post_upscale()
     }
 
     fn inspector_generation(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let recipe_mode = self.form.mode.supports_fast();
-        let post_mode = self.form.mode.supports_post_upscale();
+        let recipe_mode = self.form.supports_fast();
+        let post_mode = self.form.supports_post_upscale();
         let mut rows = div().flex().flex_col().gap(px(6.));
         if recipe_mode {
             let patch_present = self.models.fast_patch;
@@ -222,8 +229,7 @@ impl Studio {
 
     fn inspector_canvas(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let timed =
-            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let selected = self
             .form
             .seconds
@@ -320,7 +326,7 @@ impl Studio {
             }
         }
         if self.form.mode != Mode::ViggleSwap {
-            if self.form.mode.supports_fast() {
+            if self.form.supports_fast() {
                 fields.push(
                     inspector_field(
                         cx,
@@ -363,7 +369,7 @@ impl Studio {
             .border_color(theme.border)
             .child(inspector_head(cx, tr!("ui.inspector_canvas")))
             .child(grid);
-        if self.form.mode.supports_duration() {
+        if self.form.supports_duration() {
             section = if timed {
                 section.child(div().pt(px(4.)).child(btn(
                     "manual-canvas",
@@ -388,7 +394,7 @@ impl Studio {
                             .read(cx)
                             .selected_value()
                             .copied()
-                            .unwrap_or_else(|| CanvasPreset::custom());
+                            .unwrap_or_else(CanvasPreset::custom);
                         let seconds = u
                             .form
                             .seconds
@@ -409,6 +415,15 @@ impl Studio {
                 )))
             };
         }
+        if self.form.family == ModelFamily::LtxVideo {
+            section = section.child(
+                div()
+                    .pt(px(4.))
+                    .text_size(px(9.5))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("ltx.hint")),
+            );
+        }
         section
     }
 
@@ -418,7 +433,7 @@ impl Studio {
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let show_lora = self.form.mode.supports_lora(self.form.fast);
+        let show_lora = self.form.supports_lora();
         let mut content = div().flex().flex_col().gap(px(6.));
         if show_lora {
             if let Some(lora) = self.form.lora.clone() {
@@ -599,8 +614,7 @@ impl Studio {
         let height = self.form.height.read(cx).value();
         let frames = self.form.frames.read(cx).value();
         let seconds = self.form.seconds.read(cx).value();
-        let timed =
-            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let spec = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
             self.form.mode.name().to_owned()
         } else if self.form.mode == Mode::Image {
@@ -618,7 +632,7 @@ impl Studio {
         };
         let steps = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
             None
-        } else if self.form.mode.supports_fast() {
+        } else if self.form.supports_fast() {
             self.form
                 .step_select
                 .read(cx)

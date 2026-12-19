@@ -1,6 +1,6 @@
 use crate::{
     backend,
-    model::{Mode, Request, Settings},
+    model::{Mode, ModelFamily, Request, Settings},
     queue::{Queue, Status},
     timed::Resolution,
 };
@@ -40,6 +40,9 @@ enum Slot {
     Engine,
     Models,
     Outputs,
+    LtxEngine,
+    LtxModel,
+    LtxTextEncoder,
     First,
     Last,
     References,
@@ -76,6 +79,7 @@ struct SelectChoice<V> {
 
 type StepChoice = SelectChoice<String>;
 type ModeChoice = SelectChoice<Mode>;
+type FamilyChoice = SelectChoice<ModelFamily>;
 type RecipeChoice = SelectChoice<&'static str>;
 type PostChoice = SelectChoice<Option<Mode>>;
 type DurationChoice = SelectChoice<String>;

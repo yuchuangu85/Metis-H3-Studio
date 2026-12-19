@@ -330,6 +330,32 @@ impl Studio {
                 let (icon, color) = notification_tone(item.kind, cx);
                 let message = item.message.clone();
                 let level = tr!(item.kind.label_key());
+                let mut message_box = div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme.foreground)
+                            .child(message.clone()),
+                    );
+                if !item.downloads.is_empty() {
+                    let mut actions = div().flex().flex_wrap().gap(px(4.));
+                    for (download_index, download) in item.downloads.iter().enumerate() {
+                        let entries = download.entries.clone();
+                        actions = actions.child(btn(
+                            format!("notification-download-{index}-{download_index}"),
+                            download.label.clone(),
+                            false,
+                            cx,
+                            move |u, _, cx| u.start_missing_download(entries.clone(), cx),
+                        ));
+                    }
+                    message_box = message_box.child(actions);
+                }
                 list = list.child(
                     div()
                         .flex()
@@ -357,14 +383,7 @@ impl Studio {
                                         .child(level),
                                 ),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(11.))
-                                .text_color(theme.foreground)
-                                .child(message.clone()),
-                        )
+                        .child(message_box)
                         .child(small_icon_button(
                             format!("notification-copy-{index}"),
                             IconName::Copy,
@@ -537,6 +556,29 @@ impl Studio {
         let theme = cx.theme();
         self.toolbar_root(cx)
             .child(
+                // A bare Select fills the whole free toolbar width. The row
+                // wrapper keeps it content-sized and vertically centred.
+                row().child(
+                    Select::new(&self.form.family_select)
+                        .id("family-select")
+                        .appearance(false)
+                        .small()
+                        .h(px(28.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .bg(theme.transparent)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(px(4.))
+                        .accessibility_label(tr!("family.label"))
+                        // Wide enough for the longest label both in the trigger
+                        // and in the menu row (which adds a check icon).
+                        .w(px(126.)),
+                ),
+            )
+            .child(divider(cx))
+            .child(
                 row()
                     .gap(px(4.))
                     .child(glyph(IconName::Clapperboard, 13., theme.muted_foreground))
@@ -557,17 +599,6 @@ impl Studio {
                             .w(px(220.)),
                     ),
             )
-            .child(divider(cx))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.foreground)
-                    .child(tr!("ui.workbench")),
-            )
-            .child(badge(cx, tr!("ui.draft")))
             .child(div().flex_1())
             .child(icon_button(
                 "toolbar-save",

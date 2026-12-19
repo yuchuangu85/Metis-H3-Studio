@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 578 566">
+        <defs>
+          <linearGradient id="arcCyan" x1="0" x2="1"><stop stop-color="#33e8c7" stop-opacity=".1"/><stop offset=".48" stop-color="#7bffe6"/><stop offset="1" stop-color="#52e9d3" stop-opacity=".28"/></linearGradient>
+          <linearGradient id="arcViolet" x1="0" x2="1"><stop stop-color="#63ffe9" stop-opacity=".05"/><stop offset=".6" stop-color="#9afff1"/><stop offset="1" stop-color="#54eccf" stop-opacity=".24"/></linearGradient>
+          <radialGradient id="coreFill" cx="50%" cy="44%" r="62%"><stop stop-color="#92ffeb" stop-opacity=".17"/><stop offset=".38" stop-color="#2a9280" stop-opacity=".18"/><stop offset="1" stop-color="#0c2d27" stop-opacity=".05"/></radialGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <filter id="softGlow"><feGaussianBlur stdDeviation="9"/></filter>
+        </defs>
+        <g fill="none" transform="translate(289 275)">
+          <circle r="247" stroke="rgba(86, 238, 210, .2)" stroke-width="2.2"/>
+          <circle r="242" stroke="rgba(104, 255, 227, .32)" stroke-width="2.2" stroke-dasharray="1 7"/>
+          <circle r="218" stroke="url(#arcCyan)" stroke-width="4.4" stroke-dasharray="117 500" stroke-linecap="round" transform="rotate(-84)" filter="url(#glow)"/>
+          <circle r="218" stroke="url(#arcViolet)" stroke-width="4.4" stroke-dasharray="55 560" stroke-linecap="round" transform="rotate(41)" filter="url(#glow)"/>
+          <circle r="192" stroke="rgba(105, 255, 227, .17)" stroke-width="2.2"/>
+          <circle r="150" stroke="rgba(124, 255, 236, .34)" stroke-width="2.2" stroke-dasharray="2 5"/>
+          <circle r="112" fill="url(#coreFill)" stroke="rgba(135, 255, 233, .38)" stroke-width="2.2"/>
+          <ellipse rx="257" ry="74" transform="rotate(22)" stroke="rgba(119, 255, 230, .27)" stroke-width="2.2" filter="url(#glow)"/>
+          <ellipse rx="257" ry="74" transform="rotate(-38)" stroke="rgba(126, 255, 237, .25)" stroke-width="2.2" filter="url(#glow)"/>
+          <ellipse rx="257" ry="74" transform="rotate(74)" stroke="rgba(85, 230, 201, .22)" stroke-width="2.2" filter="url(#glow)"/>
+          <g fill="#b4fff1" filter="url(#glow)"><circle cx="241" cy="21" r="3.2"/><circle cx="-213" cy="88" r="2.5"/><circle cx="104" cy="-244" r="2.2"/><circle cx="-97" cy="231" r="2.5"/></g>
+          <path d="M-232 0 H232 M0-232 V232" stroke="rgba(103, 255, 227, .12)" stroke-width="2.2"/>
+          <path d="M-97 0 H97" stroke="rgba(183, 255, 241, .72)" stroke-width="2.2" filter="url(#glow)"/>
+          <path d="M0-97 V97" stroke="rgba(183, 255, 241, .29)" stroke-width="2.2"/>
+          <polygon points="0,-73 63,-37 63,37 0,73 -63,37 -63,-37" fill="rgba(51, 236, 202, .075)" stroke="rgba(138, 255, 233, .5)" stroke-width="2.2" filter="url(#glow)"/>
+        </g>
+      </svg>

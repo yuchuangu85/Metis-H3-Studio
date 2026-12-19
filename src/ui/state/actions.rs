@@ -17,6 +17,68 @@ impl Studio {
         self.notifications.push(NotificationKind::Error, message);
     }
 
+    fn download_actions_for(&self, request: &Request) -> Vec<NotificationDownload> {
+        let mut downloads = Vec::new();
+        if request.family == ModelFamily::H3
+            && let Ok(entries) = crate::download::plan(&self.settings.models, request)
+            && !entries.is_empty()
+        {
+            downloads.push(NotificationDownload {
+                label: tr!("ui.download_missing_weights").to_owned(),
+                entries,
+            });
+        }
+        let upscale_mode = if request.mode.upscale() {
+            Some(request.mode)
+        } else {
+            request.advanced.post_upscale
+        };
+        if let Some(mode) = upscale_mode {
+            for model in crate::download::mlx_models() {
+                if model.mode != mode {
+                    continue;
+                }
+                if let Ok(entries) = crate::download::plan_model(&self.settings.models, &model)
+                    && !entries.is_empty()
+                {
+                    downloads.push(NotificationDownload {
+                        label: format!("{} {}", tr!("ui.download"), model.name),
+                        entries,
+                    });
+                }
+            }
+        }
+        downloads
+    }
+
+    pub(in crate::ui) fn notify_error_with_downloads(
+        &mut self,
+        message: impl Into<String>,
+        downloads: Vec<NotificationDownload>,
+    ) {
+        if downloads.is_empty() {
+            self.notify_error(message);
+        } else {
+            self.notifications
+                .push_with_downloads(NotificationKind::Error, message, downloads);
+        }
+    }
+
+    pub(in crate::ui) fn start_missing_download(
+        &mut self,
+        entries: Vec<crate::download::Entry>,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.close();
+        self.models.download_review = None;
+        self.open_aux(Page::Setup, cx);
+        let root = self.settings.models.clone();
+        if let Err(e) = self.models.downloads.start(root, entries) {
+            self.notify_error(e);
+        }
+        cx.notify();
+    }
+
     pub(in crate::ui) fn set_language(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         if crate::i18n::current() == id {
             return;
@@ -127,7 +189,10 @@ impl Studio {
     }
 
     pub(in crate::ui) fn choose(&mut self, slot: Slot, cx: &mut Context<Self>) {
-        let dir = matches!(slot, Slot::Models | Slot::Outputs | Slot::Weights);
+        let dir = matches!(
+            slot,
+            Slot::Models | Slot::Outputs | Slot::Weights | Slot::LtxModel | Slot::LtxTextEncoder
+        );
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files: !dir,
             directories: dir,
@@ -143,6 +208,9 @@ impl Studio {
                         let mut s = u.settings.clone();
                         match slot {
                             Slot::Engine => s.engine = p,
+                            Slot::LtxEngine => s.ltx.engine = p,
+                            Slot::LtxModel => s.ltx.model = p,
+                            Slot::LtxTextEncoder => s.ltx.text_encoder = p,
                             Slot::Models => {
                                 s.models = p;
                                 u.models.refresh_patch = true;
@@ -166,7 +234,15 @@ impl Studio {
                                 u.form.lora_enabled = true;
                             }
                         }
-                        if matches!(slot, Slot::Models | Slot::Engine | Slot::Outputs) {
+                        if matches!(
+                            slot,
+                            Slot::Models
+                                | Slot::Engine
+                                | Slot::Outputs
+                                | Slot::LtxEngine
+                                | Slot::LtxModel
+                                | Slot::LtxTextEncoder
+                        ) {
                             u.models.download_review = None;
                             u.models.verify_result = None;
                             u.settings = s;
@@ -351,6 +427,7 @@ impl Studio {
         self.notify_notice(tr!("state.queueing"));
         let queue = self.queue.clone();
         let settings = self.settings.clone();
+        let submitted = request.clone();
         let job = cx
             .background_executor()
             .spawn(async move { queue.submit(settings, request) });
@@ -359,10 +436,22 @@ impl Studio {
             let _ = this.update(cx, |u, cx| {
                 u.jobs.submitting = false;
                 match result {
-                    Ok(_) => {
+                    Ok(id) => {
+                        // Land the preview on the item that is generating now (the
+                        // just-submitted one when the queue was idle).
+                        u.jobs.selected_job = Some(
+                            u.jobs
+                                .snapshot
+                                .running_job()
+                                .map(|job| job.id.clone())
+                                .unwrap_or(id),
+                        );
                         u.notify_notice(tr!("state.queued"));
                     }
-                    Err(e) => u.notify_error(e),
+                    Err(e) => {
+                        let downloads = u.download_actions_for(&submitted);
+                        u.notify_error_with_downloads(e, downloads);
+                    }
                 }
                 cx.notify();
             });
@@ -388,6 +477,7 @@ impl Studio {
         let queue = self.queue.clone();
         let settings = self.settings.clone();
         let shots = self.board.shots.clone();
+        let submitted = shots.first().cloned();
         let job = cx
             .background_executor()
             .spawn(async move { queue.submit_batch(settings, shots) });
@@ -397,9 +487,19 @@ impl Studio {
                 u.jobs.submitting = false;
                 match result {
                     Ok(ids) => {
+                        let running = u.jobs.snapshot.running_job().map(|job| job.id.clone());
+                        if let Some(id) = running.or_else(|| ids.first().cloned()) {
+                            u.jobs.selected_job = Some(id);
+                        }
                         u.notify_notice(tr!("ui.queued_shots", ids.len()));
                     }
-                    Err(e) => u.notify_error(e),
+                    Err(e) => {
+                        let downloads = submitted
+                            .as_ref()
+                            .map(|request| u.download_actions_for(request))
+                            .unwrap_or_default();
+                        u.notify_error_with_downloads(e, downloads);
+                    }
                 }
                 cx.notify();
             });

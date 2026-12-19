@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Metis H3 Studio · 推理流水线预览</title>
+<style>
+:root {
+  --bg: #e8ece8;
+  --surface: #f7f9f6;
+  --card: #ffffff;
+  --line: #d5ded7;
+  --line-soft: #e8ede9;
+  --ink: #1d2a23;
+  --muted: #6d7b73;
+  --faint: #98a59d;
+  --accent: #0c895d;
+  --accent-soft: #e4f3eb;
+  --accent-border: #b8dccb;
+  --amber: #8f6000;
+  --amber-soft: #fbf3d9;
+  --amber-border: #e6d3a0;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  color: var(--ink);
+  font-family: var(--font);
+  background:
+    radial-gradient(1200px 700px at 50% -20%, #f5f9f5 0%, transparent 70%),
+    var(--bg);
+  -webkit-font-smoothing: antialiased;
+  padding: 30px 24px 38px;
+}
+.canvas { width: min(1180px, 100%); margin: 0 auto; }
+.topline { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 0 4px 16px; }
+.eyebrow { font: 600 10px var(--mono); letter-spacing: .16em; color: var(--muted); }
+h1 { margin: 5px 0 0; font-size: 24px; line-height: 1.2; letter-spacing: -.01em; font-weight: 680; }
+.top-status { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; font-size: 12px; color: var(--muted); }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); color: #0a6848; font-size: 12px; font-weight: 650; }
+.status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.status-meta { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.flow { display: grid; grid-template-columns: minmax(0, 1.05fr) 68px minmax(0, 1.55fr) 68px minmax(0, 0.95fr); align-items: stretch; }
+.card { display: flex; flex-direction: column; min-width: 0; padding: 17px 18px 15px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 12px 34px rgba(35, 58, 46, .055), 0 1px 0 #fff inset; }
+.card-head { display: flex; align-items: center; gap: 8px; padding-bottom: 11px; border-bottom: 1px solid var(--line-soft); }
+.step-no { display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; border-radius: 8px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); font: 700 10px var(--mono); }
+.card-title { font-size: 13px; font-weight: 680; letter-spacing: .01em; }
+.chip { margin-left: auto; padding: 3px 7px; border: 1px solid var(--line-soft); border-radius: 5px; background: var(--surface); color: var(--muted); font: 600 9px var(--mono); letter-spacing: .08em; }
+.chip.soft { letter-spacing: 0; font-family: var(--font); font-weight: 550; }
+.prompt-body { position: relative; display: flex; flex: 1; flex-direction: column; padding-top: 11px; }
+.quote-mark { position: absolute; top: -8px; left: -3px; font: 52px/1 Georgia, serif; color: #c5ddd0; }
+.prompt-text { position: relative; margin: 11px 0 14px 18px; font-size: 13px; line-height: 1.75; color: #304139; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
+.prompt-rule { width: 28px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; margin-left: 18px; }
+.params { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 13px; margin-top: auto; border-top: 1px solid var(--line-soft); }
+.param { padding: 4px 7px; border: 1px solid var(--line-soft); border-radius: 5px; background: var(--surface); color: #54675d; font-size: 10.5px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.param.strong { color: #0b6d4b; background: var(--accent-soft); border-color: var(--accent-border); font-weight: 600; }
+.flow-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 0 7px; }
+.flow-label { font-size: 9.5px; color: var(--faint); white-space: nowrap; }
+.flow-arrow { position: relative; width: 100%; height: 1.5px; border-radius: 2px; background: linear-gradient(90deg, #cedcd3, #84b89f); }
+.flow-arrow::after { content: ""; position: absolute; top: 50%; right: 1px; width: 8px; height: 8px; border-top: 1.5px solid #79aa92; border-right: 1.5px solid #79aa92; transform: translateY(-50%) rotate(45deg); }
+.models-card { padding-bottom: 12px; }
+.model-list { display: flex; flex-direction: column; gap: 6px; margin: 11px 0 10px; padding: 0; list-style: none; }
+.model-row { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 8px; border: 1px solid var(--line-soft); border-radius: 9px; background: #fdfefd; }
+.model-row.lora { border-color: var(--amber-border); background: #fffdf4; }
+.model-tag { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 35px; height: 29px; border-radius: 7px; background: #edf5f1; border: 1px solid #d8e8df; color: #0b7451; font: 700 8.5px var(--mono); letter-spacing: -.02em; }
+.model-row.lora .model-tag { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+.model-copy { display: block; flex: 1; min-width: 0; }
+.model-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.7px; font-weight: 650; line-height: 1.3; }
+.model-desc { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.8px; line-height: 1.3; color: var(--muted); }
+.spec { flex: 0 0 auto; padding: 3px 5px; border: 1px solid #dbe5de; border-radius: 4px; color: #5f7469; background: #f5f8f6; font: 9.5px var(--mono); white-space: nowrap; }
+.spec.enabled { border-color: #d8b86a; color: var(--amber); background: #fff7d9; }
+.model-note { margin-top: auto; padding-top: 4px; font-size: 9.5px; color: var(--faint); }
+.output-card { background: linear-gradient(180deg, #ffffff 0%, #fbfdfb 100%); }
+.viewport { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-height: 238px; margin-top: 12px; overflow: hidden; border: 1px solid #9dcbb5; border-radius: 11px; background: linear-gradient(145deg, #0b6e51 0%, #0b3b2d 64%, #08281f 100%); color: #e9fff5; }
+.viewport::before, .viewport::after { content: ""; position: absolute; left: 0; right: 0; height: 15px; background: repeating-linear-gradient(90deg, transparent 0 5px, rgba(207, 255, 230, .33) 5px 15px, transparent 15px 21px); opacity: .8; }
+.viewport::before { top: 0; border-bottom: 1px solid rgba(177, 240, 211, .18); }
+.viewport::after { bottom: 0; border-top: 1px solid rgba(177, 240, 211, .18); }
+.play-ring { display: flex; align-items: center; justify-content: center; width: 58px; height: 58px; border: 1.5px solid rgba(205, 255, 231, .72); border-radius: 50%; background: rgba(0, 20, 14, .22); box-shadow: 0 0 0 8px rgba(168, 244, 208, .07), 0 12px 30px rgba(0, 20, 13, .26); }
+.play-triangle { width: 0; height: 0; margin-left: 4px; border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 16px solid #e9fff5; }
+.viewport-title { margin-top: 12px; font-size: 13px; font-weight: 650; letter-spacing: .02em; }
+.viewport-sub { margin-top: 3px; font: 10px var(--mono); color: rgba(230, 255, 242, .67); }
+.meter { width: 64%; height: 3px; margin-top: 14px; overflow: hidden; border-radius: 3px; background: rgba(207, 255, 232, .18); }
+.meter > span { display: block; width: 35%; height: 100%; border-radius: inherit; background: #8ee6bf; }
+.output-params { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 11px; margin-top: 11px; border-top: 1px solid var(--line-soft); }
+.stagebar { display: flex; align-items: center; gap: 0; margin-top: 15px; padding: 11px 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .55); }
+.stage { display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font-size: 10.5px; white-space: nowrap; }
+.stage + .stage::before { content: "›"; margin: 0 12px; color: #b1bfb6; font-size: 16px; line-height: 1; }
+.stage i { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; font: 10px var(--mono); font-style: normal; border: 1px solid #d5dfd8; }
+.stage.done { color: #4f6e5f; }
+.stage.done i { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.stage.now { color: #0a6145; font-weight: 650; }
+.stage.now i { border-color: var(--accent); background: var(--accent); color: #f0fff7; }
+.stage b { font-weight: 650; color: var(--accent); font-family: var(--mono); font-size: 10px; }
+.footnote { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 13px; padding: 0 3px; color: var(--muted); font-size: 10.5px; }
+.footnote b { color: #40584c; font-weight: 600; }
+.image-variant { display: flex; gap: 10px; margin-top: 14px; padding: 10px 12px; border: 1px dashed #cfdad2; border-radius: 10px; color: var(--muted); font-size: 10.5px; line-height: 1.55; }
+.image-variant strong { flex: 0 0 auto; color: #40584c; }
+</style>
+</head>
+<body>
+<main class="canvas">
+  <header class="topline">
+    <div>
+      <div class="eyebrow">METIS H3 STUDIO · PREVIEW</div>
+      <h1>推理流水线</h1>
+    </div>
+    <div class="top-status">
+      <span class="status-chip"><span class="status-dot"></span>正在生成</span>
+      <span class="status-meta">文生视频 · 1280 × 720 · 5 秒 · 20 步</span>
+    </div>
+  </header>
+
+  <section class="flow">
+    <article class="card prompt-card">
+      <header class="card-head">
+        <span class="step-no">01</span>
+        <span class="card-title">输入提示词</span>
+        <span class="chip">PROMPT</span>
+      </header>
+      <div class="prompt-body">
+        <span class="quote-mark">“</span>
+        <p class="prompt-text">画面与人物：电影级古装写实风格，超高清，极致光影。暮春时节的古典江南园林（大观园），一棵盛开后正在凋谢的桃花树下。绝美的中国古代少女林黛玉，年约十五六岁，身形纤细孱弱，鹅蛋脸清丽脱俗，肤若白瓷透出淡粉，眉如烟黛，眼似一泓秋水。</p>
+        <span class="prompt-rule"></span>
+        <div class="params">
+          <span class="param strong">1280 × 720</span>
+          <span class="param">5 秒</span>
+          <span class="param">20 步</span>
+          <span class="param">Seed 42</span>
+          <span class="param">文生视频</span>
+        </div>
+      </div>
+    </article>
+
+    <div class="flow-link" aria-hidden="true">
+      <span class="flow-label">文本条件</span>
+      <span class="flow-arrow"></span>
+    </div>
+
+    <article class="card models-card">
+      <header class="card-head">
+        <span class="step-no">02</span>
+        <span class="card-title">模型与权重</span>
+        <span class="chip soft">5 项</span>
+      </header>
+      <ul class="model-list">
+        <li class="model-row">
+          <span class="model-tag">DiT</span>
+          <span class="model-copy"><span class="model-name">FL2VA DiT</span><span class="model-desc">文生视频主模型 · minimax_h3_fl2va</span></span>
+          <span class="spec">INT8</span>
+        </li>
+        <li class="model-row">
+          <span class="model-tag">TE</span>
+          <span class="model-copy"><span class="model-name">Qwen3-VL 32B 文本编码器</span><span class="model-desc">读取提示词，生成条件编码</span></span>
+          <span class="spec">INT8</span>
+        </li>
+        <li class="model-row">
+          <span class="model-tag">VVAE</span>
+          <span class="model-copy"><span class="model-name">视频 VAE · INT8 ConvRot</span><span class="model-desc">latent → 视频帧</span></span>
+          <span class="spec">INT8</span>
+        </li>
+        <li class="model-row">
+          <span class="model-tag">AVAE</span>
+          <span class="model-copy"><span class="model-name">音频 VAE · FP32</span><span class="model-desc">生成同步音轨</span></span>
+          <span class="spec">FP32</span>
+        </li>
+        <li class="model-row lora">
+          <span class="model-tag">LoRA</span>
+          <span class="model-copy"><span class="model-name">H3 Realism People LoRA</span><span class="model-desc">人物真实感 · 触发词 r34l1sm</span></span>
+          <span class="spec enabled">已启用</span>
+        </li>
+      </ul>
+      <div class="model-note">全部来自本机权重目录 · 无需联网</div>
+    </article>
+
+    <div class="flow-link" aria-hidden="true">
+      <span class="flow-label">去噪采样</span>
+      <span class="flow-arrow"></span>
+    </div>
+
+    <article class="card output-card">
+      <header class="card-head">
+        <span class="step-no">03</span>
+        <span class="card-title">输出</span>
+        <span class="chip">VIDEO</span>
+      </header>
+      <div class="viewport">
+        <div class="play-ring"><span class="play-triangle"></span></div>
+        <div class="viewport-title">视频生成中</div>
+        <div class="viewport-sub">采样 7 / 20 步</div>
+        <div class="meter"><span></span></div>
+      </div>
+      <div class="output-params">
+        <span class="param">MP4 · H.264 + AAC</span>
+        <span class="param">1280 × 720</span>
+        <span class="param">24 fps</span>
+      </div>
+    </article>
+  </section>
+
+  <section class="stagebar" aria-label="生成阶段">
+    <span class="stage done"><i>✓</i>加载权重</span>
+    <span class="stage done"><i>✓</i>编码提示词</span>
+    <span class="stage now"><i>3</i>去噪采样 <b>7/20</b></span>
+    <span class="stage"><i>4</i>解码</span>
+    <span class="stage"><i>5</i>封装输出</span>
+  </section>
+
+  <div class="footnote">
+    <span><b>已使用</b> 5 个权重 / 模型：4 个必需组件 + 1 个可选 LoRA</span>
+    <span><b>FastH3</b> 未启用</span>
+    <span><b>生成完成</b> 后在此卡片内直接显示结果</span>
+  </div>
+
+  <div class="image-variant">
+    <strong>图片模式</strong>
+    <span>同一布局自动变为：Image DiT + Qwen3-VL + 图像 VAE，隐藏音频 VAE；输出卡显示 PNG 静态图像，不显示播放按钮与音轨。</span>
+  </div>
+</main>
+</body>
+</html>

@@ -3,7 +3,7 @@ use super::*;
 impl Studio {
     pub(super) fn browser_panel(&self, width: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, recent) = self.jobs.snapshot.recent_browser_jobs(8);
+        let (total, recent) = self.jobs.snapshot.recent_browser_jobs(20);
         let mut list = div()
             .id("shot-browser-scroll")
             .flex_1()
@@ -11,8 +11,7 @@ impl Studio {
             .overflow_y_scroll()
             .track_scroll(&self.workspace.browser_scroll)
             .px(px(4.))
-            .pb(px(6.))
-            .child(self.current_workbench_row(cx));
+            .pb(px(6.));
 
         if !self.board.shots.is_empty() {
             list = list.child(section_label(
@@ -194,53 +193,6 @@ impl Studio {
                         "shot-browser-scrollbar",
                         &self.workspace.browser_scroll,
                     )),
-            )
-    }
-
-    fn current_workbench_row(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        div()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(6.))
-            .py(px(6.))
-            .rounded(px(4.))
-            .bg(theme.link.opacity(0.12))
-            .child(
-                div()
-                    .w(px(54.))
-                    .h(px(31.))
-                    .flex_shrink_0()
-                    .rounded(px(2.))
-                    .bg(theme.muted)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(glyph(mode_icon(self.form.mode), 15., theme.link)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                            .child(tr!("ui.workbench")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(format!("{} · {}", self.form.mode.name(), tr!("ui.draft"))),
-                    ),
             )
     }
 

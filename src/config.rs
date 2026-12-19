@@ -96,6 +96,9 @@ pub(crate) fn defaults(home: &Path, state: &Path) -> Settings {
             .unwrap_or_else(|| models_dir(home)),
         outputs: home.join("Movies/Metis H3 Studio"),
         reuse_model: false,
+        hf_mirror: false,
+        family: crate::model::ModelFamily::H3,
+        ltx: Default::default(),
     }
 }
 

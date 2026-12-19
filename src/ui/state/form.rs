@@ -24,14 +24,26 @@ fn aligned_custom_canvas(width: u32, height: u32) -> (u32, u32) {
     (align(width), align(height))
 }
 
+/// Nearest MiniMax-H3 manual-window frame count (17n+5).
+fn snap_h3_frames(frames: u32) -> u32 {
+    let n = ((frames.max(5) - 5 + 8) / 17).min(60);
+    5 + n * 17
+}
+
 /// A selected LoRA is only carried into a request when the recipe can use it.
-fn effective_lora(mode: Mode, fast: bool, lora: Option<PathBuf>) -> Option<PathBuf> {
-    lora.filter(|_| mode.supports_lora(fast))
+fn effective_lora(
+    family: ModelFamily,
+    mode: Mode,
+    fast: bool,
+    lora: Option<PathBuf>,
+) -> Option<PathBuf> {
+    lora.filter(|_| family.supports_lora(mode, fast))
 }
 
 pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) custom_duration: bool,
     pub(in crate::ui) mode: Mode,
+    pub(in crate::ui) family: ModelFamily,
     pub(in crate::ui) workflow: crate::model::Options,
     pub(in crate::ui) window_frames: Entity<InputState>,
     pub(in crate::ui) overlap: Entity<InputState>,
@@ -44,6 +56,7 @@ pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) steps: Entity<InputState>,
     pub(in crate::ui) step_select: Entity<SelectState<SearchableVec<StepChoice>>>,
     pub(in crate::ui) mode_select: Entity<SelectState<SearchableVec<ModeChoice>>>,
+    pub(in crate::ui) family_select: Entity<SelectState<SearchableVec<FamilyChoice>>>,
     pub(in crate::ui) recipe_select: Entity<SelectState<SearchableVec<RecipeChoice>>>,
     pub(in crate::ui) post_select: Entity<SelectState<SearchableVec<PostChoice>>>,
     pub(in crate::ui) duration_select: Entity<SelectState<SearchableVec<DurationChoice>>>,
@@ -59,6 +72,25 @@ pub(in crate::ui) struct GenerationForm {
 }
 
 impl GenerationForm {
+    pub(in crate::ui) fn supports_fast(&self) -> bool {
+        self.family.supports_fast(self.mode)
+    }
+    pub(in crate::ui) fn supports_lora(&self) -> bool {
+        self.family.supports_lora(self.mode, self.fast)
+    }
+    pub(in crate::ui) fn supports_duration(&self) -> bool {
+        self.family.supports_duration(self.mode)
+    }
+    pub(in crate::ui) fn supports_timeline(&self) -> bool {
+        self.family.supports_timeline(self.mode)
+    }
+    pub(in crate::ui) fn supports_endpoints(&self) -> bool {
+        self.family.supports_endpoints(self.mode)
+    }
+    pub(in crate::ui) fn supports_post_upscale(&self) -> bool {
+        self.family.supports_post_upscale(self.mode)
+    }
+
     pub(super) fn request(&self, cx: &Context<Studio>) -> Result<Request, String> {
         let number = |f: &Entity<InputState>, name: &str| -> Result<u32, String> {
             f.read(cx)
@@ -67,10 +99,11 @@ impl GenerationForm {
                 .parse()
                 .map_err(|_| tr!("state.nonnegative", @name = name))
         };
-        let fl = self.mode.supports_endpoints();
+        let fl = self.supports_endpoints();
         if self.mode.upscale() || self.mode == Mode::RefModBake {
             return Ok(Request {
                 mode: self.mode,
+                family: self.family,
                 advanced: self.workflow.clone(),
                 seed: if self.mode.upscale() {
                     self.seed
@@ -91,6 +124,9 @@ impl GenerationForm {
             });
         }
         let mut options = self.workflow.clone();
+        if !self.supports_duration() {
+            options.duration_seconds = None;
+        }
         if options.duration_seconds.is_some() {
             let seconds = if self.custom_duration
                 || self
@@ -141,7 +177,7 @@ impl GenerationForm {
             options.window = number(&self.window_frames, tr!("state.window"))?;
             options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
-        let steps = if self.mode.supports_fast() {
+        let steps = if self.supports_fast() {
             self.step_select
                 .read(cx)
                 .selected_value()
@@ -153,6 +189,7 @@ impl GenerationForm {
         };
         Ok(Request {
             mode: self.mode,
+            family: self.family,
             advanced: options,
             prompt: self.prompt.read(cx).value().trim().to_string(),
             width,
@@ -179,55 +216,10 @@ impl GenerationForm {
             } else {
                 vec![]
             },
-            fast: self.fast,
-            lora: effective_lora(self.mode, self.fast, self.lora.clone()),
+            fast: self.fast && self.supports_fast(),
+            lora: effective_lora(self.family, self.mode, self.fast, self.lora.clone()),
             lora_enabled: self.lora_enabled,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        aligned_custom_canvas, effective_lora, manual_canvas_for_timed, timed_canvas_from_manual,
-    };
-    use crate::timed::Resolution;
-
-    #[test]
-    fn timed_and_manual_canvas_settings_round_trip_for_the_same_canvas() {
-        let resolution = Resolution::default();
-        let (width, height, frames) = manual_canvas_for_timed(5, resolution).unwrap();
-        assert_eq!((width, height, frames), (864, 480, 124));
-        assert_eq!(
-            timed_canvas_from_manual(width, height, frames, 5, resolution),
-            Some((5, resolution))
-        );
-        assert_eq!(timed_canvas_from_manual(672, 384, 73, 5, resolution), None);
-        assert_eq!(manual_canvas_for_timed(4, resolution), None);
-    }
-
-    #[test]
-    fn custom_resolution_snaps_to_the_engine_grid() {
-        assert_eq!(aligned_custom_canvas(854, 480), (864, 480));
-        assert_eq!(aligned_custom_canvas(960, 544), (960, 544));
-        assert_eq!(aligned_custom_canvas(0, 10000), (32, 8192));
-    }
-
-    #[test]
-    fn unsupported_lora_is_dropped_instead_of_entering_the_request() {
-        let lora = Some("adapter.safetensors".into());
-        assert_eq!(
-            effective_lora(crate::model::Mode::TextVideo, false, lora.clone()),
-            lora
-        );
-        assert_eq!(
-            effective_lora(crate::model::Mode::TextVideo, true, lora.clone()),
-            None
-        );
-        assert_eq!(
-            effective_lora(crate::model::Mode::ViggleSwap, false, lora),
-            None
-        );
     }
 }
 
@@ -252,8 +244,7 @@ impl Studio {
             cx.notify();
             return;
         }
-        let timed =
-            self.form.mode.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let (width, height) = preset.size(timed);
         self.form.width = field(width, w, cx);
         self.form.height = field(height, w, cx);
@@ -274,9 +265,16 @@ impl Studio {
     }
 
     pub(super) fn refresh_select_labels(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let family = self.form.family_select.read(cx).selected_value().copied();
+        self.form.family_select.update(cx, |state, cx| {
+            state.set_items(Self::family_options(), w, cx);
+            if let Some(family) = family {
+                state.set_selected_value(&family, w, cx);
+            }
+        });
         let mode = self.form.mode_select.read(cx).selected_value().copied();
         self.form.mode_select.update(cx, |state, cx| {
-            state.set_items(Self::mode_options(), w, cx);
+            state.set_items(Self::mode_options(self.form.family), w, cx);
             if let Some(mode) = mode {
                 state.set_selected_value(&mode, w, cx);
             }
@@ -340,7 +338,7 @@ impl Studio {
             .copied()
             .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
         let previous_resolution = previous_preset.resolution.unwrap_or_default();
-        let previous_steps = if previous.supports_fast() {
+        let previous_steps = if self.form.family.supports_fast(previous) {
             self.form
                 .step_select
                 .read(cx)
@@ -350,9 +348,11 @@ impl Studio {
         } else {
             self.form.steps.read(cx).value().trim().parse::<u32>().ok()
         };
-        let keep_fast = self.form.fast && previous.supports_fast() && m.supports_fast();
+        let keep_fast = self.form.fast
+            && self.form.family.supports_fast(previous)
+            && self.form.family.supports_fast(m);
         let timed_target = if !was_timed
-            && m.supports_timeline()
+            && self.form.family.supports_timeline(m)
             && previous_preset.resolution.is_some()
         {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
@@ -369,7 +369,7 @@ impl Studio {
             None
         };
         if was_timed
-            && !m.supports_duration()
+            && !self.form.family.supports_duration(m)
             && let Some(seconds) = previous_seconds
         {
             if previous_preset.is_custom() {
@@ -384,7 +384,7 @@ impl Studio {
                 self.form.frames = field(frames, w, cx);
             }
         }
-        let steps = if m.supports_fast() {
+        let steps = if self.form.family.supports_fast(m) {
             if keep_fast {
                 Some(Mode::FAST_STEPS)
             } else {
@@ -395,7 +395,13 @@ impl Studio {
         } else {
             previous_steps.filter(|&value| (1..=200).contains(&value))
         }
-        .unwrap_or_else(|| m.default_steps());
+        .unwrap_or_else(|| {
+            if self.form.family == ModelFamily::LtxVideo {
+                crate::ltx::DEFAULT_STEPS
+            } else {
+                m.default_steps()
+            }
+        });
         self.form.fast = keep_fast;
         self.form.steps = field(steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {
@@ -408,7 +414,7 @@ impl Studio {
         self.form.post_select.update(cx, |state, cx| {
             state.set_selected_value(&None, w, cx);
         });
-        self.form.lora = if m.supports_lora(keep_fast) {
+        self.form.lora = if self.form.family.supports_lora(m, keep_fast) {
             downloaded_lora(&self.settings.models)
         } else {
             None
@@ -458,7 +464,7 @@ impl Studio {
         });
         let timed_seconds = if let Some((seconds, _)) = timed_target {
             Some(seconds)
-        } else if m.supports_duration()
+        } else if self.form.family.supports_duration(m)
             && (was_timed || matches!(m, Mode::FirstLast | Mode::Reference))
         {
             Some(
@@ -490,6 +496,103 @@ impl Studio {
             self.form.width = field(width, w, cx);
             self.form.height = field(height, w, cx);
         }
+        cx.notify()
+    }
+
+    /// Switch the selected model family and carry over only what is still valid.
+    ///
+    /// A mode the target family does not offer falls back to text-to-video and
+    /// H3-only recipe state (FastH3, LoRA, duration presets) is cleared. Frames
+    /// are re-snapped to the target family's latent grid (H3 17n+5, LTX 8n+1).
+    pub(in crate::ui) fn set_family(
+        &mut self,
+        family: ModelFamily,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if family == self.form.family {
+            return;
+        }
+        let value = |f: &Entity<InputState>| -> Option<u32> {
+            f.read(cx).value().trim().parse::<u32>().ok()
+        };
+        let timed = self.form.workflow.duration_seconds.is_some();
+        let seconds = value(&self.form.seconds).unwrap_or(5);
+        let frames = value(&self.form.frames).unwrap_or(73);
+        let width = value(&self.form.width).unwrap_or(864);
+        let height = value(&self.form.height).unwrap_or(480);
+        let preset = self
+            .form
+            .resolution_select
+            .read(cx)
+            .selected_value()
+            .copied()
+            .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
+
+        self.form.family = family;
+        self.settings.family = family;
+        self.persist_settings(cx);
+
+        // FastH3, LoRA, duration presets and post-upscaling are H3-only.
+        self.form.fast = false;
+        self.form.lora = None;
+        self.form.lora_enabled = true;
+        self.form.workflow = Default::default();
+        self.form.custom_duration = false;
+        self.form.post_select.update(cx, |state, cx| {
+            state.set_selected_value(&None, w, cx);
+        });
+        self.form.recipe_select.update(cx, |state, cx| {
+            state.set_selected_value(&"base", w, cx);
+        });
+
+        // A mode that belongs to the other family must not stay selected.
+        if !family.supports_mode(self.form.mode) {
+            self.form.mode = Mode::TextVideo;
+            self.form.first = None;
+            self.form.last = None;
+            self.form.refs.clear();
+        }
+        let mode = self.form.mode;
+        self.form.mode_select.update(cx, |state, cx| {
+            state.set_items(Self::mode_options(family), w, cx);
+            state.set_selected_value(&mode, w, cx);
+        });
+
+        let steps = if family == ModelFamily::LtxVideo {
+            crate::ltx::DEFAULT_STEPS
+        } else {
+            self.form.mode.recipe_steps(false)
+        };
+        self.form.steps = field(steps, w, cx);
+        self.form.step_select.update(cx, |state, cx| {
+            state.set_items(Self::step_options(false), w, cx);
+            state.set_selected_value(&steps.to_string(), w, cx);
+        });
+
+        let next_frames = match (family, timed) {
+            (ModelFamily::LtxVideo, true) => crate::ltx::frames_for_seconds(seconds),
+            (ModelFamily::LtxVideo, false) => crate::ltx::snap_frames(frames),
+            (ModelFamily::H3, true) => snap_h3_frames(seconds.saturating_mul(24)),
+            (ModelFamily::H3, false) => snap_h3_frames(frames),
+        };
+        self.form.frames = field(next_frames, w, cx);
+
+        // A timed H3 request stores delivery dimensions (e.g. 854x480).
+        // LTX needs the 32-px canvas (864x480), so use the preset canvas for both.
+        let (next_width, next_height) = if preset.is_custom() {
+            aligned_custom_canvas(width, height)
+        } else {
+            preset.canvas
+        };
+        self.form.width = field(next_width, w, cx);
+        self.form.height = field(next_height, w, cx);
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_items(Self::resolution_options(self.form.mode), w, cx);
+            state.set_selected_value(&preset, w, cx);
+        });
+        self.form.seconds = field(seconds, w, cx);
+        self.models.download_review = None;
         cx.notify()
     }
 
@@ -572,6 +675,9 @@ impl Studio {
     }
 
     pub(in crate::ui) fn load(&mut self, r: &Request, w: &mut Window, cx: &mut Context<Self>) {
+        if r.family != self.form.family {
+            self.set_family(r.family, w, cx);
+        }
         self.form.mode = r.mode;
         self.form.mode_select.update(cx, |state, cx| {
             state.set_selected_value(&r.mode, w, cx);
@@ -604,18 +710,18 @@ impl Studio {
         self.form.recipe_select.update(cx, |state, cx| {
             state.set_selected_value(if r.fast { &"fasth3" } else { &"base" }, w, cx);
         });
-        self.form.lora = effective_lora(r.mode, r.fast, r.lora.clone());
+        self.form.lora = effective_lora(r.family, r.mode, r.fast, r.lora.clone());
         self.form.lora_enabled = r.lora_enabled;
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
         self.form.width = field(r.width, w, cx);
         self.form.height = field(r.height, w, cx);
         let presets = Self::resolution_presets(r.mode);
-        let timed = r.mode.supports_duration() && r.advanced.duration_seconds.is_some();
+        let timed = r.family.supports_duration(r.mode) && r.advanced.duration_seconds.is_some();
         let selected = presets
             .iter()
             .copied()
             .find(|preset| !preset.is_custom() && preset.size(timed) == (r.width, r.height))
-            .unwrap_or_else(|| CanvasPreset::custom());
+            .unwrap_or_else(CanvasPreset::custom);
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_items(Self::resolution_options(r.mode), w, cx);
             state.set_selected_value(&selected, w, cx);
@@ -645,5 +751,84 @@ impl Studio {
         self.workspace.activate(Page::Create);
         self.notify_notice(tr!("state.reused"));
         cx.notify()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        aligned_custom_canvas, effective_lora, manual_canvas_for_timed, snap_h3_frames,
+        timed_canvas_from_manual,
+    };
+    use crate::model::ModelFamily;
+    use crate::timed::Resolution;
+
+    #[test]
+    fn timed_and_manual_canvas_settings_round_trip_for_the_same_canvas() {
+        let resolution = Resolution::default();
+        let (width, height, frames) = manual_canvas_for_timed(5, resolution).unwrap();
+        assert_eq!((width, height, frames), (864, 480, 124));
+        assert_eq!(
+            timed_canvas_from_manual(width, height, frames, 5, resolution),
+            Some((5, resolution))
+        );
+        assert_eq!(timed_canvas_from_manual(672, 384, 73, 5, resolution), None);
+        assert_eq!(manual_canvas_for_timed(4, resolution), None);
+    }
+
+    #[test]
+    fn custom_resolution_snaps_to_the_engine_grid() {
+        assert_eq!(aligned_custom_canvas(854, 480), (864, 480));
+        assert_eq!(aligned_custom_canvas(960, 544), (960, 544));
+        assert_eq!(aligned_custom_canvas(0, 10000), (32, 8192));
+    }
+
+    #[test]
+    fn unsupported_lora_is_dropped_instead_of_entering_the_request() {
+        let lora = Some("adapter.safetensors".into());
+        assert_eq!(
+            effective_lora(
+                ModelFamily::H3,
+                crate::model::Mode::TextVideo,
+                false,
+                lora.clone()
+            ),
+            lora
+        );
+        assert_eq!(
+            effective_lora(
+                ModelFamily::H3,
+                crate::model::Mode::TextVideo,
+                true,
+                lora.clone()
+            ),
+            None
+        );
+        assert_eq!(
+            effective_lora(
+                ModelFamily::H3,
+                crate::model::Mode::ViggleSwap,
+                false,
+                lora.clone()
+            ),
+            None
+        );
+        assert_eq!(
+            effective_lora(
+                ModelFamily::LtxVideo,
+                crate::model::Mode::TextVideo,
+                false,
+                lora
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn h3_frames_snap_to_the_17n5_grid() {
+        assert_eq!(snap_h3_frames(121), 124);
+        assert_eq!(snap_h3_frames(73), 73);
+        assert_eq!(snap_h3_frames(1), 5);
+        assert_eq!(snap_h3_frames(2000), 1025);
     }
 }

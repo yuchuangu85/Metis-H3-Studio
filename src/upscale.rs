@@ -47,6 +47,18 @@ fn required_weight_files(mode: Mode) -> &'static [&'static str] {
         ]
     }
 }
+fn weight_choices(mode: Mode) -> String {
+    let names: Vec<String> = crate::download::mlx_models()
+        .into_iter()
+        .filter(|model| model.mode == mode)
+        .map(|model| model.name)
+        .collect();
+    if names.is_empty() {
+        required_weight_files(mode).join(tr!("common.list_separator"))
+    } else {
+        names.join(tr!("common.list_separator"))
+    }
+}
 pub fn check(r: &Request) -> Result<(), String> {
     if !matches!(r.advanced.scale, 2 | 4) {
         return Err(tr!("upscale.01").into());
@@ -98,7 +110,7 @@ pub fn check(r: &Request) -> Result<(), String> {
         .ok_or_else(|| {
             tr!(
                 "upscale.07",
-                @files = files.join(tr!("common.list_separator"))
+                @files = weight_choices(r.mode)
             )
         })?;
     for f in files {
@@ -132,56 +144,6 @@ pub fn check(r: &Request) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::check;
-    use crate::model::{Mode, Request};
-    use std::{fs, os::unix::fs::PermissionsExt};
-
-    #[test]
-    fn missing_mlx_weight_directory_lists_required_files() {
-        let dir = std::env::temp_dir().join(format!("metis-upscale-check-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        for (mode, executable, files) in [
-            (
-                Mode::SeedVR2,
-                "seedvr2-package-smoke",
-                [
-                    "transformer.safetensors",
-                    "vae.safetensors",
-                    "pos_emb.safetensors",
-                    "config.json",
-                ],
-            ),
-            (
-                Mode::RelayVSR,
-                "relayvsr-smoke",
-                [
-                    "generator_bf16.safetensors",
-                    "decoder_fp32.safetensors",
-                    "prompt_bf16.safetensors",
-                    "config.json",
-                ],
-            ),
-        ] {
-            let helper = dir.join(executable);
-            fs::write(&helper, b"#!/bin/sh\n").unwrap();
-            fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
-            fs::write(helper.with_extension("metis"), "metis-mlx-2").unwrap();
-            let mut request = Request {
-                mode,
-                ..Request::default()
-            };
-            request.advanced.helper = Some(helper);
-            let error = check(&request).unwrap_err();
-            for file in files {
-                assert!(error.contains(file), "{error}");
-            }
-        }
-        fs::remove_dir_all(dir).unwrap();
-    }
-}
 pub fn dimensions(r: &Request) -> Result<(u32, u32), String> {
     let p = source(r)?;
     let (w, h) = if backend::image_output(r) {
@@ -212,7 +174,7 @@ fn command(r: &Request, out: &Path) -> Result<Command, String> {
     let weights = r.advanced.weights.as_deref().ok_or_else(|| {
         tr!(
             "upscale.07",
-            @files = required_weight_files(r.mode).join(tr!("common.list_separator"))
+            @files = weight_choices(r.mode)
         )
     })?;
     let mut c = Command::new(helper);
@@ -316,4 +278,64 @@ pub fn run(r: &Request, work: &Path, out: &Path) -> Result<(), String> {
         return Err(tr!("upscale.19").into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use crate::model::{Mode, Request};
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn missing_mlx_weight_directory_lists_weight_choices() {
+        let dir = std::env::temp_dir().join(format!("metis-upscale-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (mode, executable, files) in [
+            (
+                Mode::SeedVR2,
+                "seedvr2-package-smoke",
+                [
+                    "transformer.safetensors",
+                    "vae.safetensors",
+                    "pos_emb.safetensors",
+                    "config.json",
+                ],
+            ),
+            (
+                Mode::RelayVSR,
+                "relayvsr-smoke",
+                [
+                    "generator_bf16.safetensors",
+                    "decoder_fp32.safetensors",
+                    "prompt_bf16.safetensors",
+                    "config.json",
+                ],
+            ),
+        ] {
+            let helper = dir.join(executable);
+            fs::write(&helper, b"#!/bin/sh\n").unwrap();
+            fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(helper.with_extension("metis"), "metis-mlx-2").unwrap();
+            let mut request = Request {
+                mode,
+                ..Request::default()
+            };
+            request.advanced.helper = Some(helper);
+            let error = check(&request).unwrap_err();
+            let names: Vec<_> = crate::download::mlx_models()
+                .into_iter()
+                .filter(|model| model.mode == mode)
+                .map(|model| model.name)
+                .collect();
+            assert!(!names.is_empty());
+            for name in &names {
+                assert!(error.contains(name), "{error}");
+            }
+            for file in files {
+                assert!(!error.contains(file), "{error}");
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

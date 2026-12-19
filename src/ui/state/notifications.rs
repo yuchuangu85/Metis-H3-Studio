@@ -26,6 +26,13 @@ impl NotificationKind {
 pub(in crate::ui) struct NotificationItem {
     pub kind: NotificationKind,
     pub message: String,
+    pub downloads: Vec<NotificationDownload>,
+}
+
+#[derive(Clone, Debug)]
+pub(in crate::ui) struct NotificationDownload {
+    pub label: String,
+    pub entries: Vec<crate::download::Entry>,
 }
 
 #[derive(Default)]
@@ -45,11 +52,24 @@ impl NotificationsState {
     }
 
     pub(in crate::ui) fn push(&mut self, kind: NotificationKind, message: impl Into<String>) {
+        self.push_with_downloads(kind, message, Vec::new());
+    }
+
+    pub(in crate::ui) fn push_with_downloads(
+        &mut self,
+        kind: NotificationKind,
+        message: impl Into<String>,
+        downloads: Vec<NotificationDownload>,
+    ) {
         let message = message.into();
         if message.trim().is_empty() {
             return;
         }
-        self.items.push(NotificationItem { kind, message });
+        self.items.push(NotificationItem {
+            kind,
+            message,
+            downloads,
+        });
         if !self.open {
             self.unread += 1;
         }
@@ -80,7 +100,7 @@ impl NotificationsState {
 
 #[cfg(test)]
 mod tests {
-    use super::{NotificationKind, NotificationsState};
+    use super::{NotificationDownload, NotificationKind, NotificationsState};
 
     #[test]
     fn opening_the_panel_clears_unread_and_notifications_are_bounded() {
@@ -126,5 +146,23 @@ mod tests {
         assert_eq!(state.highest_kind(), Some(NotificationKind::Warning));
         state.push(NotificationKind::Error, "error");
         assert_eq!(state.highest_kind(), Some(NotificationKind::Error));
+    }
+
+    #[test]
+    fn download_actions_are_attached_to_error_notifications() {
+        let entry = crate::download::catalog().into_iter().next().unwrap();
+        let mut state = NotificationsState::default();
+        state.push_with_downloads(
+            NotificationKind::Error,
+            "missing".to_string(),
+            vec![NotificationDownload {
+                label: "download".into(),
+                entries: vec![entry],
+            }],
+        );
+        assert_eq!(state.items.len(), 1);
+        assert_eq!(state.items[0].downloads.len(), 1);
+        assert_eq!(state.items[0].downloads[0].label, "download");
+        assert_eq!(state.items[0].downloads[0].entries.len(), 1);
     }
 }

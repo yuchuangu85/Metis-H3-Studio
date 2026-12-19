@@ -1,0 +1,84 @@
+# LTX-Video 接入（可选模型系列）
+
+## 结论
+
+- **可以接入，但要换运行时。** 现有 mmh3 引擎只执行 MiniMax-H3 权重，不能加载
+  Lightricks LTX-Video 的 DiT / VAE / 文本编码器。LTX 必须走另一个推理端。
+- Apple Silicon 上的可行路线是 MLX 端口 **`dgrauet/ltx-2-mlx`**（MIT，当前支持
+  LTX-2.3 与 LTX-2.5，原生 Metal，联合生成音频）。本仓库通过它的
+  `ltx-2-mlx generate --one-stage` 命令行接入。
+- 该 Python/MLX 运行器和权重**不随 App 打包，也不由 App 下载**。在「引擎与模型」
+  里选择本机的 `ltx-2-mlx` 可执行文件和本地模型包目录后才能提交。
+- 权重是 LTX-2 Community License（含收入门槛与非竞争条款）的衍生物；使用或分发
+  前请阅读 https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2 。
+- 当前只接了 **文生视频 / 首尾帧** 两种生成方式；其余 H3 模式（多模态参考、H3 生图、
+  重绘/Viggle、长片、时间段脚本、超分、RefMod）保持 H3 专属。
+
+## 首次准备（手动）
+
+```sh
+# 1) LTX MLX 运行器（需要 Python 3.11+ 与 uv）
+git clone https://github.com/dgrauet/ltx-2-mlx.git
+cd ltx-2-mlx
+uv sync --all-extras
+# 可执行文件：<repo>/.venv/bin/ltx-2-mlx
+
+# 2) 本地模型包（示例：LTX-2.3 int4，约 63 GB 磁盘）
+hf download dgrauet/ltx-2.3-mlx-q4 \
+  --local-dir ~/.metis-h3-studio/models/ltx/ltx-2.3-mlx-q4
+
+# 3) 文本编码器：LTX-2.3 默认使用 gemma-3-12b-it-4bit（HF gate，需先接受许可）
+hf download mlx-community/gemma-3-12b-it-4bit \
+  --local-dir ~/.metis-h3-studio/models/ltx/gemma-3-12b-it-4bit
+```
+
+打开「引擎与模型」→ LTX-Video，填写：
+
+| 设置 | 值 |
+| --- | --- |
+| LTX-Video 引擎（ltx-2-mlx） | `<repo>/.venv/bin/ltx-2-mlx` |
+| LTX-Video 模型包 | 上一步的 `--local-dir` |
+| LTX 文本编码器（可选） | Gemma 目录；留空则沿用运行器自己的 HF 默认（`mlx-community/gemma-3-12b-it-4bit`） |
+
+提交前会检查：运行器可执行、模型包目录存在、以及 `--one-stage` 会读取的关键文件
+（`transformer-dev.safetensors`、`connector.safetensors`、`vae_encoder.safetensors`、
+`vae_decoder.safetensors`、`audio_vae.safetensors`、`vocoder.safetensors`）。更细的
+版本/配置校验由 `ltx-2-mlx` 自己完成。
+
+## 模型切换
+
+生成工具栏的「模型」菜单可选 **MiniMax H3** / **LTX-Video**：
+
+- 选择写入 `settings.json` 的 `family`，每个请求也带 `Request.family`。
+  旧设置、旧队列、旧故事板没有该字段时一律按 H3 解析。
+- 切换后「生成方式」只列出 **文生视频 / 首尾帧**；如果原来的模式不属于目标系列
+  （例如 H3 的参考生成、超分、长片），会回退到文生视频并清掉首尾帧/参考图。
+- H3 专属的 FastH3 配方、LoRA、时长预设、后置超分、时间段脚本会被清空；
+  分辨率换回 32 的倍数画布（H3 定时任务的 854×480 → LTX 的 864×480）。
+- 帧数按目标系列的潜空间网格重新取整：H3 为 17n+5，LTX-Video 为 8n+1。
+  例如 5 秒 → 121 帧（LTX）/ 124 帧（H3，手动窗口）。
+- LTX 默认 30 步，可直接输入 1–200 的步数；H3 的步数预设逻辑不变。
+- 已提交/已保存的请求保留自己的 `family`，之后再切模型不会改变它们；故事板可以
+  混合两个系列的镜头，逐个预检和提交。
+- 预检也按 `family` 分流：LTX 走 `ltx-2-mlx` 的可执行/权重检查，H3 仍是 mmh3 与
+  `assets/checkpoints.json` 的组件检查。
+
+## 参数与行为
+
+- 生成方式：`文生视频`；`首尾帧`（可只给首帧或只给尾帧）。
+- 分辨率：宽、高均为 32 的倍数（32–8192）——与 `--one-stage` 的要求一致。
+- 帧数：`8n+1`，9–1025；24 fps。
+- 调用：`ltx-2-mlx generate --prompt … --model <包目录> --width … --height …
+  --frames … --frame-rate 24 --seed … --one-stage --steps … --output …`；
+  首尾帧用 `--image <路径> 0 1.0 guide` / `--image <路径> last 1.0 guide`，
+  文本编码器目录通过 `--gemma` 传入。
+- 产物：24 fps、带模型联合生成音频的 MP4，仍走原有的产物验收（尺寸/帧数/帧率/音轨）
+  与队列发布流程。
+
+## 尚未接入
+
+- LTX 的蒸馏/两阶段、HQ、DFR、extend/retake、a2v、IC-LoRA 等子命令；当前固定用
+  `--one-stage`（dev + CFG 标准质量，速度慢于蒸馏）。
+- LTX LoRA、`--low-ram`、tile 等运行时开关；LTX-2.5 的专属流程（需相应模型包）。
+- LTX 权重下载面板：模型包请按上面的 `hf download` 手动准备。
+- 以上任何一项未接入时，UI 会隐藏对应控件或校验直接拒绝，不会把 H3 的选项传给 LTX。

@@ -712,7 +712,7 @@ impl Studio {
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .child(self.titlebar(cx))
-                .child(self.viewer_panel(cx))
+                .child(self.viewer_panel(window.viewport_size().width.into(), cx))
                 .child(self.status_bar(cx))
                 .when(self.notifications.open, |p| {
                     p.child(self.notification_overlay(cx))
@@ -814,9 +814,9 @@ impl Studio {
             row = row.child(self.browser_panel(browser_width, cx));
         }
         row = row.child(match self.workspace.page {
-            Page::Board => self.storyboard_center(cx),
+            Page::Board => self.storyboard_center(center_width, cx),
             Page::Library => self.gallery_grid(gallery_selected.as_ref(), center_width, cx),
-            _ => self.viewer_panel(cx),
+            _ => self.viewer_panel(center_width, cx),
         });
         if inspector_open {
             row = row.child(match self.workspace.page {

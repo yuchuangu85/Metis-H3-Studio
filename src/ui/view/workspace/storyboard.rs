@@ -1,14 +1,20 @@
 use super::*;
 
 impl Studio {
-    pub(super) fn storyboard_center(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn storyboard_center(&self, width: f32, cx: &Context<Self>) -> Div {
         div()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(div().flex_1().min_h_0().flex().child(self.viewer_panel(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.viewer_panel(width, cx)),
+            )
             .child(self.storyboard_panel(cx))
     }
 

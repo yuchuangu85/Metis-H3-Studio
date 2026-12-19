@@ -14,8 +14,10 @@ fn resolution_title(resolution: Resolution) -> String {
     }
 }
 
+type ViggleGroup = (&'static str, [((u32, u32), &'static str); 5]);
+
 fn viggle_presets() -> Vec<CanvasPreset> {
-    let groups: [(&'static str, [((u32, u32), &'static str); 5]); 2] = [
+    let groups: [ViggleGroup; 2] = [
         (
             "0.38 MP",
             [
@@ -48,6 +50,22 @@ fn viggle_presets() -> Vec<CanvasPreset> {
 }
 
 impl Studio {
+    pub(super) fn family_options() -> SearchableVec<FamilyChoice> {
+        SearchableVec::new(
+            ModelFamily::ALL
+                .into_iter()
+                .map(|family| FamilyChoice {
+                    value: family,
+                    title: match family {
+                        ModelFamily::H3 => tr!("family.h3").into(),
+                        ModelFamily::LtxVideo => tr!("family.ltx_video").into(),
+                    },
+                    disabled: false,
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
     pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
         SearchableVec::new(
             Mode::STEP_PRESETS
@@ -158,7 +176,7 @@ impl Studio {
     /// Workflows stay grouped when they move from a page-level grid to the
     /// toolbar picker. The group label is part of the item title so the compact
     /// control remains self-describing without a second menu level.
-    pub(super) fn mode_options() -> SearchableVec<ModeChoice> {
+    pub(super) fn mode_options(family: ModelFamily) -> SearchableVec<ModeChoice> {
         SearchableVec::new(
             [
                 (
@@ -188,11 +206,15 @@ impl Studio {
             ]
             .into_iter()
             .flat_map(|(group, modes)| {
-                modes.iter().copied().map(move |mode| ModeChoice {
-                    value: mode,
-                    title: format!("{group} · {}", mode.name()).into(),
-                    disabled: false,
-                })
+                modes
+                    .iter()
+                    .copied()
+                    .filter(move |mode| family.supports_mode(*mode))
+                    .map(move |mode| ModeChoice {
+                        value: mode,
+                        title: format!("{group} · {}", mode.name()).into(),
+                        disabled: false,
+                    })
             })
             .collect::<Vec<_>>(),
         )

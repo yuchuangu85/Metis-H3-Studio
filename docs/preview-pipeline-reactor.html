@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metis H3 Studio · Neural Diffusion Reactor</title>
+<style>
+:root {
+  --void: #020e0c;
+  --line: rgba(91, 246, 217, .19);
+  --line-2: rgba(91, 246, 217, .33);
+  --text: #d9fff8;
+  --muted: #5b968b;
+  --dim: #24544b;
+  --cyan: #5cffe1;
+  --aqua: #2ce9c3;
+  --violet: #87ffee;
+  --gold: #f1b966;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh; color: var(--text); font-family: var(--font);
+  background: radial-gradient(950px 650px at 50% 44%, rgba(19, 163, 137, .3), transparent 62%), radial-gradient(700px 480px at 85% 73%, rgba(72, 232, 210, .17), transparent 64%), radial-gradient(700px 450px at 8% 80%, rgba(16, 150, 123, .12), transparent 70%), var(--void);
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .55;
+  background-image: radial-gradient(circle at 22% 31%, rgba(216, 255, 248, .55) 0 1px, transparent 1.4px), radial-gradient(circle at 72% 18%, rgba(148, 255, 236, .45) 0 1px, transparent 1.3px), radial-gradient(circle at 83% 81%, rgba(216, 255, 248, .4) 0 1px, transparent 1.5px), radial-gradient(circle at 12% 74%, rgba(157, 249, 230, .4) 0 1px, transparent 1.5px);
+  background-size: 97px 83px, 151px 127px, 193px 163px, 223px 177px;
+}
+.scene { position: relative; width: 1500px; margin: 0 auto; padding: 20px 0 4px; }
+.hud { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 0 8px; }
+.hud-brand { color: #72c5b6; font: 700 9.5px var(--mono); letter-spacing: .22em; }
+.hud-brand b { color: var(--cyan); font-weight: 500; }
+.hud-title { margin: 8px 0 0; font-size: 30px; line-height: 1.05; letter-spacing: .15em; font-weight: 270; color: #edfffc; text-shadow: 0 0 28px rgba(73, 255, 222, .3); }
+.hud-title span { font-weight: 600; color: #9bffed; }
+.hud-sub { margin-top: 7px; color: #5d9c91; font: 10px var(--mono); letter-spacing: .08em; }
+.hud-right { text-align: right; min-width: 284px; }
+.hud-status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border: 1px solid rgba(74, 224, 194, .38); border-radius: 3px; background: rgba(22, 125, 104, .13); color: #8ef6e1; font: 600 9.5px var(--mono); letter-spacing: .16em; box-shadow: 0 0 24px rgba(29, 222, 183, .13) inset; }
+.hud-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 10px var(--aqua); }
+.hud-step { margin-top: 16px; color: #7ab2a8; font: 10px var(--mono); letter-spacing: .2em; }
+.hud-step b { color: var(--cyan); font-size: 20px; font-weight: 500; letter-spacing: .02em; margin: 0 3px; text-shadow: 0 0 18px rgba(75, 255, 222, .55); }
+.stage { position: relative; height: 640px; margin-top: 16px; overflow: hidden; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stage::before { content: ""; position: absolute; left: -360px; right: -360px; bottom: -420px; height: 660px; background-image: linear-gradient(rgba(65, 201, 176, .19) 1px, transparent 1px), linear-gradient(90deg, rgba(65, 201, 176, .19) 1px, transparent 1px); background-size: 68px 44px; transform: perspective(700px) rotateX(67deg); transform-origin: 50% 100%; opacity: .28; pointer-events: none; }
+.stage::after { content: ""; position: absolute; left: 10%; right: 10%; top: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(83, 252, 221, .75), transparent); filter: blur(.2px); }
+.scanline { position: absolute; pointer-events: none; z-index: 3; left: 0; right: 0; top: 48%; height: 1px; background: linear-gradient(90deg, transparent 0, rgba(81, 255, 223, .3) 17%, rgba(180, 255, 241, .9) 49%, rgba(81, 255, 223, .22) 79%, transparent 100%); box-shadow: 0 0 22px rgba(56, 255, 219, .35); opacity: .68; }
+.vignette { position: absolute; inset: 0; pointer-events: none; z-index: 8; box-shadow: inset 0 0 130px 50px var(--void); }
+.zone { position: absolute; z-index: 4; }
+.kick { display: flex; align-items: center; gap: 8px; color: #5ca699; font: 600 9px var(--mono); letter-spacing: .2em; white-space: nowrap; }
+.kick b { color: var(--cyan); font-weight: 500; text-shadow: 0 0 10px rgba(72, 255, 221, .5); }
+.kick i { display: block; width: 22px; height: 1px; background: rgba(91, 246, 217, .31); }
+.prompt { left: 0; top: 46px; width: 253px; text-align: center; }
+.prompt .kick { justify-content: center; }
+.prompt .tokens { justify-content: center; }
+.prompt .prompt-stats { justify-content: center; }
+.tokens { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 3px; width: 252px; height: 369px; margin-top: 16px; overflow: hidden; padding-right: 10px; -webkit-mask-image: linear-gradient(180deg, #000 87%, transparent 100%); mask-image: linear-gradient(180deg, #000 87%, transparent 100%); }
+.tok { display: inline-block; padding: 2px 5px 3px; border: 1px solid rgba(68, 243, 212, .15); border-radius: 2px; background: rgba(29, 167, 142, .095); color: rgba(163, 242, 228, .78); font-size: 11.4px; line-height: 1.45; white-space: nowrap; }
+.tok.hot { border-color: rgba(110, 255, 228, .48); background: rgba(35, 179, 153, .26); color: #bffff3; text-shadow: 0 0 9px rgba(87, 255, 224, .3); }
+.prompt-stats { display: flex; gap: 12px; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line); color: #5e958b; font: 9.5px var(--mono); letter-spacing: .04em; white-space: nowrap; }
+.prompt-stats b { color: #a9f4e6; font-weight: 500; }
+.encoder { left: 300px; top: 111px; width: 138px; }
+.embedding { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 123px; height: 256px; margin: 16px 0 11px 2px; }
+.embedding i { display: block; border-radius: 50%; }
+.model-name { color: #cefff6; font-size: 12.5px; font-weight: 620; letter-spacing: .015em; line-height: 1.2; }
+.model-meta { margin-top: 3px; color: #5f9e93; font: 9px var(--mono); letter-spacing: .04em; }
+.reactor { left: 432px; top: -8px; width: 578px; height: 566px; }
+.reactor-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.core-glow { position: absolute; left: 50%; top: 51%; width: 340px; height: 340px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(95, 255, 225, .23) 0, rgba(86, 255, 229, .1) 35%, transparent 69%); filter: blur(18px); }
+.core-center { position: absolute; left: 50%; top: 49%; width: 270px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+.core-eyebrow { display: block; color: #73c8b8; font: 600 8.5px var(--mono); letter-spacing: .35em; }
+.core-h { display: block; margin-top: 2px; color: #e9fffb; font: 200 76px/.95 var(--font); letter-spacing: .1em; text-indent: .1em; text-shadow: 0 0 38px rgba(90, 255, 224, .52), 0 0 90px rgba(95, 255, 232, .27); }
+.core-name { display: block; margin-top: 1px; color: #a7ffef; font-size: 16px; font-weight: 560; letter-spacing: .16em; }
+.core-meta { display: block; margin-top: 5px; color: #5fab9d; font: 8.5px var(--mono); letter-spacing: .18em; }
+.lora { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 5px 10px 5px 8px; border: 1px solid rgba(241, 185, 102, .42); border-radius: 2px; background: rgba(80, 44, 12, .3); color: #e7b266; font: 500 9.5px var(--mono); letter-spacing: .04em; box-shadow: 0 0 30px rgba(218, 139, 58, .1); }
+.lora .hex { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 25px; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); background: rgba(241, 185, 102, .15); border: 0; color: var(--gold); font: 700 7.5px var(--mono); letter-spacing: .03em; }
+.lora b { color: #f7cf91; font-weight: 500; letter-spacing: .04em; }
+.lora em { margin-left: auto; color: #9d7640; font-style: normal; font-size: 8.5px; }
+.trace { left: 437px; top: 550px; width: 575px; display: flex; align-items: center; gap: 10px; }
+.trace-head { width: 90px; flex: none; }
+.trace-head .kick { white-space: normal; line-height: 1.5; }
+.trace-step { margin-top: 2px; color: #80bcb1; font: 10px var(--mono); }
+.trace-step b { font-size: 23px; font-weight: 400; color: #bdfff3; text-shadow: 0 0 14px rgba(77, 255, 222, .5); letter-spacing: -.04em; }
+.latents { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; flex: 1; }
+.latent { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid rgba(78, 250, 218, .27); background: #061916; }
+.latent canvas { display: block; width: 100%; height: 100%; }
+.latent .tval { position: absolute; right: 3px; bottom: 2px; color: rgba(206, 255, 246, .68); font: 7px var(--mono); text-shadow: 0 1px 3px #000; }
+.latent:last-child { border-color: rgba(91, 255, 224, .77); box-shadow: 0 0 18px rgba(69, 255, 221, .29); }
+.trace-progress { position: absolute; left: 101px; bottom: -8px; height: 1px; background: linear-gradient(90deg, rgba(82, 251, 220, .7) 0 35%, rgba(82, 251, 220, .11) 35% 100%); }
+.vae { left: 1030px; top: 240px; width: 111px; text-align: center; }
+.vae .kick { justify-content: center; font-size: 8px; letter-spacing: .17em; }
+.vae-orb { position: relative; display: flex; align-items: center; justify-content: center; width: 78px; height: 78px; margin: 13px auto 9px; border: 1px solid rgba(99, 255, 226, .51); border-radius: 50%; background: radial-gradient(circle, rgba(27, 178, 151, .38), rgba(3, 28, 24, .38) 63%); box-shadow: 0 0 35px rgba(50, 255, 218, .22), inset 0 0 22px rgba(64, 255, 221, .16); color: #d0fff6; font: 300 24px var(--mono); letter-spacing: .02em; }
+.vae-orb::after { content: ""; position: absolute; inset: -6px; border: 1px dashed rgba(81, 247, 217, .27); border-radius: 50%; }
+.vae .model-name { font-size: 11px; }
+.vae .model-meta { font-size: 8.5px; }
+.output { left: 1176px; top: 132px; width: 252px; text-align: center; }
+.output .kick { justify-content: center; }
+.output .audio-line { justify-content: center; }
+.out-frame { position: relative; aspect-ratio: 16 / 9; margin-top: 19px; overflow: hidden; border: 1px solid rgba(94, 255, 225, .55); background: #071a17; box-shadow: 0 0 52px rgba(27, 248, 208, .25), 0 22px 45px rgba(0, 0, 0, .45); }
+.out-frame img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(1.1) contrast(1.04); }
+.out-frame::before { content: ""; position: absolute; inset: 0; z-index: 1; background: repeating-linear-gradient(180deg, transparent 0 3px, rgba(2, 22, 18, .15) 3px 4px), linear-gradient(180deg, rgba(1, 18, 15, .08), transparent 55%, rgba(0, 28, 23, .5)); pointer-events: none; }
+.corner { position: absolute; z-index: 4; width: 18px; height: 18px; border-color: #6effe4; border-style: solid; }
+.corner.tl { left: 5px; top: 5px; border-width: 1px 0 0 1px; }
+.corner.tr { right: 5px; top: 5px; border-width: 1px 1px 0 0; }
+.corner.bl { left: 5px; bottom: 5px; border-width: 0 0 1px 1px; }
+.corner.br { right: 5px; bottom: 5px; border-width: 0 1px 1px 0; }
+.out-tag { position: absolute; z-index: 3; top: 8px; left: 10px; color: #d5fff7; font: 600 8px var(--mono); letter-spacing: .18em; text-shadow: 0 1px 5px #000; }
+.out-time { position: absolute; z-index: 3; right: 10px; bottom: 7px; color: #d9fff8; font: 9px var(--mono); text-shadow: 0 1px 5px #000; }
+.out-meta { margin-top: 12px; color: #5ea79a; font: 9.5px var(--mono); line-height: 1.8; }
+.out-meta b { color: #aefff0; font-weight: 500; }
+.audio-line { display: flex; align-items: center; gap: 8px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); color: #518d82; font: 8.5px var(--mono); }
+.wave { width: 44px; height: 14px; background: repeating-linear-gradient(90deg, #2b927f 0 1px, transparent 1px 4px); opacity: .9; }
+.audio-line b { color: #83cec0; font-weight: 500; }
+.hud-footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 0; color: #4c8278; font: 9px var(--mono); letter-spacing: .09em; }
+.hud-footer b { color: #8ed7ca; font-weight: 500; }
+.hud-footer .right { text-align: right; }
+.variant { margin-top: 6px; padding: 0 8px 4px; color: #376960; font-size: 9px; }
+.variant b { color: #6da99e; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="scene">
+  <header class="hud">
+    <div>
+      <div class="hud-brand">METIS H3 <b>//</b> NEURAL SYNTHESIS CORE</div>
+      <div class="hud-title">LATENT <span>REACTOR</span></div>
+      <div class="hud-sub">TEXT → VIDEO  /  1280 × 720  /  5.0 SEC  /  SEED 42</div>
+    </div>
+    <div class="hud-right">
+      <span class="hud-status"><i></i>SYNTHESIS ACTIVE</span>
+      <div class="hud-step">DENOISE RESONANCE <b>07</b> / 20</div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="scanline"></div>
+
+    <section class="zone prompt">
+      <div class="kick"><b>01</b><i></i><span>PROMPT INGRESS</span></div>
+      <div class="tokens" id="tokens"></div>
+      <div class="prompt-stats"><span><b>449</b> TOKENS</span><span><b>1280</b>×<b>720</b></span><span><b>5.0</b>s</span></div>
+    </section>
+
+    <section class="zone encoder">
+      <div class="kick"><b>02</b><i></i><span>ENCODE</span></div>
+      <div class="embedding" id="embedding"></div>
+      <div class="model-name">文本编码器</div>
+      <div class="model-meta">TEXT ENCODER / INT8</div>
+    </section>
+
+    <section class="zone reactor">
+      <div class="core-glow"></div>
+      <svg class="reactor-svg" viewBox="0 0 578 566" aria-hidden="true">
+        <defs>
+          <linearGradient id="arcCyan" x1="0" x2="1"><stop stop-color="#33e8c7" stop-opacity=".1"/><stop offset=".48" stop-color="#7bffe6"/><stop offset="1" stop-color="#52e9d3" stop-opacity=".28"/></linearGradient>
+          <linearGradient id="arcViolet" x1="0" x2="1"><stop stop-color="#63ffe9" stop-opacity=".05"/><stop offset=".6" stop-color="#9afff1"/><stop offset="1" stop-color="#54eccf" stop-opacity=".24"/></linearGradient>
+          <radialGradient id="coreFill" cx="50%" cy="44%" r="62%"><stop stop-color="#92ffeb" stop-opacity=".17"/><stop offset=".38" stop-color="#2a9280" stop-opacity=".18"/><stop offset="1" stop-color="#0c2d27" stop-opacity=".05"/></radialGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <filter id="softGlow"><feGaussianBlur stdDeviation="9"/></filter>
+        </defs>
+        <g fill="none" transform="translate(289 275)">
+          <circle r="247" stroke="rgba(86, 238, 210, .2)" stroke-width="1"/>
+          <circle r="242" stroke="rgba(104, 255, 227, .32)" stroke-width="1" stroke-dasharray="1 7"/>
+          <circle r="218" stroke="url(#arcCyan)" stroke-width="2" stroke-dasharray="117 500" stroke-linecap="round" transform="rotate(-84)" filter="url(#glow)"/>
+          <circle r="218" stroke="url(#arcViolet)" stroke-width="2" stroke-dasharray="55 560" stroke-linecap="round" transform="rotate(41)" filter="url(#glow)"/>
+          <circle r="192" stroke="rgba(105, 255, 227, .17)" stroke-width="1"/>
+          <circle r="150" stroke="rgba(124, 255, 236, .34)" stroke-width="1" stroke-dasharray="2 5"/>
+          <circle r="112" fill="url(#coreFill)" stroke="rgba(135, 255, 233, .38)" stroke-width="1"/>
+          <ellipse rx="257" ry="74" transform="rotate(22)" stroke="rgba(119, 255, 230, .27)" stroke-width="1" filter="url(#glow)"/>
+          <ellipse rx="257" ry="74" transform="rotate(-38)" stroke="rgba(126, 255, 237, .25)" stroke-width="1" filter="url(#glow)"/>
+          <ellipse rx="257" ry="74" transform="rotate(74)" stroke="rgba(85, 230, 201, .22)" stroke-width="1" filter="url(#glow)"/>
+          <g fill="#b4fff1" filter="url(#glow)"><circle cx="241" cy="21" r="3.2"/><circle cx="-213" cy="88" r="2.5"/><circle cx="104" cy="-244" r="2.2"/><circle cx="-97" cy="231" r="2.5"/></g>
+          <path d="M-232 0 H232 M0-232 V232" stroke="rgba(103, 255, 227, .12)" stroke-width="1"/>
+          <path d="M-97 0 H97" stroke="rgba(183, 255, 241, .72)" stroke-width="1" filter="url(#glow)"/>
+          <path d="M0-97 V97" stroke="rgba(183, 255, 241, .29)" stroke-width="1"/>
+          <polygon points="0,-73 63,-37 63,37 0,73 -63,37 -63,-37" fill="rgba(51, 236, 202, .075)" stroke="rgba(138, 255, 233, .5)" stroke-width="1" filter="url(#glow)"/>
+        </g>
+        <path id="arcText" d="M 130 288 A 259 259 0 0 1 448 288" fill="none"/>
+        <text fill="#4f9b8d" font-family="SF Mono, Menlo, monospace" font-size="8.5" letter-spacing="3.5"><textPath href="#arcText" startOffset="50%" text-anchor="middle">ATTENTION  ·  QKV  ·  SOFTMAX(QKᵀ / √d) · V  ·  RESIDUAL  ·  FFN</textPath></text>
+      </svg>
+      <div class="core-center">
+        <span class="core-eyebrow">DIFFUSION CORE</span>
+        <span class="core-h">DiT</span>
+        <span class="core-name">去噪核心</span>
+        <span class="core-meta">INT8 · ConvRot</span>
+      </div>
+      <div class="lora"><span class="hex">LoRA</span><b>人物真实感适配器</b><em>ENABLED</em></div>
+    </section>
+
+    <section class="zone trace">
+      <div class="trace-head">
+        <div class="kick"><b>04</b><span>LATENT TRACE</span></div>
+        <div class="trace-step"><b>07</b> / 20 · DENOISE</div>
+      </div>
+      <div class="latents">
+        <div class="latent"><canvas width="110" height="62" data-step="0"></canvas><span class="tval">20</span></div>
+        <div class="latent"><canvas width="110" height="62" data-step="1"></canvas><span class="tval">15</span></div>
+        <div class="latent"><canvas width="110" height="62" data-step="2"></canvas><span class="tval">10</span></div>
+        <div class="latent"><canvas width="110" height="62" data-step="3"></canvas><span class="tval">05</span></div>
+        <div class="latent"><canvas width="110" height="62" data-step="4"></canvas><span class="tval">00</span></div>
+      </div>
+      <div class="trace-progress"></div>
+    </section>
+
+    <section class="zone vae">
+      <div class="kick"><b>05</b><span>DECODE</span></div>
+      <div class="vae-orb">VAE</div>
+      <div class="model-name">视频解码</div>
+      <div class="model-meta">INT8 · → RGB</div>
+    </section>
+
+    <section class="zone output">
+      <div class="kick"><b>06</b><i></i><span>OUTPUT EMIT</span></div>
+      <div class="out-frame">
+        <img id="sample" src="preview-pipeline-sample.jpg" alt="">
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <span class="out-tag">VIDEO STREAM</span><span class="out-time">00:05.00</span>
+      </div>
+      <div class="out-meta"><b>MP4</b> · H.264 + AAC<br><b>1280 × 720</b> · 24 FPS · 5.00 SEC</div>
+      <div class="audio-line"><span class="wave"></span><b>音频解码 · FP32</b> → 音轨</div>
+    </section>
+    <div class="vignette"></div>
+  </main>
+
+  <footer class="hud-footer">
+    <div><b>TOKENS</b> → <b>CONDITION</b> → <b>DIFFUSION</b> → <b>LATENT</b> → <b>VAE</b> → <b>FRAME</b></div>
+    <div class="right"><b>4 REQUIRED WEIGHTS</b> + <b>1 LORA</b></div>
+  </footer>
+  <div class="variant"><b>图片模式</b> · 同一套结构自动切换为图像主模型 / 图像解码器 → PNG，隐藏音频解码器。</div>
+</div>
+<script>
+(function () {
+  var parts = ["宏大的", "中国传统", "水墨", "重彩", "画风，", "超广角", "全景", "视野。", "齐天大圣", "立于", "云端", "翻涌的", "群山之巅，", "背对画面", "微侧身", "回眸，", "英姿飒爽，", "霸气凛然。", "他头戴", "凤翅", "紫金冠，", "红绸", "与", "雉鸡翎", "如烈火般", "划破", "长空，", "披甲", "执棒，", "衣袂", "飘飘。", "画面下方", "是", "浩瀚无垠的", "云海、", "飞瀑", "与", "苍松，", "极强的", "空间纵深感。", "背景", "融合", "泼墨、", "飞白", "技法", "与", "璀璨的", "泥金", "色彩，", "墨色", "浓烈", "与", "金光", "交织，", "气势磅礴，", "极具", "东方美学", "张力，", "超高细节，", "大师级", "国风", "概念设计。"];
+  var hot = ["水墨", "重彩", "齐天大圣", "凤翅", "红绸", "泼墨", "飞白", "泥金", "金光", "云海"];
+  var holder = document.getElementById("tokens");
+  parts.forEach(function (word) {
+    var span = document.createElement("span");
+    span.className = "tok" + (hot.some(function (h) { return word.indexOf(h) >= 0; }) ? " hot" : "");
+    span.textContent = word; holder.appendChild(span);
+  });
+  var seed = 13;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var embedding = document.getElementById("embedding");
+  for (var er = 0; er < 19; er++) for (var ec = 0; ec < 7; ec++) {
+    var dot = document.createElement("i");
+    var ea = Math.max(0.05, .09 + .78 * Math.exp(-Math.pow(er - (ec * 2.5 + 3), 2) / 28) * (.5 + rnd() * .5));
+    dot.style.background = "rgba(" + Math.round(42 + ea * 40) + "," + Math.round(150 + ea * 77) + "," + Math.round(112 + ea * 69) + "," + ea.toFixed(2) + ")";
+    dot.style.boxShadow = ea > .52 ? "0 0 8px rgba(60, 255, 219, .42)" : "none";
+    embedding.appendChild(dot);
+  }
+  var sample = document.getElementById("sample");
+  function paintLatents() {
+    var tiles = document.querySelectorAll(".latent canvas");
+    tiles.forEach(function (canvas) {
+      var step = Number(canvas.dataset.step), ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+      var data = ctx.createImageData(w, h);
+      for (var p = 0; p < w * h; p++) { var n = Math.floor(rnd() * 205) + 25; data.data[p * 4] = n * .72; data.data[p * 4 + 1] = n * .92; data.data[p * 4 + 2] = n; data.data[p * 4 + 3] = 255; }
+      ctx.putImageData(data, 0, 0);
+      var clarity = [.03, .15, .35, .62, .94][step];
+      if (sample.naturalWidth) { ctx.globalAlpha = clarity; ctx.drawImage(sample, 0, 0, w, h); ctx.globalAlpha = 1; }
+      if (step < 4) { ctx.fillStyle = "rgba(1,10,17," + (.52 - step * .12) + ")"; ctx.fillRect(0, 0, w, h); }
+    });
+  }
+  if (sample.complete && sample.naturalWidth) paintLatents(); else sample.addEventListener("load", paintLatents);
+})();
+</script>
+</body>
+</html>

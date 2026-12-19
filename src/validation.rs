@@ -7,6 +7,9 @@ use crate::{
 };
 
 pub(crate) fn validate(r: &Request) -> Result<(), String> {
+    if r.family == crate::model::ModelFamily::LtxVideo {
+        return crate::ltx::validate(r);
+    }
     let timed = r.advanced.duration_seconds.is_some();
     if timed {
         validate_timed(r)?;
@@ -250,6 +253,23 @@ mod tests {
             r.steps = steps;
             assert_eq!(validate(&r).unwrap_err(), tr!("backend.25"));
         }
+    }
+
+    #[test]
+    fn validation_dispatches_ltx_requests_to_the_ltx_grid() {
+        let mut r = Request {
+            prompt: "test".into(),
+            width: 704,
+            height: 480,
+            frames: 121,
+            steps: 30,
+            family: crate::model::ModelFamily::LtxVideo,
+            ..Default::default()
+        };
+        assert!(validate(&r).is_ok());
+        // The same frame count is off the MiniMax-H3 17n+5 grid.
+        r.family = crate::model::ModelFamily::H3;
+        assert!(validate(&r).is_err());
     }
 
     #[test]
