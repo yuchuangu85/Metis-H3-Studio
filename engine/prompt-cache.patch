@@ -1,0 +1,34 @@
+--- a/src/generation.rs
++++ b/src/generation.rs
+@@ -833,6 +833,19 @@
+                         );
+                         #[cfg(any(feature = "cuda", feature = "metal"))]
+                         let path = option_path(options, "text-encoder", TEXT_ENCODER_FILE)?;
++                        #[cfg(feature = "metal")]
++                        let prompt_prec = options.get("attention-precision").copied().unwrap_or("");
++                        #[cfg(feature = "metal")]
++                        if prompt_references.is_empty()
++                            && let Some(context) =
++                                crate::metis_session::cached_prompt(&path, prompt_prec, &prompt)
++                        {
++                            println!(
++                                "Metis local session: reused prompt context ({} tokens)",
++                                context.shape[0]
++                            );
++                            return Ok(context);
++                        }
+                         #[cfg(any(feature = "cuda", feature = "metal"))]
+                         let file = SafeTensors::open(Path::new(&path))?;
+                         #[cfg(any(feature = "cuda", feature = "metal"))]
+@@ -850,7 +863,10 @@
+                         #[cfg(any(feature = "cuda", feature = "metal"))]
+                         let context = if prompt_references.is_empty() {
+                             let ids = text_ids(&prompt);
+-                            encoder.encode(&ids, &[])?.context
++                            let context = encoder.encode(&ids, &[])?.context;
++                            #[cfg(feature = "metal")]
++                            crate::metis_session::cache_prompt(&path, prompt_prec, &prompt, &context);
++                            context
+                         } else {
+                             {
+                                 use mmh3_core::vision::vision_prompt;

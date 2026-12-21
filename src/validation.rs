@@ -106,6 +106,16 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("backend.27").into());
     }
+    if r.advanced.draft_steps > 0
+        && (!r.mode.supports_draft_steps()
+            || r.advanced.draft_steps >= r.steps
+            || r.first.is_some()
+            || r.last.is_some()
+            || !r.references.is_empty()
+            || (!timed && (!r.width.is_multiple_of(64) || !r.height.is_multiple_of(64))))
+    {
+        return Err(tr!("backend.27").into());
+    }
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
         return Err(tr!("backend.28").into());
     }

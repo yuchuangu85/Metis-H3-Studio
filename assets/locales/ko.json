@@ -704,5 +704,9 @@
   "ltx.text_encoder_label": "LTX 텍스트 인코더 (선택)",
   "ltx.settings_help": "LTX-Video는 외부 ltx-2-mlx MLX 러너로 실행됩니다. 이 경로는 LTX-Video에만 사용되며, 앱에 포함되거나 자동 다운로드되지 않습니다.",
   "ltx.hint": "LTX-Video: 텍스트→비디오 / 첫-마지막 프레임 · 24fps, 8n+1 프레임",
-  "ui.quality_baseline": "품질 기준 사용"
+  "ui.quality_baseline": "품질 기준 사용",
+  "ui.fast_hq_preset": "고속 고화질 프리셋",
+  "ui.attention_sol": "Sol-Attn 희소 어텐션",
+  "ui.attention_int8": "INT8-FP16 어텐션",
+  "ui.draft_upscale": "2단계 드래프트 업스케일 샘플링"
 }

@@ -704,5 +704,9 @@
   "ltx.text_encoder_label": "Encodeur de texte LTX (facultatif)",
   "ltx.settings_help": "LTX-Video s'exécute via le moteur MLX externe ltx-2-mlx. Ces chemins ne servent qu'à LTX-Video ; ni le moteur ni les poids ne sont inclus.",
   "ltx.hint": "LTX-Video : texte-vers-vidéo / première-dernière image · 8n+1 images à 24 i/s",
-  "ui.quality_baseline": "Utiliser la référence qualité"
+  "ui.quality_baseline": "Utiliser la référence qualité",
+  "ui.fast_hq_preset": "Préréglage rapide HQ",
+  "ui.attention_sol": "Attention éparse Sol-Attn",
+  "ui.attention_int8": "Attention INT8-FP16",
+  "ui.draft_upscale": "Échantillonnage brouillon 2 étapes"
 }

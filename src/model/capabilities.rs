@@ -60,6 +60,14 @@ impl Mode {
         !self.upscale() && self != Self::RefModBake
     }
 
+    pub fn supports_attention_tuning(self) -> bool {
+        !self.upscale() && self != Self::RefModBake
+    }
+
+    pub fn supports_draft_steps(self) -> bool {
+        matches!(self, Self::TextVideo | Self::Image)
+    }
+
     /// Total raw inputs, including the legacy source field for RefMod baking.
     pub fn max_references(self) -> usize {
         match self {
@@ -128,6 +136,14 @@ impl ModelFamily {
             Self::H3 => mode.supports_endpoints(),
             Self::LtxVideo => mode == Mode::FirstLast,
         }
+    }
+
+    pub fn supports_attention_tuning(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_attention_tuning()
+    }
+
+    pub fn supports_draft_steps(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_draft_steps()
     }
 }
 

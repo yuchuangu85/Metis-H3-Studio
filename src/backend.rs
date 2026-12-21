@@ -1,6 +1,11 @@
 //! Engine CLI command construction and shared media-file helpers.
-use crate::model::{Mode, Request, Settings};
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use crate::model::{AttentionMode, Mode, Request, Settings};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 pub const FL: &str = "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors";
 pub const VIGGLE_EDIT: &str = "diffusion_models/viggle_remake_edit_pruned_int8_convrot.safetensors";
 pub const VIGGLE: &str = "diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors";
@@ -123,6 +128,18 @@ pub fn bake_sources(r: &Request) -> Vec<&Path> {
         .map(|p| p.as_path())
         .collect()
 }
+/// Find an optional latent upscaler checkpoint under `models/latent_upscale_models/`.
+pub fn latent_upscaler(models: &Path) -> Option<PathBuf> {
+    let dir = models.join("latent_upscale_models");
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| file(p) && p.extension().is_some_and(|e| e == "safetensors"))
+        .collect();
+    files.sort();
+    files.into_iter().next()
+}
+
 /// Build a single engine invocation after the outer workflow has validated its inputs.
 pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
     let mut c = Command::new(&s.engine);
@@ -220,6 +237,18 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         c.arg("--patch")
             .arg(s.models.join(FAST))
             .args(["--attention", "vsa"]);
+    } else if r.advanced.attention == AttentionMode::Sol {
+        c.args(["--attention", "sol"]);
+    }
+    if r.advanced.attention_int8 {
+        c.args(["--attention-precision", "int8-fp16"]);
+    }
+    if r.advanced.draft_steps > 0 {
+        c.arg("--draft-steps")
+            .arg(r.advanced.draft_steps.to_string());
+        if let Some(upscaler) = latent_upscaler(&s.models) {
+            c.arg("--latent-upscaler").arg(upscaler);
+        }
     }
     Ok(c)
 }

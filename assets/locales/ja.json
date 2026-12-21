@@ -704,5 +704,9 @@
   "ltx.text_encoder_label": "LTX テキストエンコーダー（任意）",
   "ltx.settings_help": "LTX-Video は外部の ltx-2-mlx MLX ランナーで実行します。このパスは LTX-Video のみに使われ、実行環境も重みも同梱されません。",
   "ltx.hint": "LTX-Video: テキスト→動画 / 最初-最後のフレーム · 24fps・8n+1 フレーム",
-  "ui.quality_baseline": "品質基準を使用"
+  "ui.quality_baseline": "品質基準を使用",
+  "ui.fast_hq_preset": "高速・高品質プリセット",
+  "ui.attention_sol": "Sol-Attn スパースアテンション",
+  "ui.attention_int8": "INT8-FP16 アテンション",
+  "ui.draft_upscale": "2段階ドラフト超解像サンプリング"
 }

@@ -263,6 +263,8 @@ pub fn run(r: &Request, work: &Path, out: &Path) -> Result<(), String> {
         "copy",
         "-c:a",
         "aac",
+        "-b:a",
+        "192k",
         "-movflags",
         "+faststart",
     ])

@@ -116,6 +116,13 @@ impl Default for Request {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttentionMode {
+    #[default]
+    Auto,
+    Sol,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -143,6 +150,12 @@ pub struct Options {
     pub no_color_correct: bool,
     pub helper: Option<PathBuf>,
     pub weights: Option<PathBuf>,
+    /// Attention sparsity mode for Metal H3 (Auto = dense for Base, VSA for FastH3).
+    pub attention: AttentionMode,
+    /// Use INT8 Q/K + FP16 V attention precision (`--attention-precision int8-fp16`) on Metal.
+    pub attention_int8: bool,
+    /// Two-stage draft sampling steps at half width/height before full-res refinement (0 = off).
+    pub draft_steps: u32,
 }
 
 impl Default for Options {
@@ -172,6 +185,9 @@ impl Default for Options {
             no_color_correct: false,
             helper: None,
             weights: None,
+            attention: AttentionMode::Auto,
+            attention_int8: false,
+            draft_steps: 0,
         }
     }
 }

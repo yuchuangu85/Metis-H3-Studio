@@ -425,16 +425,33 @@ impl Studio {
             );
         }
         if self.form.family == ModelFamily::H3 {
-            section = section.child(div().pt(px(4.)).child(btn(
-                "quality-baseline",
-                tr!("ui.quality_baseline"),
-                false,
-                cx,
-                |u, w, cx| {
-                    u.apply_quality_baseline(w, cx);
-                    cx.notify();
-                },
-            )));
+            section = section.child(
+                div()
+                    .pt(px(4.))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .child(btn(
+                        "quality-baseline",
+                        tr!("ui.quality_baseline"),
+                        false,
+                        cx,
+                        |u, w, cx| {
+                            u.apply_quality_baseline(w, cx);
+                            cx.notify();
+                        },
+                    ))
+                    .child(btn(
+                        "fast-hq-preset",
+                        tr!("ui.fast_hq_preset"),
+                        false,
+                        cx,
+                        |u, w, cx| {
+                            u.apply_fast_hq_preset(w, cx);
+                            cx.notify();
+                        },
+                    )),
+            );
         }
         section
     }
@@ -589,6 +606,100 @@ impl Studio {
             }
         } else {
             content = content.child(label(cx, tr!("ui.lora_unsupported")));
+        }
+        if self.form.family.supports_attention_tuning(self.form.mode) {
+            let sol_enabled = self.form.workflow.attention == crate::model::AttentionMode::Sol;
+            let int8_enabled = self.form.workflow.attention_int8;
+            let draft_enabled = self.form.workflow.draft_steps > 0;
+            let mut accel = div().flex().flex_col().gap(px(5.)).pt(px(4.));
+            if !self.form.fast {
+                accel = accel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme.foreground)
+                                .child(tr!("ui.attention_sol")),
+                        )
+                        .child(
+                            Checkbox::new("attention-sol")
+                                .checked(sol_enabled)
+                                .accessibility_label(tr!("ui.attention_sol"))
+                                .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                    u.form.workflow.attention = if *checked {
+                                        crate::model::AttentionMode::Sol
+                                    } else {
+                                        crate::model::AttentionMode::Auto
+                                    };
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            accel = accel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(theme.foreground)
+                            .child(tr!("ui.attention_int8")),
+                    )
+                    .child(
+                        Checkbox::new("attention-int8")
+                            .checked(int8_enabled)
+                            .accessibility_label(tr!("ui.attention_int8"))
+                            .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                u.form.workflow.attention_int8 = *checked;
+                                cx.notify();
+                            })),
+                    ),
+            );
+            if self.form.family.supports_draft_steps(self.form.mode) && !self.form.fast {
+                accel = accel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme.foreground)
+                                .child(tr!("ui.draft_upscale")),
+                        )
+                        .child(
+                            Checkbox::new("draft-upscale")
+                                .checked(draft_enabled)
+                                .accessibility_label(tr!("ui.draft_upscale"))
+                                .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                    if *checked {
+                                        let steps = u
+                                            .form
+                                            .steps
+                                            .read(cx)
+                                            .value()
+                                            .trim()
+                                            .parse::<u32>()
+                                            .unwrap_or(16);
+                                        u.form.workflow.draft_steps = ((steps * 5) / 8)
+                                            .clamp(1, steps.saturating_sub(1).max(1));
+                                    } else {
+                                        u.form.workflow.draft_steps = 0;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            content = content.child(accel);
         }
         div()
             .flex()

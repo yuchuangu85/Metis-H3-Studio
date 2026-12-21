@@ -187,6 +187,20 @@ impl GenerationForm {
         } else {
             number(&self.steps, tr!("state.steps"))?
         };
+        if !self.family.supports_attention_tuning(self.mode) {
+            options.attention = crate::model::AttentionMode::Auto;
+            options.attention_int8 = false;
+        }
+        if self.fast
+            || !self.family.supports_draft_steps(self.mode)
+            || !self.refs.is_empty()
+            || (fl && (self.first.is_some() || self.last.is_some()))
+            || steps <= 1
+        {
+            options.draft_steps = 0;
+        } else if options.draft_steps >= steps {
+            options.draft_steps = steps - 1;
+        }
         Ok(Request {
             mode: self.mode,
             family: self.family,
@@ -645,6 +659,20 @@ impl Studio {
         self.form.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&"5".to_string(), w, cx);
         });
+        cx.notify()
+    }
+
+    /// Apply a balanced fast + high-quality MiniMax-H3 preset:
+    /// 5 s, 720p landscape, 16 steps (10 half-res draft + 6 full-res), Sol-Attn + INT8-FP16.
+    pub(in crate::ui) fn apply_fast_hq_preset(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.apply_quality_baseline(w, cx);
+        self.form.steps = field(16, w, cx);
+        self.form.step_select.update(cx, |state, cx| {
+            state.set_selected_value(&"16".to_string(), w, cx);
+        });
+        self.form.workflow.attention = crate::model::AttentionMode::Sol;
+        self.form.workflow.attention_int8 = true;
+        self.form.workflow.draft_steps = 10;
         cx.notify()
     }
 

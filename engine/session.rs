@@ -1,5 +1,6 @@
-//! Serial, task-local DiT cache. It does not start a sampling worker.
+//! Serial, task-local DiT and prompt-context cache. It does not start a sampling worker.
 use crate::resident::Dit;
+use mmh3_core::tensor::Tensor;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -8,10 +9,46 @@ use std::{
 };
 
 type Key = Vec<(String, String)>;
+type PromptKey = (String, String, String);
+const PROMPT_CACHE_MAX: usize = 16;
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static CACHED: RefCell<Option<(Key, Dit)>> = const { RefCell::new(None) };
+    static PROMPTS: RefCell<Vec<(PromptKey, Tensor)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn cached_prompt(path: &str, precision: &str, prompt: &str) -> Option<Tensor> {
+    if !ACTIVE.get() {
+        return None;
+    }
+    PROMPTS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let idx = cache
+            .iter()
+            .position(|((p, prec, text), _)| p == path && prec == precision && text == prompt)?;
+        let entry = cache.remove(idx);
+        let tensor = entry.1.clone();
+        cache.push(entry);
+        Some(tensor)
+    })
+}
+
+pub(crate) fn cache_prompt(path: &str, precision: &str, prompt: &str, context: &Tensor) {
+    if !ACTIVE.get() {
+        return;
+    }
+    let key = (path.to_owned(), precision.to_owned(), prompt.to_owned());
+    PROMPTS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(idx) = cache.iter().position(|(k, _)| *k == key) {
+            cache.remove(idx);
+        }
+        cache.push((key, context.clone()));
+        if cache.len() > PROMPT_CACHE_MAX {
+            cache.remove(0);
+        }
+    });
 }
 
 pub(crate) fn take(
@@ -33,6 +70,7 @@ pub(crate) fn take(
                             | "height"
                             | "frames"
                             | "steps"
+                            | "draft-steps"
                             | "first-frame"
                             | "last-frame"
                             // Window geometry changes the sampling plan, not the loaded weights.
@@ -135,5 +173,6 @@ pub fn run(usage: &'static str) -> Result<(), Box<dyn Error>> {
         io::stdout().flush()?;
     }
     clear();
+    PROMPTS.with(|cache| cache.borrow_mut().clear());
     Ok(())
 }

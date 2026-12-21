@@ -12,6 +12,8 @@
 
 **质量基线：** [A 组默认参数（5 秒 / 720p / 20 步 / 无 LoRA / seed 42）与 A/B 对照记录](docs/ab_quality_baseline.md)。属性面板的「使用质量基线」可一键恢复。
 
+**速度与画质优化：** [Sol-Attn / INT8-FP16 / 两阶段草稿采样、自适应高码率导出与跨任务常驻/提示词缓存说明](docs/video_speed_and_quality_optimizations.md)。属性面板的「高速高质量预设」可一键启用。
+
 ## 启动与第一次生成
 
 1. 双击 `dist/Metis H3 Studio.app`，或在仓库运行 `open "dist/Metis H3 Studio.app"`。构建产物已包含 mmh3；模型未随包分发。

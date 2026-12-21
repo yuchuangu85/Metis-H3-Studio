@@ -118,6 +118,8 @@ pub fn run_to(
         leprintln!("longclip.07", @n = n, i + 1, spans.len());
         let mut part = r.clone();
         part.advanced = Default::default();
+        part.advanced.attention = r.advanced.attention;
+        part.advanced.attention_int8 = r.advanced.attention_int8;
         part.frames = n;
         part.prompt = beats[i.min(beats.len() - 1)].to_string();
         if i > 0 {
@@ -226,13 +228,17 @@ fn merge(
         .arg(format!("[{v}]"))
         .arg("-map")
         .arg(format!("[{a}]"));
+    let target_dims = delivery.map_or((r.width, r.height), |d| (d.width, d.height));
+    let bitrate = video_bitrate(target_dims.0, target_dims.1, intermediate);
     if intermediate {
         // High-quality intermediate video; PCM avoids cumulative AAC encoder delay.
         c.args([
             "-c:v",
             "h264_videotoolbox",
+            "-profile:v",
+            "high",
             "-b:v",
-            "24M",
+            bitrate,
             "-pix_fmt",
             "yuv420p",
             "-c:a",
@@ -242,12 +248,16 @@ fn merge(
         c.args([
             "-c:v",
             "h264_videotoolbox",
+            "-profile:v",
+            "high",
             "-b:v",
-            "12M",
+            bitrate,
             "-pix_fmt",
             "yuv420p",
             "-c:a",
             "aac",
+            "-b:a",
+            "192k",
             "-movflags",
             "+faststart",
         ]);

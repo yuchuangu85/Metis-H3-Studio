@@ -704,5 +704,9 @@
   "ltx.text_encoder_label": "Текстовый энкодер LTX (необязательно)",
   "ltx.settings_help": "LTX-Video работает через внешний MLX-раннер ltx-2-mlx. Пути используются только для LTX-Video; ни раннер, ни веса в поставку не входят.",
   "ltx.hint": "LTX-Video: текст-в-видео / первый-последний кадр · 8n+1 кадров при 24 к/с",
-  "ui.quality_baseline": "Использовать эталон качества"
+  "ui.quality_baseline": "Использовать эталон качества",
+  "ui.fast_hq_preset": "Быстрый HQ-пресет",
+  "ui.attention_sol": "Разреженное внимание Sol-Attn",
+  "ui.attention_int8": "Внимание INT8-FP16",
+  "ui.draft_upscale": "Двухэтапный черновой апскейл"
 }

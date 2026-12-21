@@ -122,10 +122,16 @@ fn validate_timed_request(r: &Request, seconds: u32) -> Result<(), String> {
 fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     let frames = align(seconds);
     validate_timed_request(r, seconds)?;
-    let (canvas, _) =
+    let (mut canvas, _) =
         sizes_for_output(r.width, r.height).ok_or_else(|| tr!("timed.04").to_owned())?;
     let mut base = r.clone();
     base.advanced = Default::default();
+    base.advanced.attention = r.advanced.attention;
+    base.advanced.attention_int8 = r.advanced.attention_int8;
+    if frames <= 124 && r.mode == Mode::TextVideo && r.advanced.draft_steps > 0 {
+        base.advanced.draft_steps = r.advanced.draft_steps;
+        canvas = (canvas.0.div_ceil(64) * 64, canvas.1.div_ceil(64) * 64);
+    }
     (base.width, base.height) = canvas;
     base.frames = frames;
     if frames <= 124 && r.prompt.contains("||") {
@@ -160,7 +166,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         work,
         out,
         false,
-        &mut crate::engine_session::EngineSession::new(r.frames > 124, s),
+        &mut crate::engine_session::EngineSession::new(true, s),
     )
     .map(|_| ())
 }
@@ -201,6 +207,7 @@ pub(crate) fn render_clip(
     }
     let mut c = ffmpeg()?;
     video_input(&mut c, &path);
+    let bitrate = tools::video_bitrate(r.width, r.height, false);
     c.args([
         "-vf",
         &delivery_video_filter(r, base.frames),
@@ -208,12 +215,16 @@ pub(crate) fn render_clip(
         &audio_filter(r),
         "-c:v",
         "h264_videotoolbox",
+        "-profile:v",
+        "high",
         "-b:v",
-        "12M",
+        bitrate,
         "-pix_fmt",
         "yuv420p",
         "-c:a",
         "aac",
+        "-b:a",
+        "192k",
         "-movflags",
         "+faststart",
     ])
@@ -465,5 +476,23 @@ mod tests {
         assert_eq!(video.avg_frame_rate.as_deref(), Some("24/1"));
         assert!((video.duration().unwrap() - 5.0).abs() < 0.001);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn timed_draft_steps_aligns_canvas_to_64_and_preserves_attention_flags() {
+        let mut r = timed_request(5, 720, "scenic train");
+        r.steps = 16;
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.advanced.attention_int8 = true;
+        r.advanced.draft_steps = 10;
+        let base = internal(&r).unwrap();
+        assert_eq!((base.width, base.height), (1280, 768));
+        assert_eq!(base.advanced.attention, crate::model::AttentionMode::Sol);
+        assert!(base.advanced.attention_int8);
+        assert_eq!(base.advanced.draft_steps, 10);
+
+        r.advanced.draft_steps = 0;
+        let dense = internal(&r).unwrap();
+        assert_eq!((dense.width, dense.height), (1280, 736));
     }
 }

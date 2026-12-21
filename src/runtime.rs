@@ -2,7 +2,7 @@
 use crate::{
     backend::{self, FAST, components, engine_command, executable, file, image_output},
     model::{Mode, Request, Settings},
-    tools::{execute, local_tool},
+    tools::local_tool,
 };
 use std::{
     fs,
@@ -144,7 +144,11 @@ fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<()
         Mode::Repaint | Mode::Replace | Mode::ViggleSwap => crate::repaint::run(s, r, scratch, out),
         Mode::LongClip => crate::longclip::run(s, r, scratch, out),
         Mode::SeedVR2 | Mode::RelayVSR => crate::upscale::run(r, scratch, out),
-        _ => execute(&mut backend::engine_command(s, r, out)?, tr!("advanced.14")),
+        _ => crate::engine_session::EngineSession::new(true, s).execute(
+            s,
+            backend::engine_command(s, r, out)?,
+            tr!("advanced.14"),
+        ),
     }
 }
 #[cfg(test)]
@@ -271,5 +275,30 @@ mod tests {
         }
         assert!(!error.contains("diffusion_models/"), "{error}");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn attention_and_draft_step_flags_are_emitted_and_validated() {
+        let mut r = req();
+        r.width = 640;
+        r.height = 384;
+        r.steps = 16;
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.advanced.attention_int8 = true;
+        r.advanced.draft_steps = 10;
+        let a = args(&r);
+        assert!(a.windows(2).any(|p| p == ["--attention", "sol"]));
+        assert!(
+            a.windows(2)
+                .any(|p| p == ["--attention-precision", "int8-fp16"])
+        );
+        assert!(a.windows(2).any(|p| p == ["--draft-steps", "10"]));
+
+        // Draft steps must be strictly less than total steps and need 64px canvas multiples.
+        r.advanced.draft_steps = 16;
+        assert!(crate::validation::validate(&r).is_err());
+        r.advanced.draft_steps = 10;
+        r.width = 672;
+        assert!(crate::validation::validate(&r).is_err());
     }
 }

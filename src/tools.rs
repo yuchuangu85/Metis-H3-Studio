@@ -194,3 +194,42 @@ pub fn audio_filter(r: &Request) -> String {
         r.frames * 2000
     )
 }
+
+/// Resolution-aware H.264 VideoToolbox target bitrate so 720p/1080p/4K outputs
+/// do not lose fine detail to a fixed 480p bitrate budget.
+pub fn video_bitrate(width: u32, height: u32, intermediate: bool) -> &'static str {
+    let pixels = u64::from(width) * u64::from(height);
+    if intermediate {
+        if pixels > 2_300_000 {
+            "100M"
+        } else if pixels > 1_100_000 {
+            "56M"
+        } else if pixels > 500_000 {
+            "36M"
+        } else {
+            "24M"
+        }
+    } else if pixels > 2_300_000 {
+        "55M"
+    } else if pixels > 1_100_000 {
+        "28M"
+    } else if pixels > 500_000 {
+        "18M"
+    } else {
+        "12M"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::video_bitrate;
+
+    #[test]
+    fn video_bitrate_scales_with_resolution() {
+        assert_eq!(video_bitrate(854, 480, false), "12M");
+        assert_eq!(video_bitrate(1280, 720, false), "18M");
+        assert_eq!(video_bitrate(1920, 1080, false), "28M");
+        assert_eq!(video_bitrate(3840, 2160, false), "55M");
+        assert_eq!(video_bitrate(3840, 2160, true), "100M");
+    }
+}

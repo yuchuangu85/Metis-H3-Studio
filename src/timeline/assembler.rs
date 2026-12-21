@@ -58,6 +58,7 @@ fn concat(
         "{pads}concat=n={}:v=1:a=1[v][a];[v]settb=1/24,setpts=N[video]",
         clips.len()
     );
+    let bitrate = crate::tools::video_bitrate(r.width, r.height, intermediate);
     cmd.args([
         "-filter_complex",
         &graph,
@@ -67,14 +68,19 @@ fn concat(
         "[a]",
         "-c:v",
         "h264_videotoolbox",
+        "-profile:v",
+        "high",
         "-b:v",
-        if intermediate { "24M" } else { "12M" },
+        bitrate,
         "-pix_fmt",
         "yuv420p",
         "-c:a",
         if intermediate { "pcm_s16le" } else { "aac" },
-    ])
-    .arg(out);
+    ]);
+    if !intermediate {
+        cmd.args(["-b:a", "192k", "-movflags", "+faststart"]);
+    }
+    cmd.arg(out);
     execute(&mut cmd, tr!("timeline.join"))?;
     let mut expected = r.clone();
     expected.frames = if intermediate { frames } else { r.frames };

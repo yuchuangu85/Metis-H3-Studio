@@ -1,13 +1,18 @@
 use super::store::save;
 use super::validate::validate_output;
 use super::*;
+use crate::engine_session::{ResidentSession, SESSION_SOCK_ENV};
+
+const RESIDENT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub(super) fn worker(sh: &Shared) {
+    let mut resident: Option<ResidentSession> = None;
     loop {
         let job = {
             let mut s = lock(&sh.state);
             loop {
                 if s.stop || s.fault.is_some() {
+                    drop(resident);
                     return;
                 }
                 if let Some(i) = s.jobs.iter().position(|j| j.status == Status::Queued) {
@@ -18,16 +23,42 @@ pub(super) fn worker(sh: &Shared) {
                         s.jobs[i].message = e.clone();
                         s.fault = Some(e);
                         sh.changes.mark(JOBS);
+                        drop(resident);
                         return;
                     }
                     sh.changes.mark(JOBS);
                     break s.jobs[i].clone();
                 }
-                s = sh.wake.wait(s).unwrap_or_else(|e| e.into_inner());
+                if resident.is_some() {
+                    let (guard, timeout) = sh
+                        .wake
+                        .wait_timeout(s, RESIDENT_IDLE_TIMEOUT)
+                        .unwrap_or_else(|e| e.into_inner());
+                    s = guard;
+                    if timeout.timed_out() {
+                        resident = None;
+                    }
+                } else {
+                    s = sh.wake.wait(s).unwrap_or_else(|e| e.into_inner());
+                }
             }
         };
+        let wants_reuse = job.request.family == crate::model::ModelFamily::H3
+            && !job.request.mode.upscale()
+            && (job.settings.reuse_model
+                || std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1"));
+        if wants_reuse {
+            if resident
+                .as_ref()
+                .is_none_or(|r| !r.matches(&job.settings.engine))
+            {
+                resident = ResidentSession::start(&job.settings);
+            }
+        } else {
+            resident = None;
+        }
         let timer = std::time::Instant::now();
-        let result = render(sh, &job);
+        let result = render(sh, &job, &mut resident);
         let elapsed = timer.elapsed();
         let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let mut s = lock(&sh.state);
@@ -143,9 +174,12 @@ fn kill_job(c: &mut std::process::Child) {
     let _ = c.wait();
 }
 
-fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
+fn render(sh: &Shared, j: &Job, resident: &mut Option<ResidentSession>) -> Result<Temp, String> {
     let temp = Temp::new(j)?;
     let mut cmd = (sh.build)(&j.settings, &j.request, &temp.path)?;
+    if let Some(sess) = resident.as_ref() {
+        cmd.env(SESSION_SOCK_ENV, sess.socket_path());
+    }
     let mut c = cmd
         .process_group(0)
         .stdin(Stdio::null())
@@ -162,6 +196,9 @@ fn render(sh: &Shared, j: &Job) -> Result<Temp, String> {
             if s.stop || s.cancel.as_deref() == Some(&j.id) {
                 drop(s);
                 kill_job(&mut c);
+                if let Some(sess) = resident.take() {
+                    sess.kill_child();
+                }
                 return Err(tr!("queue.cancelled").into());
             }
             let msg = tail(&b);
