@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "高速高品質預設",
   "ui.attention_sol": "Sol-Attn 稀疏注意力加速",
   "ui.attention_int8": "INT8-FP16 注意力加速",
-  "ui.draft_upscale": "兩階段草稿超分採樣"
+  "ui.draft_upscale": "兩階段草稿超分採樣",
+  "guide.tuning": "參數選定與速度／畫質建議",
+  "guide.tuning.speed": "優先速度（快速試片）",
+  "guide.tuning.speed_desc": "建議 480p · 5 秒 · FastH3（4 步），並在「進階」開啟 INT8-FP16 注意力加速。適合快速驗證提示詞、構圖與鏡頭運動，滿意後再轉高清出片。",
+  "guide.tuning.balanced": "速度與畫質平衡（日常推薦）",
+  "guide.tuning.balanced_desc": "點擊屬性面板的「高速高品質預設」：720p · 5 秒 · 16 步基礎配方，同時開啟 Sol-Attn 稀疏注意力、INT8-FP16 注意力與兩階段草稿超分採樣（前 10 步半解析度定動態，後 6 步全解析度精修）。",
+  "guide.tuning.quality": "優先畫質（精修成片）",
+  "guide.tuning.quality_desc": "點擊「使用品質基線」：720p · 5 秒 · 20 步基礎配方、關閉 FastH3 與稀疏／草稿加速，全程稠密 FP16 推理。耗時最長，但細節、光影與音軌最穩定。",
+  "guide.tuning.upscale": "1080p / 4K 最佳實踐：低分生成 + 後置超分",
+  "guide.tuning.upscale_desc": "直接原生跑 1080p 或 4K 會讓注意力計算量按像素平方暴增且極耗顯存。更建議先用 480p 或 720p 生成，再搭配「後置超分」選擇 SeedVR2 或 RelayVSR 2× 超分：總耗時可快一個數量級，紋理清晰度往往優於直出高分。",
+  "guide.tuning.reuse": "連續試詞與換種子提速（模型複用）",
+  "guide.tuning.reuse_desc": "在「引擎與模型」開啟「模型複用（實驗）」後，佇列連續任務會保持常駐會話：複用已載入的 DiT 並快取最近 16 條提示詞編碼，換種子或調步數時跳過 27 GB 文字編碼器重載；閒置 5 分鐘自動釋放顯存。",
+  "guide.tuning.long": "長影片與多鏡頭建議",
+  "guide.tuning.long_desc": "製作 10 秒以上影片時，優先用時間段腳本拆成多段 5 秒鏡頭，比單鏡拉長時長更省顯存且節奏更穩；單鏡超出聯合去噪上限時可拆短鏡頭或用 || 分段接力。"
 }

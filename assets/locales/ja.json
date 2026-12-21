@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "高速・高品質プリセット",
   "ui.attention_sol": "Sol-Attn スパースアテンション",
   "ui.attention_int8": "INT8-FP16 アテンション",
-  "ui.draft_upscale": "2段階ドラフト超解像サンプリング"
+  "ui.draft_upscale": "2段階ドラフト超解像サンプリング",
+  "guide.tuning": "パラメータ選定と速度・画質の目安",
+  "guide.tuning.speed": "速度優先（ラフ確認）",
+  "guide.tuning.speed_desc": "480p・5秒・FastH3（4ステップ）＋詳細設定の INT8-FP16 アテンションを推奨。プロンプトや構図・動きを素早く確認してから本番生成へ進めます。",
+  "guide.tuning.balanced": "速度と画質のバランス（普段使い）",
+  "guide.tuning.balanced_desc": "「高速・高品質プリセット」を使用：720p・5秒・16ステップに Sol-Attn、INT8-FP16、2段階ドラフト超解像（前半10ステップを半解像度、後半6ステップを全解像度で仕上げ）を組み合わせます。",
+  "guide.tuning.quality": "画質優先（本番仕上げ）",
+  "guide.tuning.quality_desc": "「品質ベースラインを使用」：720p・5秒・20ステップの密な FP16 推論（FastH3 オフ）。所要時間は最長ですが、細部・ライティング・音声の安定性が最も高くなります。",
+  "guide.tuning.upscale": "1080p / 4K の推奨手順：低解像度生成＋後処理超解像",
+  "guide.tuning.upscale_desc": "ネイティブ 1080p / 4K は計算量とメモリ消費が急増します。480p または 720p で生成し、後処理超解像（SeedVR2 / RelayVSR 2×）を掛ける方が圧倒的に高速で、細部もシャープになりやすいです。",
+  "guide.tuning.reuse": "連続試行の高速化（モデル再利用）",
+  "guide.tuning.reuse_desc": "「エンジンとモデル」でモデル再利用を有効にすると、キューの連続ジョブで DiT と直近16件のプロンプト埋め込みを常駐再利用し、27 GB テキストエンコーダの再読込を省きます（5分無操作で自動解放）。",
+  "guide.tuning.long": "長尺・マルチショットのコツ",
+  "guide.tuning.long_desc": "10秒以上はタイムライン脚本で5秒単位のカットに分ける方が省メモリで安定します。単一カットが上限を超える場合は短く分割するか || でリレーしてください。"
 }

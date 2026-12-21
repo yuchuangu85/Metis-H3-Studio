@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "高速高质量预设",
   "ui.attention_sol": "Sol-Attn 稀疏注意力加速",
   "ui.attention_int8": "INT8-FP16 注意力加速",
-  "ui.draft_upscale": "两阶段草稿超分采样"
+  "ui.draft_upscale": "两阶段草稿超分采样",
+  "guide.tuning": "参数选定与速度/画质推荐",
+  "guide.tuning.speed": "优先速度（快速试片）",
+  "guide.tuning.speed_desc": "推荐 480p · 5 秒 · FastH3（4 步），并在「高级」开启 INT8-FP16 注意力加速。适合快速验证提示词、构图和镜头运动，确认满意后再转高清出片。",
+  "guide.tuning.balanced": "速度与画质平衡（日常推荐）",
+  "guide.tuning.balanced_desc": "点击属性面板的「高速高质量预设」：720p · 5 秒 · 16 步基础配方，同时开启 Sol-Attn 稀疏注意力、INT8-FP16 注意力与两阶段草稿超分采样（前 10 步半分辨率定动态，后 6 步全分辨率精修）。",
+  "guide.tuning.quality": "优先画质（精修成片）",
+  "guide.tuning.quality_desc": "点击「使用质量基线」：720p · 5 秒 · 20 步基础配方、关闭 FastH3 与稀疏/草稿加速，全程稠密 FP16 推理。耗时最长，但细节、光影与音轨完整度最稳定。",
+  "guide.tuning.upscale": "1080p / 4K 最佳实践：低分生成 + 后置超分",
+  "guide.tuning.upscale_desc": "直接原生跑 1080p 或 4K 会让注意力计算量按像素平方暴涨且极耗显存。更推荐先用 480p 或 720p 生成（如 720p 高速高质量预设或 480p 基础/FastH3），再搭配「后置超分」选择 SeedVR2 或 RelayVSR 2× 超分：总耗时可快一个数量级，纹理清晰度往往优于直出高分。",
+  "guide.tuning.reuse": "连续试词与换种子提速（模型复用）",
+  "guide.tuning.reuse_desc": "在「引擎与模型」开启「模型复用（实验）」后，队列连续任务会保持常驻引擎会话：复用已加载的 DiT 权重并缓存最近 16 条提示词编码，换种子或微调步数时跳过 27 GB 文本编码器重载；空闲 5 分钟自动释放显存。",
+  "guide.tuning.long": "长视频与多镜头建议",
+  "guide.tuning.long_desc": "制作 10 秒以上视频时，优先用时间段脚本拆成多段 5 秒镜头，比单镜拉长时长更省显存、节奏更稳；单镜超出联合去噪上限时可拆短镜头，或用 || 分段接力。"
 }

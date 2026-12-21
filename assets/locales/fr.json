@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "Préréglage rapide HQ",
   "ui.attention_sol": "Attention éparse Sol-Attn",
   "ui.attention_int8": "Attention INT8-FP16",
-  "ui.draft_upscale": "Échantillonnage brouillon 2 étapes"
+  "ui.draft_upscale": "Échantillonnage brouillon 2 étapes",
+  "guide.tuning": "Choix des paramètres : vitesse vs qualité",
+  "guide.tuning.speed": "Vitesse d'abord (Brouillons rapides)",
+  "guide.tuning.speed_desc": "480p · 5 s · FastH3 (4 étapes) avec l'attention INT8-FP16 activée. Idéal pour tester rapidement prompts, cadrage et mouvement avant le rendu final.",
+  "guide.tuning.balanced": "Équilibre vitesse / qualité (Recommandé)",
+  "guide.tuning.balanced_desc": "Cliquez sur « Préréglage rapide HQ » : 720p · 5 s · 16 étapes avec Sol-Attn, attention INT8-FP16 et échantillonnage brouillon 2 étapes (10 demi-résolution + 6 pleine résolution).",
+  "guide.tuning.quality": "Qualité maximale (Rendu final)",
+  "guide.tuning.quality_desc": "Cliquez sur « Utiliser la base qualité » : 720p · 5 s · 20 étapes denses en FP16 sans FastH3. Plus long, mais détails, lumière et audio les plus réguliers.",
+  "guide.tuning.upscale": "1080p / 4K : générer plus bas puis upscaler",
+  "guide.tuning.upscale_desc": "Le 1080p/4K natif fait exploser le coût quadratique de l'attention. Générez plutôt en 480p ou 720p puis appliquez un post-upscale SeedVR2 ou RelayVSR 2× : bien plus rapide et souvent plus net.",
+  "guide.tuning.reuse": "Itérations plus rapides (Réutilisation de modèle)",
+  "guide.tuning.reuse_desc": "Activez la réutilisation du modèle dans Moteur et modèles pour garder le DiT et les 16 derniers encodages de prompt résidents entre tâches, évitant de recharger l'encodeur texte de 27 Go (libéré après 5 min d'inactivité).",
+  "guide.tuning.long": "Vidéos longues et scripts multi-plans",
+  "guide.tuning.long_desc": "Au-delà de 10 s, découpez en plans de 5 s via un script temporel plutôt qu'un seul plan long. En cas de limite mémoire, raccourcissez les plans ou utilisez ||."
 }

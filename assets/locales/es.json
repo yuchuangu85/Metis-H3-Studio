@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "Preajuste rápido HQ",
   "ui.attention_sol": "Atención dispersa Sol-Attn",
   "ui.attention_int8": "Atención INT8-FP16",
-  "ui.draft_upscale": "Muestreo borrador en 2 etapas"
+  "ui.draft_upscale": "Muestreo borrador en 2 etapas",
+  "guide.tuning": "Selección de parámetros: velocidad vs calidad",
+  "guide.tuning.speed": "Priorizar velocidad (Borradores rápidos)",
+  "guide.tuning.speed_desc": "Usa 480p · 5 s · FastH3 (4 pasos) con Atención INT8-FP16 activada. Ideal para probar prompts, encuadre y movimiento antes del render final.",
+  "guide.tuning.balanced": "Equilibrio velocidad y calidad (Uso diario)",
+  "guide.tuning.balanced_desc": "Pulsa «Preajuste rápido HQ»: 720p · 5 s · 16 pasos con Sol-Attn, Atención INT8-FP16 y muestreo borrador en 2 etapas (10 a media resolución + 6 a resolución completa).",
+  "guide.tuning.quality": "Priorizar calidad (Acabado final)",
+  "guide.tuning.quality_desc": "Pulsa «Usar línea base de calidad»: 720p · 5 s · 20 pasos densos en FP16 sin FastH3. Es la opción más lenta, pero la más estable en detalle, iluminación y audio.",
+  "guide.tuning.upscale": "1080p / 4K: generar más bajo + reescalado posterior",
+  "guide.tuning.upscale_desc": "Generar 1080p o 4K nativo multiplica cuadráticamente el coste de atención y memoria. Es mucho más eficiente generar en 480p o 720p y aplicar Post-Upscale 2× con SeedVR2 o RelayVSR: mucho más rápido y con texturas más nítidas.",
+  "guide.tuning.reuse": "Iteración rápida de prompts y semillas (Reutilizar modelo)",
+  "guide.tuning.reuse_desc": "Activa la reutilización de modelo en Motor y modelos para mantener una sesión residente entre tareas en cola: reutiliza el DiT y los últimos 16 prompts en caché, evitando recargar el codificador de texto de 27 GB (se libera tras 5 min inactivo).",
+  "guide.tuning.long": "Vídeos largos y guiones multiplano",
+  "guide.tuning.long_desc": "Para más de 10 s, divide el guión en planos de 5 s con marcas de tiempo en lugar de un solo plano largo. Si supera el límite de memoria, acorta el plano o usa ||."
 }

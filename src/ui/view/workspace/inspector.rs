@@ -428,9 +428,10 @@ impl Studio {
             section = section.child(
                 div()
                     .pt(px(4.))
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(2)
                     .gap(px(6.))
+                    .w_full()
                     .child(btn(
                         "quality-baseline",
                         tr!("ui.quality_baseline"),

@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "Fast High-Quality Preset",
   "ui.attention_sol": "Sol-Attn Sparse Attention",
   "ui.attention_int8": "INT8-FP16 Attention",
-  "ui.draft_upscale": "Two-Stage Draft Upscale"
+  "ui.draft_upscale": "Two-Stage Draft Upscale",
+  "guide.tuning": "Parameter Selection: Speed vs. Quality",
+  "guide.tuning.speed": "Speed-First (Quick Drafts)",
+  "guide.tuning.speed_desc": "Use 480p · 5 s · FastH3 (4 steps) with INT8-FP16 Attention enabled under Advanced. Ideal for rapidly iterating on prompts, framing, and motion before rendering a final master.",
+  "guide.tuning.balanced": "Balanced Speed & Quality (Everyday Default)",
+  "guide.tuning.balanced_desc": "Click Fast High-Quality Preset: 720p · 5 s · 16 base steps with Sol-Attn, INT8-FP16 Attention, and Two-Stage Draft Upscale (10 half-res draft steps + 6 full-res refinement steps).",
+  "guide.tuning.quality": "Quality-First (Final Master)",
+  "guide.tuning.quality_desc": "Click Use Quality Baseline: 720p · 5 s · 20 base steps with dense FP16 attention and FastH3 off. Takes the longest, but delivers the most consistent detail, lighting, and audio.",
+  "guide.tuning.upscale": "Best Way to Reach 1080p / 4K: Generate Lower + Upscale",
+  "guide.tuning.upscale_desc": "Rendering native 1080p or 4K scales attention quadratically with pixel count and memory. Instead, generate at 480p or 720p and enable Post-Upscale (SeedVR2 or RelayVSR 2x): it is often an order of magnitude faster and produces crisper fine texture than native high-res.",
+  "guide.tuning.reuse": "Faster Prompt & Seed Iteration (Model Reuse)",
+  "guide.tuning.reuse_desc": "Enable Model Reuse (Experimental) in Engine & Models to keep a resident session across queued jobs. It reuses the loaded DiT and caches the last 16 prompt encodings, skipping the 27 GB text encoder reload when changing seeds or steps, and auto-releases memory after 5 minutes idle.",
+  "guide.tuning.long": "Long Videos & Multi-Shot Scripts",
+  "guide.tuning.long_desc": "For clips over 10 seconds, split them into 5-second shots with a timed script instead of one very long shot. If a single shot exceeds the joint-denoising memory limit, shorten the shot or use || for explicit window relays."
 }

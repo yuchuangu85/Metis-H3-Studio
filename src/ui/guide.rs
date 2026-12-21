@@ -5,6 +5,17 @@ pub(super) struct Section {
 }
 pub(super) const SECTIONS: &[Section] = &[
     Section {
+        title: "guide.tuning",
+        entries: &[
+            ("guide.tuning.speed", "guide.tuning.speed_desc"),
+            ("guide.tuning.balanced", "guide.tuning.balanced_desc"),
+            ("guide.tuning.quality", "guide.tuning.quality_desc"),
+            ("guide.tuning.upscale", "guide.tuning.upscale_desc"),
+            ("guide.tuning.reuse", "guide.tuning.reuse_desc"),
+            ("guide.tuning.long", "guide.tuning.long_desc"),
+        ],
+    },
+    Section {
         title: "guide.01",
         entries: &[
             ("guide.02", "guide.03"),

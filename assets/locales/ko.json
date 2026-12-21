@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "고속 고화질 프리셋",
   "ui.attention_sol": "Sol-Attn 희소 어텐션",
   "ui.attention_int8": "INT8-FP16 어텐션",
-  "ui.draft_upscale": "2단계 드래프트 업스케일 샘플링"
+  "ui.draft_upscale": "2단계 드래프트 업스케일 샘플링",
+  "guide.tuning": "파라미터 선택 및 속도·화질 가이드",
+  "guide.tuning.speed": "속도 우선 (빠른 시안)",
+  "guide.tuning.speed_desc": "480p · 5초 · FastH3(4스텝) + 고급의 INT8-FP16 어텐션을 권장합니다. 프롬프트·구도·움직임을 빠르게 확인한 뒤 고화질로 넘어가세요.",
+  "guide.tuning.balanced": "속도·화질 균형 (일상 추천)",
+  "guide.tuning.balanced_desc": "「고속 고화질 프리셋」 클릭: 720p · 5초 · 16스텝 기본 레시피에 Sol-Attn, INT8-FP16 어텐션, 2단계 드래프트 업스케일(10스텝 절반 해상도 + 6스텝 전체 해상도 정교화)을 적용합니다.",
+  "guide.tuning.quality": "화질 우선 (최종 마스터)",
+  "guide.tuning.quality_desc": "「품질 기준선 사용」 클릭: 720p · 5초 · 20스텝 밀집 FP16 추론(FastH3 꺼짐). 시간이 가장 오래 걸리지만 디테일·조명·오디오가 가장 안정적입니다.",
+  "guide.tuning.upscale": "1080p / 4K 권장: 저해상도 생성 + 후처리 업스케일",
+  "guide.tuning.upscale_desc": "네이티브 1080p/4K는 연산량과 메모리가 급증합니다. 480p 또는 720p로 생성한 뒤 후처리 업스케일(SeedVR2 또는 RelayVSR 2×)을 연결하면 훨씬 빠르고 질감도 더 선명합니다.",
+  "guide.tuning.reuse": "연속 테스트 가속 (모델 재사용)",
+  "guide.tuning.reuse_desc": "「엔진 및 모델」에서 모델 재사용을 켜면 대기열 연속 작업에서 DiT와 최근 16개 프롬프트 인코딩을 상주 재사용해 27 GB 텍스트 인코더 재로딩을 건너뜁니다(5분 유휴 시 자동 해제).",
+  "guide.tuning.long": "장편 및 멀티 샷 팁",
+  "guide.tuning.long_desc": "10초 이상은 타임라인 스크립트로 5초 단위 컷으로 나누는 편이 메모리와 흐름 면에서 유리합니다. 단일 샷 한도를 넘으면 짧게 나누거나 || 릴레이를 사용하세요."
 }

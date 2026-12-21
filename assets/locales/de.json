@@ -708,5 +708,18 @@
   "ui.fast_hq_preset": "Schnell-HQ-Vorgabe",
   "ui.attention_sol": "Sol-Attn Sparse Attention",
   "ui.attention_int8": "INT8-FP16 Attention",
-  "ui.draft_upscale": "Zweistufiges Entwurfs-Upscaling"
+  "ui.draft_upscale": "Zweistufiges Entwurfs-Upscaling",
+  "guide.tuning": "Parameterwahl: Tempo vs. Qualität",
+  "guide.tuning.speed": "Tempo zuerst (Schnelle Entwürfe)",
+  "guide.tuning.speed_desc": "480p · 5 s · FastH3 (4 Schritte) mit aktivierter INT8-FP16-Attention. Ideal zum schnellen Testen von Prompts, Bildaufbau und Bewegung.",
+  "guide.tuning.balanced": "Ausgewogen (Alltags-Empfehlung)",
+  "guide.tuning.balanced_desc": "„Schnell-HQ-Vorgabe“ wählen: 720p · 5 s · 16 Basisschritte mit Sol-Attn, INT8-FP16-Attention und zweistufigem Entwurfs-Upscaling (10 Schritte halbaufgelöst + 6 Schritte Vollauflösung).",
+  "guide.tuning.quality": "Qualität zuerst (Finales Master)",
+  "guide.tuning.quality_desc": "„Qualitätsbasis verwenden“: 720p · 5 s · 20 Basisschritte mit dichter FP16-Attention ohne FastH3. Dauert am längsten, liefert aber stabilste Details und Audioqualität.",
+  "guide.tuning.upscale": "1080p / 4K: Niedriger rendern + Upscaling",
+  "guide.tuning.upscale_desc": "Natives 1080p/4K skaliert den Attention-Aufwand quadratisch. Besser in 480p oder 720p generieren und danach mit SeedVR2 oder RelayVSR 2× hochskalieren: deutlich schneller und oft schärfer.",
+  "guide.tuning.reuse": "Schneller iterieren (Modell-Wiederverwendung)",
+  "guide.tuning.reuse_desc": "Mit „Modell-Wiederverwendung“ unter Engine & Modelle bleiben DiT und die letzten 16 Prompt-Embeddings zwischen Warteschlangen-Jobs aktiv und sparen das Neuladen des 27-GB-Textencoders (Freigabe nach 5 Min. Leerlauf).",
+  "guide.tuning.long": "Lange Clips & Mehr-Shot-Skripte",
+  "guide.tuning.long_desc": "Clips über 10 Sekunden am besten per Zeitachsen-Skript in 5-Sekunden-Shots teilen. Bei Überschreitung des Speicherlimits Shots kürzen oder mit || verketten."
 }
