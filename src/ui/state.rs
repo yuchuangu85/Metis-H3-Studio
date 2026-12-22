@@ -36,6 +36,7 @@ pub(super) struct ModelManagerState {
     pub(super) verify_result: Option<String>,
     pub(super) downloads: crate::download::Downloads,
     pub(super) download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
+    pub(super) pending_mlx_import: Option<(crate::download::MlxModel, PathBuf)>,
 }
 
 impl Studio {
@@ -91,6 +92,17 @@ impl Studio {
                             && !studio.models.downloads.snapshot().active
                         {
                             studio.models.refresh_patch = true;
+                            if let Some((model, weights)) = studio.models.pending_mlx_import.take()
+                                && model.files.iter().all(|file| {
+                                    crate::backend::file(&weights.join(
+                                        file.path.rsplit('/').next().unwrap_or_default(),
+                                    ))
+                                })
+                                && (studio.form.mode == model.mode
+                                    || studio.form.workflow.post_upscale == Some(model.mode))
+                            {
+                                studio.form.workflow.weights = Some(weights);
+                            }
                         }
                         if let Some(view) = snapshot {
                             if !initial {
@@ -357,6 +369,7 @@ impl Studio {
                 refresh_patch: false,
                 downloads,
                 download_review: None,
+                pending_mlx_import: None,
                 verifying_weights: false,
                 verify_result: None,
             },

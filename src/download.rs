@@ -89,6 +89,22 @@ pub fn plan_path(root: &Path, path: &str) -> Result<Vec<Entry>, String> {
 pub fn plan_model(root: &Path, model: &MlxModel) -> Result<Vec<Entry>, String> {
     plan_entries(root, &model.files)
 }
+
+/// Return the MLX model represented by a download batch, when the batch is an
+/// exact model bundle. Notification downloads pass only entries, so the UI
+/// uses this to recover the model directory after the transfer completes.
+pub fn mlx_model_for_entries(entries: &[Entry]) -> Option<MlxModel> {
+    mlx_models().into_iter().find(|model| {
+        !entries.is_empty()
+            && entries.iter().all(|entry| {
+                model.files.iter().any(|file| {
+                    file.path == entry.path
+                        && file.sha256 == entry.sha256
+                        && file.bytes == entry.bytes
+                })
+            })
+    })
+}
 pub fn plan_entries(root: &Path, files: &[Entry]) -> Result<Vec<Entry>, String> {
     if !root.is_absolute() {
         return Err(tr!("download.01").into());
@@ -662,6 +678,19 @@ mod tests {
         let needs = plan_model(&root, &models[0]).unwrap();
         assert_eq!(needs.len(), 4);
         assert_eq!(needs[0].path, models[0].files[0].path);
+    }
+
+    #[test]
+    fn identifies_complete_mlx_download_batches() {
+        let model = mlx_models().into_iter().next().unwrap();
+        assert_eq!(mlx_model_for_entries(&model.files).unwrap().id, model.id);
+        assert_eq!(
+            mlx_model_for_entries(&model.files[..model.files.len() - 1])
+                .unwrap()
+                .id,
+            model.id
+        );
+        assert!(mlx_model_for_entries(&[]).is_none());
     }
 
     #[test]

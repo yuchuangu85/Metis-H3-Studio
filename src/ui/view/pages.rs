@@ -2190,7 +2190,12 @@ impl Studio {
             }
             Ok(v) => {
                 self.models.download_review = None;
+                self.models.pending_mlx_import = Some((
+                    model.clone(),
+                    self.settings.models.join("mlx").join(&model.id),
+                ));
                 if let Err(e) = self.models.downloads.start(self.settings.models.clone(), v) {
+                    self.models.pending_mlx_import = None;
                     self.notify_error(e);
                 } else if self.form.mode == mode || self.form.workflow.post_upscale == Some(mode) {
                     self.form.workflow.weights =

@@ -73,7 +73,10 @@ impl Studio {
         self.models.download_review = None;
         self.open_aux(Page::Setup, cx);
         let root = self.settings.models.clone();
+        self.models.pending_mlx_import = crate::download::mlx_model_for_entries(&entries)
+            .map(|model| (model.clone(), root.join("mlx").join(model.id)));
         if let Err(e) = self.models.downloads.start(root, entries) {
+            self.models.pending_mlx_import = None;
             self.notify_error(e);
         }
         cx.notify();
