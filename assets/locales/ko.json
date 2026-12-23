@@ -706,6 +706,8 @@
   "ltx.hint": "LTX-Video: 텍스트→비디오 / 첫-마지막 프레임 · 24fps, 8n+1 프레임",
   "ui.quality_baseline": "품질 기준 사용",
   "ui.fast_hq_preset": "고속 고화질 프리셋",
+  "ui.turbo_preset": "초고속 모드",
+  "ui.turbo_hint": "사용 중: 속도를 우선하므로 영상의 세부 표현이 달라질 수 있습니다. 다시 클릭하면 꺼집니다.",
   "ui.attention_sol": "Sol-Attn 희소 어텐션",
   "ui.attention_int8": "INT8-FP16 어텐션",
   "ui.draft_upscale": "2단계 드래프트 업스케일 샘플링",

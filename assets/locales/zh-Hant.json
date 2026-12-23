@@ -706,6 +706,8 @@
   "ltx.hint": "LTX-Video：文生影片 / 首尾幀 · 8n+1 幀，24 fps",
   "ui.quality_baseline": "使用品質基線",
   "ui.fast_hq_preset": "高速高品質預設",
+  "ui.turbo_preset": "極速模式",
+  "ui.turbo_hint": "已開啟：速度優先，畫面細節可能改變。再按一次可關閉。",
   "ui.attention_sol": "Sol-Attn 稀疏注意力加速",
   "ui.attention_int8": "INT8-FP16 注意力加速",
   "ui.draft_upscale": "兩階段草稿超分採樣",

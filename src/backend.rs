@@ -239,6 +239,14 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
             .args(["--attention", "vsa"]);
     } else if r.advanced.attention == AttentionMode::Sol {
         c.args(["--attention", "sol"]);
+        // Repaint can also arrive as TextVideo with a conditioning canvas.
+        if r.advanced.sol_turbo
+            && r.mode == Mode::TextVideo
+            && r.advanced.source.is_none()
+            && r.advanced.mask.is_none()
+        {
+            c.args(["--sparse-tau", "1.7"]);
+        }
     }
     if r.advanced.attention_int8 {
         c.args(["--attention-precision", "int8-fp16"]);

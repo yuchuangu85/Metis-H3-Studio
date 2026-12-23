@@ -676,6 +676,16 @@ impl Studio {
         cx.notify()
     }
 
+    pub(in crate::ui) fn toggle_turbo_preset(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Turning it off restores normal Sol without resetting subsequent edits.
+        let enable = !self.form.workflow.sol_turbo;
+        if enable {
+            self.apply_fast_hq_preset(w, cx);
+        }
+        self.form.workflow.sol_turbo = enable;
+        cx.notify();
+    }
+
     pub(in crate::ui) fn timed_preset(
         &mut self,
         seconds: u32,
@@ -720,6 +730,7 @@ impl Studio {
             .unwrap_or(124)
             .min(1025);
         self.form.workflow.duration_seconds = None;
+        self.form.workflow.sol_turbo = false;
         if preset.is_custom() {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();

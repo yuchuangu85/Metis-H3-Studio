@@ -706,6 +706,8 @@
   "ltx.hint": "LTX-Video: テキスト→動画 / 最初-最後のフレーム · 24fps・8n+1 フレーム",
   "ui.quality_baseline": "品質基準を使用",
   "ui.fast_hq_preset": "高速・高品質プリセット",
+  "ui.turbo_preset": "超高速モード",
+  "ui.turbo_hint": "有効：速度を優先するため、映像の細部が変わることがあります。もう一度クリックすると解除されます。",
   "ui.attention_sol": "Sol-Attn スパースアテンション",
   "ui.attention_int8": "INT8-FP16 アテンション",
   "ui.draft_upscale": "2段階ドラフト超解像サンプリング",

@@ -706,6 +706,8 @@
   "ltx.hint": "LTX-Video: texto a vídeo / primer-último fotograma · 8n+1 fotogramas a 24 fps",
   "ui.quality_baseline": "Usar referencia de calidad",
   "ui.fast_hq_preset": "Preajuste rápido HQ",
+  "ui.turbo_preset": "Modo turbo",
+  "ui.turbo_hint": "Activo: la aceleración puede cambiar detalles de la imagen. Haz clic de nuevo para desactivarlo.",
   "ui.attention_sol": "Atención dispersa Sol-Attn",
   "ui.attention_int8": "Atención INT8-FP16",
   "ui.draft_upscale": "Muestreo borrador en 2 etapas",

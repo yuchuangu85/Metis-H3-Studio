@@ -153,6 +153,9 @@ pub struct Options {
     pub weights: Option<PathBuf>,
     /// Attention sparsity mode for Metal H3 (Auto = dense for Base, VSA for FastH3).
     pub attention: AttentionMode,
+    /// Opt into the higher Sol threshold for this text-video request only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sol_turbo: bool,
     /// Use INT8 Q/K + FP16 V attention precision (`--attention-precision int8-fp16`) on Metal.
     pub attention_int8: bool,
     /// Two-stage draft sampling steps at half width/height before full-res refinement (0 = off).
@@ -187,6 +190,7 @@ impl Default for Options {
             helper: None,
             weights: None,
             attention: AttentionMode::Auto,
+            sol_turbo: false,
             attention_int8: false,
             draft_steps: 0,
         }
@@ -220,6 +224,23 @@ mod tests {
         let restored: Request =
             serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
         assert_eq!(restored.family, ModelFamily::LtxVideo);
+    }
+
+    #[test]
+    fn sol_turbo_is_opt_in_and_does_not_change_existing_request_json() {
+        let mut old = serde_json::to_value(Request::default()).unwrap();
+        assert!(old["advanced"].get("sol_turbo").is_none());
+        old["advanced"]["attention"] = "Sol".into();
+        let mut r: Request = serde_json::from_value(old.clone()).unwrap();
+        assert!(!r.advanced.sol_turbo);
+        assert_eq!(serde_json::to_value(&r).unwrap(), old);
+
+        r.advanced.sol_turbo = true;
+        let saved = serde_json::to_value(&r).unwrap();
+        assert_eq!(saved["advanced"]["sol_turbo"], true);
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.advanced.attention, AttentionMode::Sol);
+        assert!(loaded.advanced.sol_turbo);
     }
 
     #[test]

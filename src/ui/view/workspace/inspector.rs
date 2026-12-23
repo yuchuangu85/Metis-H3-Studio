@@ -453,6 +453,24 @@ impl Studio {
                         },
                     )),
             );
+            if self.form.mode == Mode::TextVideo && !self.form.fast {
+                let turbo = self.form.workflow.sol_turbo;
+                section = section.child(btn(
+                    "turbo-preset",
+                    tr!("ui.turbo_preset"),
+                    turbo,
+                    cx,
+                    |u, w, cx| u.toggle_turbo_preset(w, cx),
+                ));
+                if turbo {
+                    section = section.child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme.muted_foreground)
+                            .child(tr!("ui.turbo_hint")),
+                    );
+                }
+            }
         }
         section
     }
@@ -631,6 +649,7 @@ impl Studio {
                                 .checked(sol_enabled)
                                 .accessibility_label(tr!("ui.attention_sol"))
                                 .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                    u.form.workflow.sol_turbo = false;
                                     u.form.workflow.attention = if *checked {
                                         crate::model::AttentionMode::Sol
                                     } else {

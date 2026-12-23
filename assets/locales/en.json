@@ -706,6 +706,8 @@
   "ltx.hint": "LTX-Video: text-to-video / first-last frame · 8n+1 frames at 24 fps",
   "ui.quality_baseline": "Use quality baseline",
   "ui.fast_hq_preset": "Fast High-Quality Preset",
+  "ui.turbo_preset": "Turbo mode",
+  "ui.turbo_hint": "On: faster rendering may change visual details. Click again to turn off.",
   "ui.attention_sol": "Sol-Attn Sparse Attention",
   "ui.attention_int8": "INT8-FP16 Attention",
   "ui.draft_upscale": "Two-Stage Draft Upscale",

@@ -278,6 +278,29 @@ mod tests {
     }
 
     #[test]
+    fn turbo_flag_cannot_override_auto_fasth3_or_other_workflows() {
+        let mut r = req();
+        let auto = args(&r);
+        r.advanced.sol_turbo = true;
+        assert_eq!(args(&r), auto);
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.fast = true;
+        r.steps = Mode::FAST_STEPS;
+        let fast = args(&r);
+        assert!(fast.windows(2).any(|v| v == ["--attention", "vsa"]));
+        assert!(!fast.iter().any(|s| s == "--sparse-tau"));
+
+        r.fast = false;
+        r.steps = 16;
+        r.mode = Mode::Image;
+        assert!(!args(&r).iter().any(|s| s == "--sparse-tau"));
+        // Repaint is converted to TextVideo with a source before command construction.
+        r.mode = Mode::TextVideo;
+        r.advanced.source = Some("canvas.mp4".into());
+        assert!(!args(&r).iter().any(|s| s == "--sparse-tau"));
+    }
+
+    #[test]
     fn attention_and_draft_step_flags_are_emitted_and_validated() {
         let mut r = req();
         r.width = 640;

@@ -128,9 +128,12 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     base.advanced = Default::default();
     base.advanced.attention = r.advanced.attention;
     base.advanced.attention_int8 = r.advanced.attention_int8;
-    if frames <= 124 && r.mode == Mode::TextVideo && r.advanced.draft_steps > 0 {
+    if frames <= 124 && r.mode == Mode::TextVideo {
+        base.advanced.sol_turbo = r.advanced.sol_turbo;
         base.advanced.draft_steps = r.advanced.draft_steps;
-        canvas = (canvas.0.div_ceil(64) * 64, canvas.1.div_ceil(64) * 64);
+        if base.advanced.draft_steps > 0 {
+            canvas = (canvas.0.div_ceil(64) * 64, canvas.1.div_ceil(64) * 64);
+        }
     }
     (base.width, base.height) = canvas;
     base.frames = frames;
@@ -476,6 +479,40 @@ mod tests {
         assert_eq!(video.avg_frame_rate.as_deref(), Some("24/1"));
         assert!((video.duration().unwrap() - 5.0).abs() < 0.001);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turbo_only_changes_the_sol_threshold_for_the_short_text_video_preset() {
+        let mut r = timed_request(5, 720, "scenic train");
+        r.steps = 16;
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.advanced.attention_int8 = true;
+        r.advanced.draft_steps = 10;
+        let cli = |request: &Request| {
+            let grid = internal(request).unwrap();
+            backend::engine_command(&Settings::default(), &grid, Path::new("out.mp4"))
+                .unwrap()
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let normal = cli(&r);
+        assert!(!normal.iter().any(|s| s.starts_with("--sparse-")));
+        let mut expected = normal.clone();
+        let sol = normal
+            .windows(2)
+            .position(|v| v == ["--attention", "sol"])
+            .unwrap();
+        expected.splice(sol + 2..sol + 2, ["--sparse-tau".into(), "1.7".into()]);
+        r.advanced.sol_turbo = true;
+        assert_eq!(cli(&r), expected);
+        r.advanced.sol_turbo = false;
+        assert_eq!(cli(&r), normal);
+
+        r.advanced.sol_turbo = true;
+        r.advanced.duration_seconds = Some(10);
+        r.frames = 240;
+        assert!(!cli(&r).iter().any(|s| s == "--sparse-tau"));
     }
 
     #[test]

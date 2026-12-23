@@ -279,6 +279,9 @@ impl Studio {
             w,
             |this, _, event: &SelectEvent<SearchableVec<DurationChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
+                    if value != "5" {
+                        this.form.workflow.sol_turbo = false;
+                    }
                     if value == "custom" {
                         this.form.custom_duration = true;
                         if this
@@ -316,6 +319,7 @@ impl Studio {
             w,
             |this, _, event: &SelectEvent<SearchableVec<RecipeChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
+                    this.form.workflow.sol_turbo = false;
                     this.form.fast = this.form.supports_fast() && *value == "fasth3";
                     let steps = this.form.mode.recipe_steps(this.form.fast);
                     this.form.step_select.update(cx, |state, cx| {
