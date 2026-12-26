@@ -2,6 +2,7 @@
 name = "metis-h3-studio"
 version = "0.1.7"
 edition = "2024"
+license = "MIT"
 publish = false
 
 [dependencies]
