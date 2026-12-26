@@ -4,7 +4,7 @@
 [![Release: v0.1.7](https://img.shields.io/badge/Release-v0.1.7-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
 [![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#需要准备什么)
 [![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 
 **简体中文** | [English](./README.md) | [技术说明与验收边界](./docs/technical-notes.md) | [本地工作流](./docs/local_workflows.md) | [提示词指南](./docs/video_prompt_guide.md)
 
@@ -114,4 +114,4 @@ cargo clippy --all-targets --locked -- -D warnings
 
 ## 许可与第三方
 
-Metis H3 Studio 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁、Viggle、LTX-Video、RelayVSR、SeedVR2 及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。
+Metis H3 Studio 以 Apache License 2.0 发布（见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁、Viggle、LTX-Video、RelayVSR、SeedVR2 及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。

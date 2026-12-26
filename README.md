@@ -4,7 +4,7 @@
 [![Release: v0.1.7](https://img.shields.io/badge/Release-v0.1.7-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
 [![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#requirements)
 [![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 
 **English** | [简体中文](./README.zh-CN.md) | [Technical notes and acceptance boundaries (中文)](./docs/technical-notes.md) | [Local workflows](./docs/local_workflows.md) | [Prompt guide](./docs/video_prompt_guide.md)
 
@@ -114,4 +114,4 @@ The first build downloads Cargo dependencies and the mmh3 source. Running `cargo
 
 ## License and third parties
 
-Metis H3 Studio is licensed under the MIT License; see [LICENSE](./LICENSE). The bundled mmh3 license and notice are at `Contents/Resources/mmh3-LICENSE` and `mmh3-NOTICE` in the app. MiniMax-H3 weights, the FastH3 patch, Viggle, LTX-Video, RelayVSR, SeedVR2, and any LoRA files remain under their upstream licenses. Review all dependency, weight, and material licenses before commercial distribution or redistribution.
+Metis H3 Studio is licensed under the Apache License, Version 2.0; see [LICENSE](./LICENSE) and [NOTICE](./NOTICE). The bundled mmh3 license and notice are at `Contents/Resources/mmh3-LICENSE` and `mmh3-NOTICE` in the app. MiniMax-H3 weights, the FastH3 patch, Viggle, LTX-Video, RelayVSR, SeedVR2, and any LoRA files remain under their upstream licenses. Review all dependency, weight, and material licenses before commercial distribution or redistribution.
