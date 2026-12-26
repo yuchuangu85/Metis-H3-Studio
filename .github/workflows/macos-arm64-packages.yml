@@ -1,6 +1,7 @@
 name: macOS arm64 packages
 
-# Apple Silicon only. macos-15 is GitHub's arm64 hosted runner; the first
+# Apple Silicon only. macos-26 is GitHub's arm64 hosted runner and ships the
+# Xcode 26 SDK required for Metal 4 (MTLLanguageVersion.version4_0). The first
 # step asserts the architecture so an Intel image can never produce artifacts.
 on:
   workflow_dispatch:
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   package:
     name: Apple Silicon DMG + PKG
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 180
     env:
       CARGO_TERM_COLOR: always
