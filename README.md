@@ -9,9 +9,17 @@
 
 Metis H3 Studio is a local MiniMax-H3 creation studio for Apple Silicon Macs, built natively with Rust + GPUI. H3 inference runs in a separate **mmh3 / Metal** subprocess, and image and video upscaling run in bundled **MLX Swift** helpers. No cloud API key or Python is required. The workflow is modeled on Tela-H3-Studio v0.4.9, but this is an independent implementation: it is not affiliated with Tela, Sfumato, or MiniMax, and it is not a full-featured replacement for Tela.
 
+> The app bundle includes mmh3 and the two MLX upscaling helpers, but **no model weights or LoRA files**. For first use, point Engine & Models at an existing ComfyUI-format weights directory or download the files for your recipe. Model downloads are a separate online step that starts after you confirm the applicable license. Prompts and source media are never uploaded.
+
+## Screenshots
+
 ![Metis H3 Studio — Generate workspace](./docs/images/wechat/generate-workspace.png)
 
-> The app bundle includes mmh3 and the two MLX upscaling helpers, but **no model weights or LoRA files**. For first use, point Engine & Models at an existing ComfyUI-format weights directory or download the files for your recipe. Model downloads are a separate online step that starts after you confirm the applicable license. Prompts and source media are never uploaded.
+| Storyboard | Gallery |
+| :---: | :---: |
+| [![Storyboard workspace — shot board, preview and properties](./docs/images/wechat/storyboard-workspace.png)](./docs/images/wechat/storyboard-workspace.png) | [![Gallery workspace — generated works, prompts and details](./docs/images/wechat/gallery-workspace.png)](./docs/images/wechat/gallery-workspace.png) |
+
+Click a screenshot to open it at full size.
 
 ---
 

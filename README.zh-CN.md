@@ -9,9 +9,17 @@
 
 Metis H3 Studio 是 Apple Silicon Mac 上的本地 MiniMax-H3 创作工作台，用 Rust + GPUI 原生实现。H3 推理由独立的 **mmh3 / Metal** 子进程完成，图像与视频超分由随包的 **MLX Swift** 执行器完成；无需云端 API 密钥，也无需 Python。工作流以 Tela-H3-Studio v0.4.9 为参照，但本项目是独立实现，与 Tela、Sfumato、MiniMax 无隶属关系，也不是 Tela 的全功能替代品。
 
+> 安装包含 mmh3 和两款 MLX 超分执行器，**不包含模型权重与 LoRA**。首次使用请在「引擎与模型」选择已有 ComfyUI 格式权重目录，或按当前配方下载。模型下载会单独联网，并在你确认相应许可后开始。提示词与素材不会上传。
+
+## 界面截图
+
 ![Metis H3 Studio 生成工作区](./docs/images/wechat/generate-workspace.png)
 
-> 安装包含 mmh3 和两款 MLX 超分执行器，**不包含模型权重与 LoRA**。首次使用请在「引擎与模型」选择已有 ComfyUI 格式权重目录，或按当前配方下载。模型下载会单独联网，并在你确认相应许可后开始。提示词与素材不会上传。
+| 故事板 | 作品 |
+| :---: | :---: |
+| [![故事板工作区 — 镜头板、预览与属性](./docs/images/wechat/storyboard-workspace.png)](./docs/images/wechat/storyboard-workspace.png) | [![作品工作区 — 已完成作品、提示词与信息](./docs/images/wechat/gallery-workspace.png)](./docs/images/wechat/gallery-workspace.png) |
+
+点击截图可查看原图。
 
 ---
 
