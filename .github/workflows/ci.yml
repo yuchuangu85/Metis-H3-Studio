@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      local_media:
+        description: Also run the long FFmpeg + VideoToolbox local media contracts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,3 +63,91 @@ jobs:
           python3 -B scripts/test-build.py
           python3 -B scripts/test-local-render.py
           python3 -B scripts/test-production-h3.py
+
+  package:
+    name: Apple Silicon DMG + PKG
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require Apple Silicon
+        run: |
+          set -euo pipefail
+          echo "runner arch: $(uname -m)"
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Select Xcode and ensure Metal toolchain
+        run: |
+          set -euo pipefail
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            sudo xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal --version
+          swift --version
+
+      - name: Install FFmpeg
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
+
+      - name: Build Apple Silicon app
+        run: ./scripts/build-app.sh release
+
+      - name: Package DMG and PKG
+        run: ./scripts/package-app.sh
+
+      - name: Verify packages
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio'
+          test "$(lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio')" = arm64
+
+      - name: Upload DMG and PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Metis-H3-Studio-macOS-arm64
+          path: |
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          if-no-files-found: error
+
+  local-media:
+    name: local_media_contracts
+    if: github.event_name == 'workflow_dispatch' && inputs.local_media
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Run ignored local media contracts
+        run: cargo test --locked --test workflows -- --ignored --nocapture
