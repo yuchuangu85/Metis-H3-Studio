@@ -5,7 +5,7 @@
 [![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#需要准备什么)
 [![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
 
-**简体中文** | [English](./README.en.md) | [技术说明与验收边界](./README.md) | [本地工作流](./docs/local_workflows.md) | [提示词指南](./docs/video_prompt_guide.md)
+**简体中文** | [English](./README.md) | [技术说明与验收边界](./docs/technical-notes.md) | [本地工作流](./docs/local_workflows.md) | [提示词指南](./docs/video_prompt_guide.md)
 
 Metis H3 Studio 是 Apple Silicon Mac 上的本地 MiniMax-H3 创作工作台，用 Rust + GPUI 原生实现。H3 推理由独立的 **mmh3 / Metal** 子进程完成，图像与视频超分由随包的 **MLX Swift** 执行器完成；无需云端 API 密钥，也无需 Python。工作流以 Tela-H3-Studio v0.4.9 为参照，但本项目是独立实现，与 Tela、Sfumato、MiniMax 无隶属关系，也不是 Tela 的全功能替代品。
 
@@ -92,7 +92,7 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会打包引擎；可在「引擎与模型」指定引擎，或在首次启动前设置 `METIS_MMH3` 与 `MMH3_MODELS`。隔离测试可使用 `METIS_STUDIO_HOME`。更多 CI / 发布脚本说明见 [README.md](./README.md) 和 [.github/workflows/](.github/workflows/)。
+首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会打包引擎；可在「引擎与模型」指定引擎，或在首次启动前设置 `METIS_MMH3` 与 `MMH3_MODELS`。隔离测试可使用 `METIS_STUDIO_HOME`。更多构建 / CI 说明见 [技术说明与验收边界](./docs/technical-notes.md) 和 [.github/workflows/](.github/workflows/)。
 
 ## 致谢
 
