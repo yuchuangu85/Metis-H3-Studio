@@ -10,6 +10,7 @@
 | --- | --- |
 | `model.rs` | 可序列化的 `Settings`、`ModelFamily`、`Mode`、`Request`、`Options`，不依赖应用层模块 |
 | `model/capabilities.rs` | 模式能力、预设步数、参考素材数量与 LoRA、后置超分的可用条件 |
+| `model/catalog.rs` | 已检入的模型目录类型（`Entry`、`MlxModel`）与 MLX 目录读取；供下载、工作流校验与 UI 共用 |
 | `backend.rs` | mmh3 引擎命令构造、资源文件名与文件存在性等底层辅助 |
 | `tools.rs` | 进程、FFmpeg、探测与检查等共享工具 |
 | `json.rs` | 原子 JSON 写入与原始 JSON 读取，不依赖 UI 或本地化 |

@@ -48,7 +48,7 @@ fn required_weight_files(mode: Mode) -> &'static [&'static str] {
     }
 }
 fn weight_choices(mode: Mode) -> String {
-    let names: Vec<String> = crate::download::mlx_models()
+    let names: Vec<String> = crate::model::catalog::mlx_models()
         .into_iter()
         .filter(|model| model.mode == mode)
         .map(|model| model.name)
@@ -325,7 +325,7 @@ mod tests {
             };
             request.advanced.helper = Some(helper);
             let error = check(&request).unwrap_err();
-            let names: Vec<_> = crate::download::mlx_models()
+            let names: Vec<_> = crate::model::catalog::mlx_models()
                 .into_iter()
                 .filter(|model| model.mode == mode)
                 .map(|model| model.name)

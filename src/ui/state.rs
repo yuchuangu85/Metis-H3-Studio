@@ -94,9 +94,10 @@ impl Studio {
                             studio.models.refresh_patch = true;
                             if let Some((model, weights)) = studio.models.pending_mlx_import.take()
                                 && model.files.iter().all(|file| {
-                                    crate::backend::file(&weights.join(
-                                        file.path.rsplit('/').next().unwrap_or_default(),
-                                    ))
+                                    crate::backend::file(
+                                        &weights
+                                            .join(file.path.rsplit('/').next().unwrap_or_default()),
+                                    )
                                 })
                                 && (studio.form.mode == model.mode
                                     || studio.form.workflow.post_upscale == Some(model.mode))

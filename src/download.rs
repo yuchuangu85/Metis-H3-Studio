@@ -1,6 +1,7 @@
 // Opt-in, pinned releases only. Never replace a pre-existing user weight.
 use crate::backend::components;
 use crate::changes::{Changes, MODELS};
+pub use crate::model::catalog::{Entry, MlxModel, mlx_models};
 use crate::model::{Request, Settings};
 use serde::Deserialize;
 use std::{
@@ -15,26 +16,8 @@ use std::{
     thread,
     time::Duration,
 };
-#[derive(Clone, Deserialize, Debug)]
-pub struct Entry {
-    pub path: String,
-    pub bytes: u64,
-    pub sha256: String,
-    pub url: String,
-}
 pub fn catalog() -> Vec<Entry> {
     serde_json::from_str(include_str!("../assets/checkpoints.json")).expect("checked-in catalog")
-}
-#[derive(Clone, Deserialize, Debug)]
-pub struct MlxModel {
-    pub id: String,
-    pub name: String,
-    pub mode: crate::model::Mode,
-    pub files: Vec<Entry>,
-}
-pub fn mlx_models() -> Vec<MlxModel> {
-    serde_json::from_str(include_str!("../assets/mlx_models.json"))
-        .expect("checked-in MLX model catalog")
 }
 #[derive(Clone, Deserialize, Debug)]
 pub struct LoraModel {
