@@ -1,5 +1,7 @@
 # Metis H3 Studio · macOS
 
+> 新用户入口：**[中文总览](./README.zh-CN.md)** · **[English overview](./README.en.md)**。以下为原有技术说明与验收边界。
+
 用 Rust + GPUI 构建的本地 MiniMax-H3 创作工作台，以 Tela-H3-Studio v0.4.9 的工作流为参照。H3 在独立的 **mmh3 / Metal** 子进程推理，图像与视频超分使用本地 **MLX Swift**。无需云端 API 密钥或 Python；视频生成队列需要 `ffprobe` 验收产物，高级视频工作流还需要 `ffmpeg`（Homebrew 的 `ffmpeg` 包包含两者）。当前是可运行的首版，**不是 Tela 的全功能替代品**。
 
 **高级模式：** [Viggle Swap/Edit、蒙版重绘、多成员 RefMod、MLX 超分与联合分窗：使用条件和验收边界](docs/local_workflows.md)。

@@ -1,0 +1,108 @@
+# Metis H3 Studio v0.1.7 · macOS
+
+[![Language: 9 种](https://img.shields.io/badge/Language-9%20%E7%A7%8D-blue)](#界面语言)
+[![Release: v0.1.7](https://img.shields.io/badge/Release-v0.1.7-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
+[![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#需要准备什么)
+[![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
+
+**简体中文** | [English](./README.en.md) | [技术说明与验收边界](./README.md) | [本地工作流](./docs/local_workflows.md) | [提示词指南](./docs/video_prompt_guide.md)
+
+Metis H3 Studio 是 Apple Silicon Mac 上的本地 MiniMax-H3 创作工作台，用 Rust + GPUI 原生实现。H3 推理由独立的 **mmh3 / Metal** 子进程完成，图像与视频超分由随包的 **MLX Swift** 执行器完成；无需云端 API 密钥，也无需 Python。工作流以 Tela-H3-Studio v0.4.9 为参照，但本项目是独立实现，与 Tela、Sfumato、MiniMax 无隶属关系，也不是 Tela 的全功能替代品。
+
+![Metis H3 Studio 生成工作区](./docs/images/wechat/generate-workspace.png)
+
+> 安装包含 mmh3 和两款 MLX 超分执行器，**不包含模型权重与 LoRA**。首次使用请在「引擎与模型」选择已有 ComfyUI 格式权重目录，或按当前配方下载。模型下载会单独联网，并在你确认相应许可后开始。提示词与素材不会上传。
+
+---
+
+## 界面语言
+
+Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Español、Français、日本語、한국어、Русский** 九种界面语言。
+
+- 在右上角齿轮的「设置 → 界面语言」中即时切换，无需重启；选择保存在本地 `locale.json`。
+- 只影响界面文案，提示词、任务参数、已有历史和第三方引擎原始日志不会被翻译或改写。
+- 文案位于 [assets/locales/](assets/locales/)，打包时复制到 App 的 `Contents/Resources/locales/`。`cargo test --locked` 会检查资源覆盖和占位符；命令行可用 `METIS_LOCALE=en` 临时覆盖。
+
+## 需要准备什么
+
+- **系统与芯片**：Apple Silicon Mac（arm64），macOS 26 或更新。不支持 Intel Mac、NVIDIA 显卡或 CUDA。4K 与长时间任务受统一内存和联合去噪上限约束。
+- **运行环境**：打包好的 App 已包含 mmh3（固定版本）及 RelayVSR / SeedVR2 的 MLX Swift 执行器，不需要安装 Rust、Swift 或 Python。
+- **FFmpeg**：视频工作流需要 `ffmpeg` 与 `ffprobe`（`brew install ffmpeg`，程序会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`）。只有图片独立超分时不依赖 FFmpeg。
+- **磁盘空间**：基础 H3 配方 51.51 GB；`h3` + `swap` + `edit` 三套配方合计 93.46 GB；可选 FastH3 补丁另需约 2.7 GB。默认模型目录为 `~/.metis-h3-studio/models/`。
+- **模型权重**：可通过「引擎与模型」复用已有 ComfyUI 格式权重根目录，或按当前配方下载。默认走 Hugging Face HTTPS，可切 `hf-mirror`；下载前确认模型许可，支持取消、断点续传和 SHA-256 校验。不要把同名 NVFP4、GGUF 或 MLX 文件当成 INT8 ConvRot 权重。
+- **构建环境（仅源码构建时需要）**：Xcode 与 Metal 工具链、支持 Edition 2024 的 Rust（本机使用 Rust 1.100）、Python 3。首次构建还需联网。
+
+## 安装
+
+1. 获取 Apple Silicon 安装包：`Metis-H3-Studio-v0.1.7-macOS-arm64.dmg`（拖入「应用程序」）或同名的 `.pkg`（安装到 `/Applications`），以及对应的 `.sha256` 校验文件。也可从 [GitHub Releases](https://github.com/yuchuangu85/Metis-H3-Studio/releases) 获取。当前包是本机 ad-hoc 签名，未做 Developer ID 签名和公证。
+2. 打开 Metis H3 Studio，在顶部进入「引擎与模型」：
+   - 选「选择已有目录」可指向 ComfyUI 格式模型根目录（只读复用，不复制）；
+   - 或按当前配方查看所需文件、目标路径与体积，确认许可后下载。
+3. 回到「生成」：选择生成方式（文生视频、首尾帧、多模态参考、H3 生图等），在右侧「属性」填写提示词与参数，点击顶部「加入生成队列」。
+4. 在底部队列 /「生成任务」页查看进度与日志；成功后作品出现在「作品」工作区，可预览、复用参数或删除。
+
+默认位置：
+
+| 内容 | 默认路径 |
+| --- | --- |
+| 设置、故事板、队列 | `~/Library/Application Support/Metis H3 Studio/` |
+| 模型 | `~/.metis-h3-studio/models/` |
+| 作品 | `~/Movies/Metis H3 Studio/` |
+
+模型与作品目录可在「引擎与模型」修改。查看 `--help` 或 `--doctor` 不会迁移模型或改写设置。
+
+## 主要功能
+
+- **原生 macOS 工作台**：Rust + GPUI，不依赖浏览器。包含生成、故事板、作品三个工作区和生成任务页；支持新手 / 专业模式，以及浅色、深色和跟随系统配色。
+- **文生视频与 H3 生图**：支持时长预设（5、10、20、30、45、60 秒、2 分钟、5 分钟）和 5–300 的整数自定义时长；分辨率提供 480p、720p、1080p、4K 及竖屏版本，按 24 fps 输出。H3 内部按 17n+5 网格生成后在交付时裁切到精确尺寸与帧数。
+- **首尾帧、多模态参考**：支持首帧 / 尾帧、图片 / 音频 / 视频多模态参考；各模式的素材数与时长会按能力预检。
+- **长视频**：默认使用自动联合去噪，也可用 `||` 分段做逐窗接力；在去噪窗口或内存上限内自动联合，超过上限会拒绝并提示拆分。
+- **时间轴与故事板**：可在「文生视频」里粘贴多镜头时间段脚本（支持每行时间段、Markdown 标题、表格和行首括号等写法），按镜推理、按时间点硬切。故事板最多保存 64 镜，可排序、复跑和整板提交；整板提交按镜顺序排队。
+- **进阶本地工作流**：Viggle 六步换人（Swap / Edit，实验）、蒙版重绘与局部精修、RefMod 编译 / 生成、Ref2VA 参考换人、跨窗联合去噪与音视频 latent 接力。
+- **MLX 超分**：RelayVSR 与 SeedVR2（3B / 7B / 7B Sharp）可独立使用，也可作为生成后的自动超分；随包提供两款 MLX Swift 执行器，权重需另行选择。
+- **速度与画质选项**：FastH3 四步配方、「质量基线」与「高速高质量预设」一键切换；Sol-Attn、INT8-FP16 注意力、两阶段草稿采样、可选极速模式；H.264 High 码率随分辨率提升，AAC 音轨为 192 kbps。
+- **LoRA、LTX-Video 与模型切换**：可按需添加 LoRA；通过工具栏「模型」菜单在 MiniMax H3 与 LTX-Video 间切换，历史任务保留自己的模型族。LTX-Video 需要额外准备外部 `ltx-2-mlx` 运行器与模型，详见 [docs/ltx_video.md](docs/ltx_video.md)。
+- **队列、历史与作品**：任务串行执行，可取消、恢复上次运行、在历史中复用参数；作品可预览播放（暂停、逐帧、拖动、静音、窗口内最大化），也可从系统播放器打开。缺失、不可解码或尺寸不符的文件不会作为成功作品发布。
+- **模型复用与缓存**：在「引擎与模型」开启「模型复用（实验）」，或设置 `METIS_MODEL_REUSE=1`；连续任务可复用已加载的模型，并缓存最近 16 条提示词上下文。空闲 5 分钟或取消 / 退出时释放。
+- **模型与权重管理**：本地目录清单、按模式下载、SHA-256 校验和许可确认；`--verify-production-weights` 可离线校验，`--install-production-weights ... --accept-model-licenses` 可命令行安装。权重清单见 [assets/checkpoints.json](assets/checkpoints.json)。
+
+## 文档导览
+
+- [本地工作流与验收边界](./docs/local_workflows.md)
+- [生产权重：安装与校验](./docs/production_weights.md)
+- [视频提示词写法与范例](./docs/video_prompt_guide.md)
+- [LTX-Video 接入](./docs/ltx_video.md)
+- [质量基线 A/B 记录](./docs/ab_quality_baseline.md)
+- [速度与画质优化说明](./docs/video_speed_and_quality_optimizations.md)
+- [代码架构](./docs/architecture.md)
+- [性能验证记录](./docs/reuse_and_queue.md)
+- [Apple Silicon 设计方案](./docs/apple_silicon_minimax_h3.md)
+
+## 从源码构建
+
+需要 Apple Silicon macOS、Xcode、Python 3 与 Rust。在项目根目录运行：
+
+```sh
+./scripts/build-app.sh                   # Release .app：含 Metal 引擎与两款 MLX 执行器，不含权重
+./scripts/package-app.sh                 # 生成 DMG、PKG 与 SHA-256
+open "dist/Metis H3 Studio.app"
+"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+```
+
+首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会打包引擎；可在「引擎与模型」指定引擎，或在首次启动前设置 `METIS_MMH3` 与 `MMH3_MODELS`。隔离测试可使用 `METIS_STUDIO_HOME`。更多 CI / 发布脚本说明见 [README.md](./README.md) 和 [.github/workflows/](.github/workflows/)。
+
+## 致谢
+
+- [mmh3](https://github.com/mmh3-org/mmh3) — MiniMax-H3 的 Metal 推理引擎。
+- [MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3) — 模型与权重。
+- [MLX Swift](https://github.com/ml-explore/mlx-swift) 及 [MLX](https://github.com/ml-explore/mlx) — 超分执行器的 MLX 运行时。
+- [RelayVSR](https://huggingface.co/mlx-community/RelayVSR-bf16) 与 [SeedVR2](https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8) 的模型与社区实现。
+- [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) — 可选的 LTX-Video MLX 运行器。
+- [Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) — 工作流与交互的参照项目。
+
+## 许可与第三方
+
+本仓库未单独声明软件许可。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁、Viggle、LTX-Video、RelayVSR、SeedVR2 及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。
