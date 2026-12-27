@@ -1,7 +1,7 @@
-# Metis H3 Studio v0.1.7 · macOS
+# Metis H3 Studio v0.1.8 · macOS
 
 [![Language: 9 种](https://img.shields.io/badge/Language-9%20%E7%A7%8D-blue)](#界面语言)
-[![Release: v0.1.7](https://img.shields.io/badge/Release-v0.1.7-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
+[![Release: v0.1.8](https://img.shields.io/badge/Release-v0.1.8-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
 [![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#需要准备什么)
 [![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
@@ -43,7 +43,7 @@ Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Espa�
 
 ## 安装
 
-1. 获取 Apple Silicon 安装包：`Metis-H3-Studio-v0.1.7-macOS-arm64.dmg`（拖入「应用程序」）或同名的 `.pkg`（安装到 `/Applications`），以及对应的 `.sha256` 校验文件。也可从 [GitHub Releases](https://github.com/yuchuangu85/Metis-H3-Studio/releases) 获取。当前包是本机 ad-hoc 签名，未做 Developer ID 签名和公证。
+1. 获取 Apple Silicon 安装包：`Metis-H3-Studio-v0.1.8-macOS-arm64.dmg`（拖入「应用程序」）或同名的 `.pkg`（安装到 `/Applications`），以及对应的 `.sha256` 校验文件。也可从 [GitHub Releases](https://github.com/yuchuangu85/Metis-H3-Studio/releases) 获取。当前包是本机 ad-hoc 签名，未做 Developer ID 签名和公证。
 2. 打开 Metis H3 Studio，在顶部进入「引擎与模型」：
    - 选「选择已有目录」可指向 ComfyUI 格式模型根目录（只读复用，不复制）；
    - 或按当前配方查看所需文件、目标路径与体积，确认许可后下载。
