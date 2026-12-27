@@ -34,7 +34,7 @@ Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Espa�
 
 ## 需要准备什么
 
-- **系统与芯片**：Apple Silicon Mac（arm64），macOS 26 或更新。不支持 Intel Mac、NVIDIA 显卡或 CUDA。4K 与长时间任务受统一内存和联合去噪上限约束。
+- **系统与芯片**：Apple M1 及后续 Apple Silicon（arm64），macOS 26 或更新。不支持 Intel Mac、NVIDIA 显卡或 CUDA。M1 系列满足 mmh3 的 Apple GPU family 7 门槛；若 Metal tensor-ops 探测不通过会回退到 MPS。当模型不能整份驻留时，mmh3 会保留放得下的层并从磁盘读取其余层。4K 与长时间任务受统一内存和联合去噪上限约束。
 - **运行环境**：打包好的 App 已包含 mmh3（固定版本）及 RelayVSR / SeedVR2 的 MLX Swift 执行器，不需要安装 Rust、Swift 或 Python。
 - **FFmpeg**：视频工作流需要 `ffmpeg` 与 `ffprobe`（`brew install ffmpeg`，程序会查找 `/opt/homebrew/bin` 和 `/usr/local/bin`）。只有图片独立超分时不依赖 FFmpeg。
 - **磁盘空间**：基础 H3 配方 51.51 GB；`h3` + `swap` + `edit` 三套配方合计 93.46 GB；可选 FastH3 补丁另需约 2.7 GB。默认模型目录为 `~/.metis-h3-studio/models/`。

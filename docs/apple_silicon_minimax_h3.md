@@ -47,6 +47,14 @@
 
 不要求用户改全局 `iogpu.wired_limit_mb`，也不从该 sysctl 的值推导可用 GPU 内存。以上不是实际生成证据。
 
+### 更早的 Apple silicon（M1 系列）
+
+支持范围覆盖 Apple M1、M1 Pro / Max / Ultra 和后续 Apple silicon（arm64），系统仍需 macOS 26 或更新。mmh3 的 Metal 入口要求 `macOS 26 + supportsFamily(.apple7)`；Apple 的 `apple7` 对应 A14 / M1 系列 GPU，Metal 4 也覆盖 M1 及以后。M1 不含 M5 才有的 GPU Neural Accelerators：`supports_tensor_ops()` 的 fragment 探测决定默认走 MPP INT8/FP16，还是回退到 MPS FP16 / FP32；MLX 的 NAX 同样只在满足条件的 GPU 上启用，M1 使用普通 Metal kernel。两者都是性能路径，不是启动门槛。
+
+内存按可用工作集自适应：默认 DiT 约 20.97 GB、文本编码器约 27.14 GB。64 GB 更利于整模型加载；空间不足时 mmh3 保留放得下的层，其余层在运行时从磁盘读取（上游文档记录了 24 GB Mac 的例子）。32 GB 能运行，但可能明显更慢，4K 与长窗口还会受联合去噪上限约束。`--doctor` 会显示当前芯片与统一内存。
+
+验收状态：本仓库的性能与内存记录来自 M5 Pro，尚无 M1 实机数据。可在 M1 上运行 `mmh3-tools device` 与 672×384 / 73 帧 / FastH3 4 步短文生视频，记录 `tensor operations`、`recommendedMaxWorkingSetSize`、是否出现 `keeping N of 52 DiT blocks` 以及每步耗时。
+
 ## 4. 架构与能力边界
 
 ```text

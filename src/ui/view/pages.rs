@@ -831,11 +831,16 @@ impl Studio {
         let theme = cx.theme();
         let version = env!("CARGO_PKG_VERSION");
         let engine = &crate::config::MMH3_SHA[..7];
-        let platform = if cfg!(target_arch = "aarch64") {
-            "macOS · Apple Silicon".to_owned()
-        } else {
-            format!("macOS · {}", std::env::consts::ARCH)
-        };
+        let platform = crate::tools::hardware().map_or_else(
+            || {
+                if cfg!(target_arch = "aarch64") {
+                    "macOS · Apple Silicon".to_owned()
+                } else {
+                    format!("macOS · {}", std::env::consts::ARCH)
+                }
+            },
+            |h| format!("macOS · {} · {} GB unified memory", h.chip, h.memory_gb()),
+        );
         let info_row = |label: &str, value: String| {
             div()
                 .flex()

@@ -34,7 +34,7 @@ Metis H3 Studio ships with nine interface languages: **简体中文, 繁體中�
 
 ## Requirements
 
-- **System and chip**: Apple Silicon Mac (arm64), macOS 26 or later. Intel Macs, NVIDIA GPUs, and CUDA are not supported. 4K and long jobs are limited by unified memory and joint-denoising limits.
+- **System and chip**: Apple M1 or newer Apple Silicon Mac (arm64), macOS 26 or later. Intel Macs, NVIDIA GPUs, and CUDA are not supported. M1-series GPUs meet mmh3's Apple GPU family 7 gate and fall back to MPS when the Metal tensor-ops probe is unavailable. When a model does not fit, mmh3 keeps the layers that fit and streams the rest from disk. 4K and long jobs are limited by unified memory and joint-denoising limits.
 - **Runtime**: the packaged app includes mmh3 (pinned version) and the RelayVSR / SeedVR2 MLX Swift helpers. Rust, Swift, and Python are not required to run the app.
 - **FFmpeg**: video workflows require `ffmpeg` and `ffprobe` (`brew install ffmpeg`; the app searches `/opt/homebrew/bin` and `/usr/local/bin`). Standalone image upscaling does not require FFmpeg.
 - **Disk space**: the base H3 recipe is 51.51 GB; `h3` + `swap` + `edit` together are 93.46 GB; the optional FastH3 patch adds about 2.7 GB. The default model directory is `~/.metis-h3-studio/models/`.

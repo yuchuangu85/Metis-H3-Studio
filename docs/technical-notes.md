@@ -95,6 +95,8 @@ CI 统一在 `.github/workflows/ci.yml` 中，对 `main` 推送、PR 和 `workfl
 
 本机编译且运行了固定 `63594b5070ac7a83403418362c759aab006e207f` 的 mmh3 Metal 构建；设备探针报告 `Apple M5 Pro`、`tensor operations true`。已另用小型/合成 checkpoint 在此机生成并完整解码五个有音轨的短 MP4（Viggle Swap/Edit、重绘、RefMod、联合分窗）；不是生产速度或画质基准。集成测试使用**合成 H.264/AAC 媒体和测试子进程**，验证系统解码、尺寸、画廊缩略图、失败/取消不发布和历史恢复。未把测试文件混入正式作品库。
 
+当前实测硬件只有 M5 Pro。Apple M1 系列 GPU（Apple GPU family 7）满足同一 mmh3 门槛，Metal tensor-ops 不可用时有 MPS / FP32 回退路径；但 M1 实机的速度、内存峰值与长任务行为尚无本仓库数据。`--doctor` 会显示当前芯片与统一内存；`mmh3-tools device` 可查看 `tensor operations` 与工作集。
+
 架构、许可边界及实测计划见 [Apple Silicon 设计文档](./apple_silicon_minimax_h3.md)，代码模块分层见 [代码架构](./architecture.md)。应用独立实现，未复制 Tela UI 或 CUDA 引擎。mmh3 的 LICENSE/NOTICE 打包在 App 的 Resources 中；商业再分发前仍需审查所用依赖、权重及 LoRA 许可。
 
 ## 界面语言

@@ -99,6 +99,9 @@ fn start() -> Result<(), String> {
                 settings.models.display(),
                 settings.outputs.display()
             );
+            if let Some(h) = tools::hardware() {
+                println!("Hardware: {}", h.label());
+            }
             for t in ["ffmpeg", "ffprobe"] {
                 println!(
                     "{t}: {}",

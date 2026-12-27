@@ -4,6 +4,7 @@ use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
 };
 
 pub fn local_tool(name: &str) -> Result<PathBuf, String> {
@@ -12,6 +13,56 @@ pub fn local_tool(name: &str) -> Result<PathBuf, String> {
         .map(|d| Path::new(d).join(name))
         .find(|p| backend::executable(p))
         .ok_or_else(|| tr!("advanced.01", @name = name))
+}
+
+/// Installed Apple silicon chip and unified memory, read once per process.
+/// Used for diagnostics only; it is not a compatibility gate.
+#[derive(Debug, Clone)]
+pub struct Hardware {
+    pub chip: String,
+    pub memory_bytes: u64,
+}
+
+impl Hardware {
+    pub fn memory_gb(&self) -> u64 {
+        (self.memory_bytes + (1 << 29)) >> 30
+    }
+
+    pub fn label(&self) -> String {
+        format!("{} · {} GB unified memory", self.chip, self.memory_gb())
+    }
+}
+
+fn sysctl(name: &str) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("/usr/sbin/sysctl")
+            .args(["-n", name])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let value = String::from_utf8(output.stdout).ok()?;
+        let value = value.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        None
+    }
+}
+
+pub fn hardware() -> Option<&'static Hardware> {
+    static HARDWARE: OnceLock<Option<Hardware>> = OnceLock::new();
+    HARDWARE
+        .get_or_init(|| {
+            let chip = sysctl("machdep.cpu.brand_string")?;
+            let memory_bytes = sysctl("hw.memsize")?.parse().ok()?;
+            Some(Hardware { chip, memory_bytes })
+        })
+        .as_ref()
 }
 pub(crate) fn input<'a>(
     p: Option<&'a Path>,
@@ -270,6 +321,15 @@ mod tests {
         assert_eq!(video_bitrate(1920, 1080, false), "28M");
         assert_eq!(video_bitrate(3840, 2160, false), "55M");
         assert_eq!(video_bitrate(3840, 2160, true), "100M");
+    }
+
+    #[test]
+    fn hardware_label_reports_the_running_mac() {
+        let Some(h) = super::hardware() else { return };
+        assert!(!h.chip.is_empty());
+        assert!(h.memory_bytes >= (1 << 30));
+        assert!(h.label().contains(&h.chip));
+        assert_eq!(h.memory_gb(), (h.memory_bytes + (1 << 29)) >> 30);
     }
 
     #[test]
