@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -67,11 +68,15 @@ jobs:
   package:
     name: Apple Silicon DMG + PKG
     runs-on: macos-26
+    permissions:
+      contents: write
     timeout-minutes: 180
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Require Apple Silicon
         run: |
@@ -119,6 +124,13 @@ jobs:
           lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio'
           test "$(lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio')" = arm64
 
+      - name: Verify tag matches app version
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 'dist/Metis H3 Studio.app/Contents/Info.plist')
+          test "$GITHUB_REF_NAME" = "v$version"
+
       - name: Upload DMG and PKG
         uses: actions/upload-artifact@v4
         with:
@@ -129,6 +141,24 @@ jobs:
             dist/Metis-H3-Studio-v*-macOS-arm64.pkg
             dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
           if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --generate-notes
+          fi
 
   local-media:
     name: local_media_contracts
