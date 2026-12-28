@@ -750,5 +750,18 @@
   "compare.result": "結果",
   "compare.side_by_side": "並べて表示",
   "compare.split": "分割比較",
-  "ui.seed_batch_4": "×4 バッチ"
+  "ui.seed_batch_4": "×4 バッチ",
+  "audio.invalid_video": "動画の長さを読み取れず、音声の書き出しを中止しました",
+  "audio.remux_error": "音声処理に失敗しました。形式を確認してください",
+  "audio.invalid_audio": "対応する音声ファイルを選択してください（wav / flac / mp3 / aac / ogg / m4a）",
+  "audio.drive": "音声駆動",
+  "audio.drive_prompt": "参照音声のリズムと口の動きに自然に合わせ、被写体と構図を安定させてください。",
+  "audio.pick_drive": "音声または音楽を選択",
+  "audio.drive_ready": "参照音声を追加しました。プロンプトを確認してキューに追加してください。",
+  "audio.replace": "音声置換",
+  "audio.mix": "音声ミックス",
+  "audio.pick_replace": "置き換える音声を選択",
+  "audio.pick_mix": "ミックスする音声を選択",
+  "audio.exporting": "映像を無劣化で再結合し、音声を書き出しています…",
+  "audio.exported": "音声付き動画を書き出しました: {0}"
 }

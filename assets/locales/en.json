@@ -750,5 +750,18 @@
   "compare.result": "Result",
   "compare.side_by_side": "Side by side",
   "compare.split": "Split",
-  "ui.seed_batch_4": "×4 Batch"
+  "ui.seed_batch_4": "×4 Batch",
+  "audio.invalid_video": "Could not read video duration for audio export",
+  "audio.remux_error": "Audio export failed; check audio and video formats",
+  "audio.invalid_audio": "Select a supported audio file (wav / flac / mp3 / aac / ogg / m4a)",
+  "audio.drive": "Audio drive",
+  "audio.drive_prompt": "Follow the reference audio rhythm and lip sync naturally while keeping the subject and framing stable.",
+  "audio.pick_drive": "Select voiceover or music",
+  "audio.drive_ready": "Reference audio added. Adjust the prompt and queue when ready.",
+  "audio.replace": "Replace audio",
+  "audio.mix": "Mix audio",
+  "audio.pick_replace": "Select replacement audio track",
+  "audio.pick_mix": "Select audio track to mix",
+  "audio.exporting": "Muxing video and exporting audio…",
+  "audio.exported": "Exported video with updated audio: {0}"
 }

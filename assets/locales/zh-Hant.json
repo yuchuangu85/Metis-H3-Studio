@@ -750,5 +750,18 @@
   "compare.result": "成片",
   "compare.side_by_side": "並排",
   "compare.split": "捲簾",
-  "ui.seed_batch_4": "×4 抽卡"
+  "ui.seed_batch_4": "×4 抽卡",
+  "audio.invalid_video": "無法讀取影片時長，音軌匯出中止",
+  "audio.remux_error": "音軌處理失敗，請檢查影音檔案格式",
+  "audio.invalid_audio": "請選擇支援的音訊檔案（wav / flac / mp3 / aac / ogg / m4a）",
+  "audio.drive": "音訊驅動",
+  "audio.drive_prompt": "嚴格跟隨參考音訊節奏與人聲口型，保持主體人物與構圖穩定，動作自然流暢。",
+  "audio.pick_drive": "選擇配音或音樂",
+  "audio.drive_ready": "已加入參考音訊，可調整提示詞後加入佇列",
+  "audio.replace": "替換音軌",
+  "audio.mix": "混音匯出",
+  "audio.pick_replace": "選擇用於替換的新音軌",
+  "audio.pick_mix": "選擇用於混音的音訊",
+  "audio.exporting": "正在無損封裝影片並匯出音軌…",
+  "audio.exported": "已匯出影音檔案：{0}"
 }

@@ -120,6 +120,39 @@ impl Studio {
                         },
                     ));
                 }
+                if self.form.family.supports_mode(Mode::Reference) {
+                    let drive_path = p.clone();
+                    actions = actions.child(btn(
+                        format!("audio-drive-{}", j.id),
+                        tr!("audio.drive"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.start_audio_drive(drive_path.clone(), w, cx);
+                        },
+                    ));
+                }
+            } else {
+                let replace_src = p.clone();
+                actions = actions.child(btn(
+                    format!("replace-audio-{}", j.id),
+                    tr!("audio.replace"),
+                    false,
+                    cx,
+                    move |u, _, cx| {
+                        u.remux_job_audio(replace_src.clone(), false, cx);
+                    },
+                ));
+                let mix_src = p.clone();
+                actions = actions.child(btn(
+                    format!("mix-audio-{}", j.id),
+                    tr!("audio.mix"),
+                    false,
+                    cx,
+                    move |u, _, cx| {
+                        u.remux_job_audio(mix_src.clone(), true, cx);
+                    },
+                ));
             }
         }
         if !gallery {

@@ -750,5 +750,18 @@
   "compare.result": "成片",
   "compare.side_by_side": "并排",
   "compare.split": "卷帘",
-  "ui.seed_batch_4": "×4 抽卡"
+  "ui.seed_batch_4": "×4 抽卡",
+  "audio.invalid_video": "无法读取视频时长，音轨导出中止",
+  "audio.remux_error": "音轨处理失败，请检查音视频文件格式",
+  "audio.invalid_audio": "请选择支持的音频文件（wav / flac / mp3 / aac / ogg / m4a）",
+  "audio.drive": "音频驱动",
+  "audio.drive_prompt": "严格跟随参考音频节奏与人声口型，保持主体人物与构图稳定，动作自然流畅。",
+  "audio.pick_drive": "选择配音或音乐",
+  "audio.drive_ready": "已添加参考音频，可调整提示词后加入队列",
+  "audio.replace": "替换音轨",
+  "audio.mix": "混音导出",
+  "audio.pick_replace": "选择用于替换的新音轨",
+  "audio.pick_mix": "选择用于混音的音频",
+  "audio.exporting": "正在无损封装视频并导出音轨…",
+  "audio.exported": "已导出音视频文件：{0}"
 }

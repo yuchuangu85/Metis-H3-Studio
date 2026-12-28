@@ -750,5 +750,18 @@
   "compare.result": "결과",
   "compare.side_by_side": "나란히",
   "compare.split": "분할",
-  "ui.seed_batch_4": "×4 배치"
+  "ui.seed_batch_4": "×4 배치",
+  "audio.invalid_video": "영상 길이를 읽을 수 없어 오디오 내보내기를 중단했습니다",
+  "audio.remux_error": "오디오 처리에 실패했습니다. 파일 형식을 확인하세요",
+  "audio.invalid_audio": "지원하는 오디오 파일을 선택하세요 (wav / flac / mp3 / aac / ogg / m4a)",
+  "audio.drive": "오디오 드라이브",
+  "audio.drive_prompt": "참조 오디오의 리듬과 립싱크를 자연스럽게 따르며 인물과 구도를 안정적으로 유지합니다.",
+  "audio.pick_drive": "보이스오버 또는 음악 선택",
+  "audio.drive_ready": "참조 오디오가 추가되었습니다. 프롬프트를 조정한 뒤 대기열에 추가하세요.",
+  "audio.replace": "오디오 교체",
+  "audio.mix": "오디오 믹스",
+  "audio.pick_replace": "교체할 오디오 트랙 선택",
+  "audio.pick_mix": "믹스할 오디오 트랙 선택",
+  "audio.exporting": "영상 재인코딩 없이 오디오를 내보내는 중…",
+  "audio.exported": "오디오가 적용된 영상을 내보냈습니다: {0}"
 }

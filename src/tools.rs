@@ -310,6 +310,80 @@ pub fn video_bitrate(width: u32, height: u32, intermediate: bool) -> &'static st
     }
 }
 
+/// Replace or mix the audio track of an existing video without re-encoding video.
+/// When `mix_volume` is `None`, the external audio replaces the original track.
+/// When `mix_volume` is `Some(vol)` and the video already has audio, the two tracks
+/// are mixed together with the external track scaled by `vol` (clamped to `0.0..=2.0`).
+pub fn remux_audio(
+    video: &Path,
+    audio: &Path,
+    out: &Path,
+    mix_volume: Option<f32>,
+) -> Result<(), String> {
+    let meta = probe(video)?;
+    let has_audio = meta.audio().is_some();
+    let duration = meta
+        .video()?
+        .duration
+        .as_deref()
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    if !duration.is_finite() || duration <= 0.0 {
+        return Err(tr!("audio.invalid_video").into());
+    }
+    let mut cmd = ffmpeg()?;
+    video_input(&mut cmd, video);
+    cmd.args(["-protocol_whitelist", "file", "-i"]).arg(audio);
+    if let Some(vol) = mix_volume.filter(|_| has_audio) {
+        let vol = if vol.is_finite() {
+            vol.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        let graph = format!(
+            "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[base];\
+             [1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={vol:.3},apad[ext];\
+             [base][ext]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+        );
+        cmd.args(["-filter_complex", &graph, "-map", "0:v:0", "-map", "[aout]"]);
+    } else {
+        cmd.args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-af",
+            "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad",
+        ]);
+    }
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    cmd.args([
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-t",
+        &format!("{duration:.6}"),
+        "-movflags",
+        "+faststart",
+    ])
+    .arg(out);
+    execute(&mut cmd, tr!("audio.remux_error"))?;
+    let checked = probe(out)?;
+    if checked.audio().is_none() || checked.video().is_err() {
+        return Err(tr!("audio.remux_error").into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::video_bitrate;
@@ -363,5 +437,37 @@ mod tests {
         super::inspect(&p, &request, true).unwrap();
         request.frames = 13;
         assert!(super::inspect(&p, &request, true).is_err());
+    }
+
+    #[test]
+    fn remux_audio_replaces_and_mixes_without_reencoding_video() {
+        if super::local_tool("ffmpeg").is_err() || super::local_tool("ffprobe").is_err() {
+            return;
+        }
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/av64.mp4");
+        let dir = std::env::temp_dir().join(format!("metis-remux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = dir.join("tone.wav");
+        let mut synth = super::ffmpeg().unwrap();
+        synth
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5"])
+            .arg(&tone);
+        super::execute(&mut synth, "gen tone").unwrap();
+
+        let dubbed = dir.join("dubbed.mp4");
+        super::remux_audio(&fixture, &tone, &dubbed, None).unwrap();
+        let meta = super::probe(&dubbed).unwrap();
+        assert!(meta.video().is_ok());
+        assert!(meta.audio().is_some());
+
+        let mixed = dir.join("mixed.mp4");
+        super::remux_audio(&fixture, &tone, &mixed, Some(0.8)).unwrap();
+        let meta = super::probe(&mixed).unwrap();
+        assert!(meta.video().is_ok());
+        assert!(meta.audio().is_some());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
