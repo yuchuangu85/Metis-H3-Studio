@@ -11,8 +11,8 @@
   里选择本机的 `ltx-2-mlx` 可执行文件和本地模型包目录后才能提交。
 - 权重是 LTX-2 Community License（含收入门槛与非竞争条款）的衍生物；使用或分发
   前请阅读 https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2 。
-- 当前只接了 **文生视频 / 首尾帧** 两种生成方式；其余 H3 模式（多模态参考、H3 生图、
-  重绘/Viggle、长片、时间段脚本、超分、RefMod）保持 H3 专属。
+- 当前只接了 **文生视频 / 首尾帧** 两种生成方式（均支持 **时长预设** 与 **MLX 后置超分 RelayVSR / SeedVR2**，文生视频还支持 **时间段脚本**）；其余 H3 模式（多模态参考、H3 生图、
+  重绘/Viggle、长片、RefMod）保持 H3 专属。
 
 ## 首次准备（手动）
 
@@ -53,7 +53,7 @@ hf download mlx-community/gemma-3-12b-it-4bit \
   旧设置、旧队列、旧故事板没有该字段时一律按 H3 解析。
 - 切换后「生成方式」只列出 **文生视频 / 首尾帧**；如果原来的模式不属于目标系列
   （例如 H3 的参考生成、超分、长片），会回退到文生视频并清掉首尾帧/参考图。
-- H3 专属的 FastH3 配方、LoRA、时长预设、后置超分、时间段脚本会被清空；
+- H3 专属的 FastH3 配方、LoRA 会被清空；**时长预设、时间段脚本（仅文生视频）与 MLX 后置超分（RelayVSR / SeedVR2）** 已解耦并可直接复用到 LTX-Video。
   分辨率换回 32 的倍数画布（H3 定时任务的 854×480 → LTX 的 864×480）。
 - 帧数按目标系列的潜空间网格重新取整：H3 为 17n+5，LTX-Video 为 8n+1。
   例如 5 秒 → 121 帧（LTX）/ 124 帧（H3，手动窗口）。
@@ -77,8 +77,5 @@ hf download mlx-community/gemma-3-12b-it-4bit \
 
 ## 尚未接入
 
-- LTX 的蒸馏/两阶段、HQ、DFR、extend/retake、a2v、IC-LoRA 等子命令；当前固定用
-  `--one-stage`（dev + CFG 标准质量，速度慢于蒸馏）。
-- LTX LoRA、`--low-ram`、tile 等运行时开关；LTX-2.5 的专属流程（需相应模型包）。
-- LTX 权重下载面板：模型包请按上面的 `hf download` 手动准备。
+- **参数透传扩展点**：LTX 的蒸馏/两阶段、HQ、DFR、extend/retake、a2v、IC-LoRA、LoRA、`--low-ram`、tile 等运行时开关尚未接入；待本机确认 `ltx-2-mlx` CLI 参数后，只需在 `src/ltx.rs` 的 `validate()` 与 `command()` 中扩展对应映射即可。
 - 以上任何一项未接入时，UI 会隐藏对应控件或校验直接拒绝，不会把 H3 的选项传给 LTX。

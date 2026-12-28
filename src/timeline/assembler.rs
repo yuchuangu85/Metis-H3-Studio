@@ -10,7 +10,7 @@ use std::{
 
 const BATCH: usize = 8;
 
-pub(super) fn assemble(
+pub(crate) fn assemble(
     mut clips: Vec<(PathBuf, u32)>,
     r: &Request,
     work: &Path,

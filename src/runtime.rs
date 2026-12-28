@@ -56,14 +56,14 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
 }
 pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
     crate::validation::validate(r)?;
-    if r.family == crate::model::ModelFamily::LtxVideo {
-        return crate::ltx::command(s, r, out);
-    }
     if r.mode.workflow()
         || r.advanced.duration_seconds.is_some()
         || r.advanced.post_upscale.is_some()
     {
         return dispatch(s, r, out);
+    }
+    if r.family == crate::model::ModelFamily::LtxVideo {
+        return crate::ltx::command(s, r, out);
     }
     engine_command(s, r, out)
 }
@@ -127,7 +127,11 @@ fn post_request(r: &Request, mode: Mode, source: PathBuf) -> Result<Request, Str
 }
 fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<(), String> {
     if r.family == crate::model::ModelFamily::LtxVideo {
-        return crate::ltx::run(s, r, out);
+        return if r.advanced.duration_seconds.is_some() {
+            crate::ltx::run_timed(s, r, scratch, out)
+        } else {
+            crate::ltx::run(s, r, out)
+        };
     }
     match r.mode {
         Mode::TextVideo if r.advanced.duration_seconds.is_some() => {

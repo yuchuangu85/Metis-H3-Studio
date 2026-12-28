@@ -5,6 +5,7 @@ use crate::{
     model::{Request, Settings},
     timed,
 };
+pub(crate) use assembler::assemble;
 pub(crate) use parser::parse;
 use std::{fs, path::Path};
 

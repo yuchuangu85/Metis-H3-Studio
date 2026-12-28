@@ -8,9 +8,10 @@
 use crate::{
     backend,
     model::{Mode, ModelFamily, Request, Settings},
-    tools::execute,
+    timed, timeline,
+    tools::{audio_filter, delivery_video_filter, execute, ffmpeg, inspect, local_tool, video_input},
 };
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 pub const DEFAULT_STEPS: u32 = 30;
 pub const FRAME_RATE: u32 = 24;
@@ -44,6 +45,17 @@ pub fn grid_ok(frames: u32) -> bool {
     (MIN_FRAMES..=MAX_FRAMES).contains(&frames) && (frames - 1).is_multiple_of(8)
 }
 
+/// Resolve the engine canvas `(width, height)` and snapped `8n+1` frame count.
+/// Timed requests render on the 32 px preset canvas and are cropped/retimed on
+/// delivery so exact durations and aspect ratios (e.g. 854×480) match H3.
+pub(crate) fn render_shape(r: &Request) -> Result<(u32, u32, u32), String> {
+    if let Some(seconds) = r.advanced.duration_seconds {
+        let ((w, h), _) = timed::sizes_for_output(r.width, r.height).ok_or(tr!("backend.24"))?;
+        return Ok((w, h, frames_for_seconds(seconds)));
+    }
+    Ok((r.width, r.height, r.frames))
+}
+
 /// Full request validation for the LTX-Video family. H3 requests never reach
 /// this function; `validation::validate` dispatches by model family.
 pub fn validate(r: &Request) -> Result<(), String> {
@@ -53,27 +65,44 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if !ModelFamily::LtxVideo.supports_mode(r.mode) {
         return Err(tr!("ltx.unsupported_mode").into());
     }
-    if r.advanced.duration_seconds.is_some()
-        || r.advanced.post_upscale.is_some()
-        || r.fast
-        || (r.lora_enabled && r.lora.is_some())
-    {
+    if r.fast || (r.lora_enabled && r.lora.is_some()) {
         return Err(tr!("ltx.unsupported_option").into());
+    }
+    if let Some(post) = r.advanced.post_upscale
+        && (!post.upscale() || !r.mode.supports_post_upscale())
+    {
+        return Err(tr!("advanced.13").into());
+    }
+    let is_timed = r.advanced.duration_seconds.is_some();
+    if let Some(seconds) = r.advanced.duration_seconds {
+        if !(5..=300).contains(&seconds) {
+            return Err(tr!("timed.02").into());
+        }
+        if timed::sizes_for_output(r.width, r.height).is_none() {
+            return Err(tr!("backend.24").into());
+        }
+        let shots = timeline::shots(r)?;
+        if !shots.is_empty() && r.mode != Mode::TextVideo {
+            return Err(tr!("timeline.timed_mode").into());
+        }
+    } else if !timeline::parse(&r.prompt)?.is_empty() {
+        return Err(tr!("timeline.timed_mode").into());
     }
     if r.prompt.trim().is_empty() || r.prompt.contains('\0') || r.prompt.len() > 65536 {
         return Err(tr!("backend.23").into());
     }
-    if !(32..=8192).contains(&r.width)
-        || !(32..=8192).contains(&r.height)
-        || !r.width.is_multiple_of(32)
-        || !r.height.is_multiple_of(32)
+    if !is_timed
+        && (!(32..=8192).contains(&r.width)
+            || !(32..=8192).contains(&r.height)
+            || !r.width.is_multiple_of(32)
+            || !r.height.is_multiple_of(32))
     {
         return Err(tr!("backend.24").into());
     }
     if !(1..=200).contains(&r.steps) {
         return Err(tr!("backend.25").into());
     }
-    if !grid_ok(r.frames) {
+    if !is_timed && !grid_ok(r.frames) {
         return Err(tr!("ltx.frames").into());
     }
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
@@ -119,12 +148,17 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
             s.ltx.text_encoder.display()
         ));
     }
+    if r.advanced.duration_seconds.is_some() {
+        local_tool("ffmpeg")?;
+        local_tool("ffprobe")?;
+    }
     Ok(())
 }
 
 /// Build the synchronous `ltx-2-mlx generate` invocation for one request.
 pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String> {
     validate(r)?;
+    let (width, height, frames) = render_shape(r)?;
     let mut c = Command::new(&s.ltx.engine);
     c.arg("generate")
         .arg("--prompt")
@@ -134,11 +168,11 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
         .arg("--model")
         .arg(&s.ltx.model)
         .arg("--width")
-        .arg(r.width.to_string())
+        .arg(width.to_string())
         .arg("--height")
-        .arg(r.height.to_string())
+        .arg(height.to_string())
         .arg("--frames")
-        .arg(r.frames.to_string())
+        .arg(frames.to_string())
         .arg("--frame-rate")
         .arg(FRAME_RATE.to_string())
         .arg("--seed")
@@ -164,6 +198,81 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
 pub fn run(s: &Settings, r: &Request, out: &Path) -> Result<(), String> {
     preflight(s, r)?;
     execute(&mut command(s, r, out)?, tr!("advanced.14"))
+}
+
+pub fn run_timed(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<(), String> {
+    let shots = timeline::shots(r)?;
+    if shots.is_empty() {
+        return run_single_timed(s, r, scratch, out);
+    }
+    let mut clips = Vec::with_capacity(shots.len());
+    for (index, shot) in shots.iter().enumerate() {
+        leprintln!(
+            "timeline.render",
+            index + 1,
+            shots.len(),
+            shot.start,
+            shot.end
+        );
+        let delivery = timeline::delivery(r, shot, index);
+        let dir = scratch.join(format!("shot-{index}"));
+        fs::create_dir(&dir).map_err(|e| e.to_string())?;
+        let clip = dir.join("result.mp4");
+        run_single_timed(s, &delivery, &dir, &clip)?;
+        clips.push((clip, delivery.frames));
+    }
+    timeline::assemble(clips, r, scratch, out)
+}
+
+fn run_single_timed(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<(), String> {
+    let (canvas_w, canvas_h, source_frames) = render_shape(r)?;
+    let seconds = r.advanced.duration_seconds.unwrap_or(1);
+    let target_frames = seconds * FRAME_RATE;
+    let mut raw_req = r.clone();
+    raw_req.width = canvas_w;
+    raw_req.height = canvas_h;
+    raw_req.frames = source_frames;
+    raw_req.advanced.duration_seconds = None;
+    raw_req.advanced.post_upscale = None;
+    let raw = scratch.join("ltx-raw.mp4");
+    execute(&mut command(s, &raw_req, &raw)?, tr!("advanced.14"))?;
+
+    let mut delivery = r.clone();
+    delivery.frames = target_frames;
+    let vf = delivery_video_filter(&delivery, source_frames);
+    let af = audio_filter(&delivery);
+    let bitrate = crate::tools::video_bitrate(r.width, r.height, false);
+    let mut cmd = ffmpeg()?;
+    video_input(&mut cmd, &raw);
+    cmd.args([
+        "-vf",
+        &vf,
+        "-af",
+        &af,
+        "-c:v",
+        "h264_videotoolbox",
+        "-profile:v",
+        "high",
+        "-b:v",
+        bitrate,
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-movflags",
+        "+faststart",
+        "-frames:v",
+        &target_frames.to_string(),
+    ])
+    .arg(out);
+    execute(&mut cmd, tr!("advanced.14"))?;
+    inspect(out, &delivery, true)
 }
 
 #[cfg(test)]
@@ -252,9 +361,25 @@ mod tests {
         assert!(validate(&r).is_err());
         r.lora = None;
         r.advanced.duration_seconds = Some(5);
+        r.width = 854;
+        r.height = 480;
+        assert!(validate(&r).is_ok());
+        assert_eq!(render_shape(&r).unwrap(), (864, 480, 121));
+        r.advanced.duration_seconds = Some(8);
+        r.prompt = "0-4s: shot one\n4-8s: shot two".into();
+        assert!(validate(&r).is_ok());
+        r.mode = Mode::FirstLast;
+        r.first = Some("/missing.png".into());
         assert!(validate(&r).is_err());
+        r.mode = Mode::TextVideo;
+        r.first = None;
+        r.prompt = "a rainy street".into();
         r.advanced.duration_seconds = None;
+        r.width = 704;
+        r.height = 480;
         r.advanced.post_upscale = Some(Mode::RelayVSR);
+        assert!(validate(&r).is_ok());
+        r.advanced.post_upscale = Some(Mode::TextVideo);
         assert!(validate(&r).is_err());
     }
 

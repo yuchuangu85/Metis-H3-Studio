@@ -116,19 +116,20 @@ impl ModelFamily {
         self == Self::H3 && mode.supports_lora(fast)
     }
 
-    /// The two MLX video upscalers are wired only to the H3 post-pass.
+    /// The two MLX video upscalers are independent post-processors and work
+    /// on both H3 and LTX-Video outputs.
     pub fn supports_post_upscale(self, mode: Mode) -> bool {
-        self == Self::H3 && mode.supports_post_upscale()
+        mode.supports_post_upscale()
     }
 
-    /// Timed scripts reuse the H3 17n+5 grid and its multi-window planner.
+    /// Timed scripts parse and assemble delivery clips independently of H3.
     pub fn supports_timeline(self, mode: Mode) -> bool {
-        self == Self::H3 && mode.supports_timeline()
+        mode.supports_timeline()
     }
 
-    /// Duration presets convert to the H3 grid; LTX-Video takes manual 8n+1 frames.
+    /// Duration presets align to each family's native latent grid (17n+5 or 8n+1).
     pub fn supports_duration(self, mode: Mode) -> bool {
-        self == Self::H3 && mode.supports_duration()
+        mode.supports_duration()
     }
 
     pub fn supports_endpoints(self, mode: Mode) -> bool {
@@ -187,9 +188,12 @@ mod tests {
             assert!(ModelFamily::LtxVideo.supports_mode(mode));
             assert!(!ModelFamily::LtxVideo.supports_fast(mode));
             assert!(!ModelFamily::LtxVideo.supports_lora(mode, false));
-            assert!(!ModelFamily::LtxVideo.supports_post_upscale(mode));
-            assert!(!ModelFamily::LtxVideo.supports_duration(mode));
-            assert!(!ModelFamily::LtxVideo.supports_timeline(mode));
+            assert!(ModelFamily::LtxVideo.supports_post_upscale(mode));
+            assert!(ModelFamily::LtxVideo.supports_duration(mode));
+            assert_eq!(
+                ModelFamily::LtxVideo.supports_timeline(mode),
+                mode == Mode::TextVideo
+            );
         }
         assert!(ModelFamily::LtxVideo.supports_endpoints(Mode::FirstLast));
         assert!(!ModelFamily::LtxVideo.supports_endpoints(Mode::TextVideo));
