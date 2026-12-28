@@ -53,6 +53,15 @@ impl Studio {
         for (i, shot) in self.board.shots.iter().enumerate() {
             let position = i;
             let load = shot.clone();
+            let keyframe = (shot.mode == Mode::Image)
+                .then(|| self.keyframe_for_shot(shot))
+                .flatten();
+            let thumb = keyframe.clone().or_else(|| {
+                (shot.mode == Mode::FirstLast)
+                    .then(|| shot.first.clone())
+                    .flatten()
+                    .filter(|path| backend::file(path))
+            });
             let mut footer = row()
                 .h(px(28.))
                 .items_center()
@@ -69,6 +78,29 @@ impl Studio {
                     move |u, w, cx| u.load(&load, w, cx),
                 ))
                 .child(div().flex_1());
+            if let Some(frame) = keyframe {
+                footer = footer.child(small_icon_button(
+                    format!("shot-to-video-{i}"),
+                    IconName::Clapperboard,
+                    tr!("ui.shot_to_video"),
+                    cx,
+                    move |u, _, _, cx| {
+                        let frame = frame.clone();
+                        u.edit_board(
+                            cx,
+                            move |shots| {
+                                if let Some(slot) = shots.get_mut(position)
+                                    && let Some(next) =
+                                        crate::board::image_shot_to_video(slot, Some(frame))
+                                {
+                                    *slot = next;
+                                }
+                            },
+                            Some(tr!("ui.board_keyframes_converted")),
+                        );
+                    },
+                ));
+            }
             if i > 0 {
                 footer = footer.child(small_icon_button(
                     format!("shot-up-{i}"),
@@ -138,11 +170,20 @@ impl Studio {
                 .child(
                     div()
                         .h(px(76.))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .justify_center()
                         .bg(theme.muted)
-                        .child(glyph(mode_icon(shot.mode), 23., theme.muted_foreground)),
+                        .child(if let Some(path) = thumb {
+                            img(path)
+                                .size_full()
+                                .object_fit(ObjectFit::Cover)
+                                .into_any_element()
+                        } else {
+                            glyph(mode_icon(shot.mode), 23., theme.muted_foreground)
+                                .into_any_element()
+                        }),
                 )
                 .child(
                     div()

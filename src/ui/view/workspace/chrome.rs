@@ -643,6 +643,15 @@ impl Studio {
                     .child(tr!("ui.storyboard_note")),
             )
             .child(div().flex_1())
+            .when(self.convertible_keyframe_count() > 0, |bar| {
+                bar.child(btn(
+                    "board-convert-video",
+                    tr!("ui.keyframes_to_video"),
+                    false,
+                    cx,
+                    |u, _, cx| u.convert_board_keyframes_to_video(cx),
+                ))
+            })
             .child(icon_button(
                 "board-save",
                 IconName::BookmarkPlus,

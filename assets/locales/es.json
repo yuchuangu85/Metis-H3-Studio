@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "Iteración rápida de prompts y semillas (Reutilizar modelo)",
   "guide.tuning.reuse_desc": "Activa la reutilización de modelo en Motor y modelos para mantener una sesión residente entre tareas en cola: reutiliza el DiT y los últimos 16 prompts en caché, evitando recargar el codificador de texto de 27 GB (se libera tras 5 min inactivo).",
   "guide.tuning.long": "Vídeos largos y guiones multiplano",
-  "guide.tuning.long_desc": "Para más de 10 s, divide el guión en planos de 5 s con marcas de tiempo en lugar de un solo plano largo. Si supera el límite de memoria, acorta el plano o usa ||."
+  "guide.tuning.long_desc": "Para más de 10 s, divide el guión en planos de 5 s con marcas de tiempo en lugar de un solo plano largo. Si supera el límite de memoria, acorta el plano o usa ||.",
+  "ui.use_as_first": "Usar como primer fotograma",
+  "ui.use_as_last": "Usar como último fotograma",
+  "ui.use_as_ref": "Usar como referencia",
+  "ui.bake_refmod": "Compilar RefMod",
+  "ui.mount_refmod_board": "Aplicar al guion gráfico",
+  "ui.refmod_mounted_board": "RefMod aplicado a las tomas de video",
+  "ui.board_no_video_shots": "No hay tomas de video H3 compatibles",
+  "ui.board_no_keyframes": "No hay imágenes clave listas para convertir",
+  "ui.board_keyframes_converted": "Tomas de imagen convertidas a video",
+  "ui.shot_to_video": "Convertir a video",
+  "ui.keyframes_to_video": "Imágenes a video"
 }

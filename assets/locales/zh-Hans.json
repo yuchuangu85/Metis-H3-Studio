@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "连续试词与换种子提速（模型复用）",
   "guide.tuning.reuse_desc": "在「引擎与模型」开启「模型复用（实验）」后，队列连续任务会保持常驻引擎会话：复用已加载的 DiT 权重并缓存最近 16 条提示词编码，换种子或微调步数时跳过 27 GB 文本编码器重载；空闲 5 分钟自动释放显存。",
   "guide.tuning.long": "长视频与多镜头建议",
-  "guide.tuning.long_desc": "制作 10 秒以上视频时，优先用时间段脚本拆成多段 5 秒镜头，比单镜拉长时长更省显存、节奏更稳；单镜超出联合去噪上限时可拆短镜头，或用 || 分段接力。"
+  "guide.tuning.long_desc": "制作 10 秒以上视频时，优先用时间段脚本拆成多段 5 秒镜头，比单镜拉长时长更省显存、节奏更稳；单镜超出联合去噪上限时可拆短镜头，或用 || 分段接力。",
+  "ui.use_as_first": "设为首帧",
+  "ui.use_as_last": "设为尾帧",
+  "ui.use_as_ref": "设为参考图",
+  "ui.bake_refmod": "编译 RefMod",
+  "ui.mount_refmod_board": "挂载到故事板",
+  "ui.refmod_mounted_board": "已将 RefMod 挂载到故事板视频镜头",
+  "ui.board_no_video_shots": "故事板中没有可挂载 RefMod 的 H3 视频镜头",
+  "ui.board_no_keyframes": "故事板中没有已就绪的关键帧图片可转换",
+  "ui.board_keyframes_converted": "已将关键帧镜头转为首尾帧视频镜头",
+  "ui.shot_to_video": "转为首尾帧视频",
+  "ui.keyframes_to_video": "抽帧转视频"
 }

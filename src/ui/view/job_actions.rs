@@ -35,6 +35,7 @@ impl Studio {
             .clone()
             .filter(|_| j.status == Status::Done && j.request.mode == Mode::RefModBake)
         {
+            let board_path = p.clone();
             actions = actions.child(primary_btn(
                 format!("apply-{}", j.id),
                 tr!("ui.apply_refmod"),
@@ -45,6 +46,17 @@ impl Studio {
                     u.go_workspace(Page::Create, cx);
                 },
             ));
+            if !self.board.shots.is_empty() {
+                actions = actions.child(btn(
+                    format!("mount-board-{}", j.id),
+                    tr!("ui.mount_refmod_board"),
+                    false,
+                    cx,
+                    move |u, _, cx| {
+                        u.mount_refmod_on_board(board_path.clone(), cx);
+                    },
+                ));
+            }
         }
         if let Some(p) = j
             .output
@@ -52,6 +64,7 @@ impl Studio {
             .filter(|_| j.status == Status::Done && j.request.mode != Mode::RefModBake)
         {
             let image = backend::image_output(&j.request);
+            let open_path = p.clone();
             actions = actions.child(primary_btn(
                 format!("open-{}", j.id),
                 if image {
@@ -60,8 +73,54 @@ impl Studio {
                     tr!("ui.play_video")
                 },
                 cx,
-                move |u, _, cx| u.open(&p, image, cx),
+                move |u, _, cx| u.open(&open_path, image, cx),
             ));
+            if image {
+                let first_path = p.clone();
+                actions = actions.child(btn(
+                    format!("as-first-{}", j.id),
+                    tr!("ui.use_as_first"),
+                    false,
+                    cx,
+                    move |u, w, cx| {
+                        u.use_image_as_endpoint(first_path.clone(), true, w, cx);
+                    },
+                ));
+                let last_path = p.clone();
+                actions = actions.child(btn(
+                    format!("as-last-{}", j.id),
+                    tr!("ui.use_as_last"),
+                    false,
+                    cx,
+                    move |u, w, cx| {
+                        u.use_image_as_endpoint(last_path.clone(), false, w, cx);
+                    },
+                ));
+                if self.form.family.supports_mode(Mode::Reference) {
+                    let ref_path = p.clone();
+                    actions = actions.child(btn(
+                        format!("as-ref-{}", j.id),
+                        tr!("ui.use_as_ref"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.use_image_as_reference(ref_path.clone(), w, cx);
+                        },
+                    ));
+                }
+                if self.form.family.supports_mode(Mode::RefModBake) {
+                    let bake_path = p.clone();
+                    actions = actions.child(btn(
+                        format!("bake-refmod-{}", j.id),
+                        tr!("ui.bake_refmod"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.bake_refmod_from_image(bake_path.clone(), w, cx);
+                        },
+                    ));
+                }
+            }
         }
         if !gallery {
             actions = actions.child(self.reuse_button(j, cx));

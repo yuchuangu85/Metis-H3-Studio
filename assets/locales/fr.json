@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "Itérations plus rapides (Réutilisation de modèle)",
   "guide.tuning.reuse_desc": "Activez la réutilisation du modèle dans Moteur et modèles pour garder le DiT et les 16 derniers encodages de prompt résidents entre tâches, évitant de recharger l'encodeur texte de 27 Go (libéré après 5 min d'inactivité).",
   "guide.tuning.long": "Vidéos longues et scripts multi-plans",
-  "guide.tuning.long_desc": "Au-delà de 10 s, découpez en plans de 5 s via un script temporel plutôt qu'un seul plan long. En cas de limite mémoire, raccourcissez les plans ou utilisez ||."
+  "guide.tuning.long_desc": "Au-delà de 10 s, découpez en plans de 5 s via un script temporel plutôt qu'un seul plan long. En cas de limite mémoire, raccourcissez les plans ou utilisez ||.",
+  "ui.use_as_first": "Définir comme 1re image",
+  "ui.use_as_last": "Définir comme dernière image",
+  "ui.use_as_ref": "Utiliser comme référence",
+  "ui.bake_refmod": "Compiler RefMod",
+  "ui.mount_refmod_board": "Appliquer au storyboard",
+  "ui.refmod_mounted_board": "RefMod appliqué aux plans vidéo du storyboard",
+  "ui.board_no_video_shots": "Aucun plan vidéo H3 compatible dans le storyboard",
+  "ui.board_no_keyframes": "Aucune image clé prête à convertir",
+  "ui.board_keyframes_converted": "Plans d'image convertis en plans vidéo",
+  "ui.shot_to_video": "Convertir en vidéo",
+  "ui.keyframes_to_video": "Images en vidéo"
 }

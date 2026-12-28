@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "連続試行の高速化（モデル再利用）",
   "guide.tuning.reuse_desc": "「エンジンとモデル」でモデル再利用を有効にすると、キューの連続ジョブで DiT と直近16件のプロンプト埋め込みを常駐再利用し、27 GB テキストエンコーダの再読込を省きます（5分無操作で自動解放）。",
   "guide.tuning.long": "長尺・マルチショットのコツ",
-  "guide.tuning.long_desc": "10秒以上はタイムライン脚本で5秒単位のカットに分ける方が省メモリで安定します。単一カットが上限を超える場合は短く分割するか || でリレーしてください。"
+  "guide.tuning.long_desc": "10秒以上はタイムライン脚本で5秒単位のカットに分ける方が省メモリで安定します。単一カットが上限を超える場合は短く分割するか || でリレーしてください。",
+  "ui.use_as_first": "開始フレームに設定",
+  "ui.use_as_last": "終了フレームに設定",
+  "ui.use_as_ref": "参照画像に追加",
+  "ui.bake_refmod": "RefMod を作成",
+  "ui.mount_refmod_board": "絵コンテに適用",
+  "ui.refmod_mounted_board": "絵コンテの動画ショットに RefMod を適用しました",
+  "ui.board_no_video_shots": "絵コンテに適用可能な H3 動画ショットがありません",
+  "ui.board_no_keyframes": "変換できるキーフレーム画像がありません",
+  "ui.board_keyframes_converted": "キーフレームを先頭/末尾フレーム動画ショットに変換しました",
+  "ui.shot_to_video": "動画ショットに変換",
+  "ui.keyframes_to_video": "静止画を動画化"
 }

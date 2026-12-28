@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "Faster Prompt & Seed Iteration (Model Reuse)",
   "guide.tuning.reuse_desc": "Enable Model Reuse (Experimental) in Engine & Models to keep a resident session across queued jobs. It reuses the loaded DiT and caches the last 16 prompt encodings, skipping the 27 GB text encoder reload when changing seeds or steps, and auto-releases memory after 5 minutes idle.",
   "guide.tuning.long": "Long Videos & Multi-Shot Scripts",
-  "guide.tuning.long_desc": "For clips over 10 seconds, split them into 5-second shots with a timed script instead of one very long shot. If a single shot exceeds the joint-denoising memory limit, shorten the shot or use || for explicit window relays."
+  "guide.tuning.long_desc": "For clips over 10 seconds, split them into 5-second shots with a timed script instead of one very long shot. If a single shot exceeds the joint-denoising memory limit, shorten the shot or use || for explicit window relays.",
+  "ui.use_as_first": "Use as first frame",
+  "ui.use_as_last": "Use as last frame",
+  "ui.use_as_ref": "Use as reference",
+  "ui.bake_refmod": "Bake RefMod",
+  "ui.mount_refmod_board": "Apply to storyboard",
+  "ui.refmod_mounted_board": "Mounted RefMod on storyboard video shots",
+  "ui.board_no_video_shots": "No compatible H3 video shots in the storyboard",
+  "ui.board_no_keyframes": "No ready keyframe images to convert in the storyboard",
+  "ui.board_keyframes_converted": "Converted keyframe shots to first/last-frame video shots",
+  "ui.shot_to_video": "Convert to video shot",
+  "ui.keyframes_to_video": "Keyframes to video"
 }

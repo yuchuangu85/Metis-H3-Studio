@@ -463,6 +463,141 @@ impl Studio {
         cx.notify();
     }
 
+    pub(in crate::ui) fn use_image_as_endpoint(
+        &mut self,
+        path: PathBuf,
+        first: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mode(Mode::FirstLast, w, cx);
+        if first {
+            self.form.first = Some(path);
+        } else {
+            self.form.last = Some(path);
+        }
+        self.go_workspace(Page::Create, cx);
+    }
+
+    pub(in crate::ui) fn use_image_as_reference(
+        &mut self,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.form.family.supports_mode(Mode::Reference) {
+            return;
+        }
+        if !matches!(self.form.mode, Mode::Image | Mode::Reference) {
+            self.mode(Mode::Reference, w, cx);
+        }
+        if !self.form.refs.iter().any(|existing| existing == &path) {
+            self.form.refs.push(path);
+        }
+        self.go_workspace(Page::Create, cx);
+    }
+
+    pub(in crate::ui) fn bake_refmod_from_image(
+        &mut self,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.form.family.supports_mode(Mode::RefModBake) {
+            return;
+        }
+        self.mode(Mode::RefModBake, w, cx);
+        self.form.workflow.source = None;
+        self.form.refs = vec![path];
+        self.go_workspace(Page::Create, cx);
+    }
+
+    pub(in crate::ui) fn mount_refmod_on_board(
+        &mut self,
+        refmod: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        if self.board.shots.is_empty() {
+            return;
+        }
+        let compatible = self.board.shots.iter().any(|shot| {
+            shot.family == ModelFamily::H3
+                && matches!(
+                    shot.mode,
+                    Mode::TextVideo
+                        | Mode::FirstLast
+                        | Mode::Reference
+                        | Mode::LongClip
+                        | Mode::RefModVideo
+                )
+        });
+        if !compatible {
+            self.notify_warning(tr!("ui.board_no_video_shots"));
+            cx.notify();
+            return;
+        }
+        self.edit_board(
+            cx,
+            move |shots| {
+                crate::board::apply_refmod_to_shots(shots, &refmod);
+            },
+            Some(tr!("ui.refmod_mounted_board")),
+        );
+    }
+
+    pub(in crate::ui) fn keyframe_for_shot(&self, shot: &Request) -> Option<PathBuf> {
+        let (_, jobs) = self.jobs.snapshot.recent_jobs(200, true);
+        let candidates = jobs.into_iter().filter_map(|job| {
+            job.output
+                .as_deref()
+                .filter(|path| backend::file(path))
+                .map(|path| (job.request.as_ref(), path))
+        });
+        crate::board::matching_keyframe(shot, candidates)
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                (shot.mode == Mode::Image)
+                    .then(|| shot.references.first().cloned())
+                    .flatten()
+            })
+    }
+
+    pub(in crate::ui) fn convertible_keyframe_count(&self) -> usize {
+        self.board
+            .shots
+            .iter()
+            .filter(|shot| shot.mode == Mode::Image && self.keyframe_for_shot(shot).is_some())
+            .count()
+    }
+
+    pub(in crate::ui) fn convert_board_keyframes_to_video(&mut self, cx: &mut Context<Self>) {
+        if self.board.busy {
+            return;
+        }
+        let keyframes: Vec<Option<PathBuf>> = self
+            .board
+            .shots
+            .iter()
+            .map(|shot| self.keyframe_for_shot(shot))
+            .collect();
+        if !keyframes.iter().any(Option::is_some) {
+            self.notify_warning(tr!("ui.board_no_keyframes"));
+            cx.notify();
+            return;
+        }
+        self.edit_board(
+            cx,
+            move |shots| {
+                for (shot, keyframe) in shots.iter_mut().zip(keyframes) {
+                    if let Some(next) = crate::board::image_shot_to_video(shot, keyframe) {
+                        *shot = next;
+                    }
+                }
+            },
+            Some(tr!("ui.board_keyframes_converted")),
+        );
+    }
+
     pub(in crate::ui) fn can_submit_board(&self) -> bool {
         board_ready(
             self.board.shots.len(),

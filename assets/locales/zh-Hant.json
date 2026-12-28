@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "連續試詞與換種子提速（模型複用）",
   "guide.tuning.reuse_desc": "在「引擎與模型」開啟「模型複用（實驗）」後，佇列連續任務會保持常駐會話：複用已載入的 DiT 並快取最近 16 條提示詞編碼，換種子或調步數時跳過 27 GB 文字編碼器重載；閒置 5 分鐘自動釋放顯存。",
   "guide.tuning.long": "長影片與多鏡頭建議",
-  "guide.tuning.long_desc": "製作 10 秒以上影片時，優先用時間段腳本拆成多段 5 秒鏡頭，比單鏡拉長時長更省顯存且節奏更穩；單鏡超出聯合去噪上限時可拆短鏡頭或用 || 分段接力。"
+  "guide.tuning.long_desc": "製作 10 秒以上影片時，優先用時間段腳本拆成多段 5 秒鏡頭，比單鏡拉長時長更省顯存且節奏更穩；單鏡超出聯合去噪上限時可拆短鏡頭或用 || 分段接力。",
+  "ui.use_as_first": "設為首幀",
+  "ui.use_as_last": "設為尾幀",
+  "ui.use_as_ref": "設為參考圖",
+  "ui.bake_refmod": "編譯 RefMod",
+  "ui.mount_refmod_board": "掛載到故事板",
+  "ui.refmod_mounted_board": "已將 RefMod 掛載到故事板影片鏡頭",
+  "ui.board_no_video_shots": "故事板中沒有可掛載 RefMod 的 H3 影片鏡頭",
+  "ui.board_no_keyframes": "故事板中沒有已就緒的關鍵影格圖片可轉換",
+  "ui.board_keyframes_converted": "已將關鍵影格鏡頭轉為首尾幀影片鏡頭",
+  "ui.shot_to_video": "轉為首尾幀影片",
+  "ui.keyframes_to_video": "影格轉影片"
 }

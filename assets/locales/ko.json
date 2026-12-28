@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "연속 테스트 가속 (모델 재사용)",
   "guide.tuning.reuse_desc": "「엔진 및 모델」에서 모델 재사용을 켜면 대기열 연속 작업에서 DiT와 최근 16개 프롬프트 인코딩을 상주 재사용해 27 GB 텍스트 인코더 재로딩을 건너뜁니다(5분 유휴 시 자동 해제).",
   "guide.tuning.long": "장편 및 멀티 샷 팁",
-  "guide.tuning.long_desc": "10초 이상은 타임라인 스크립트로 5초 단위 컷으로 나누는 편이 메모리와 흐름 면에서 유리합니다. 단일 샷 한도를 넘으면 짧게 나누거나 || 릴레이를 사용하세요."
+  "guide.tuning.long_desc": "10초 이상은 타임라인 스크립트로 5초 단위 컷으로 나누는 편이 메모리와 흐름 면에서 유리합니다. 단일 샷 한도를 넘으면 짧게 나누거나 || 릴레이를 사용하세요.",
+  "ui.use_as_first": "첫 프레임으로 설정",
+  "ui.use_as_last": "마지막 프레임으로 설정",
+  "ui.use_as_ref": "참조 이미지로 추가",
+  "ui.bake_refmod": "RefMod 생성",
+  "ui.mount_refmod_board": "스토리보드에 적용",
+  "ui.refmod_mounted_board": "스토리보드 영상 샷에 RefMod를 적용했습니다",
+  "ui.board_no_video_shots": "스토리보드에 적용할 H3 영상 샷이 없습니다",
+  "ui.board_no_keyframes": "변환할 준비된 키프레임 이미지가 없습니다",
+  "ui.board_keyframes_converted": "키프레임 샷을 첫/마지막 프레임 영상 샷으로 변환했습니다",
+  "ui.shot_to_video": "영상 샷으로 변환",
+  "ui.keyframes_to_video": "키프레임 영상화"
 }

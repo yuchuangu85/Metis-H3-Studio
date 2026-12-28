@@ -723,5 +723,16 @@
   "guide.tuning.reuse": "Schneller iterieren (Modell-Wiederverwendung)",
   "guide.tuning.reuse_desc": "Mit „Modell-Wiederverwendung“ unter Engine & Modelle bleiben DiT und die letzten 16 Prompt-Embeddings zwischen Warteschlangen-Jobs aktiv und sparen das Neuladen des 27-GB-Textencoders (Freigabe nach 5 Min. Leerlauf).",
   "guide.tuning.long": "Lange Clips & Mehr-Shot-Skripte",
-  "guide.tuning.long_desc": "Clips über 10 Sekunden am besten per Zeitachsen-Skript in 5-Sekunden-Shots teilen. Bei Überschreitung des Speicherlimits Shots kürzen oder mit || verketten."
+  "guide.tuning.long_desc": "Clips über 10 Sekunden am besten per Zeitachsen-Skript in 5-Sekunden-Shots teilen. Bei Überschreitung des Speicherlimits Shots kürzen oder mit || verketten.",
+  "ui.use_as_first": "Als Startbild",
+  "ui.use_as_last": "Als Endbild",
+  "ui.use_as_ref": "Als Referenz",
+  "ui.bake_refmod": "RefMod erstellen",
+  "ui.mount_refmod_board": "Auf Storyboard anwenden",
+  "ui.refmod_mounted_board": "RefMod auf Storyboard-Videoeinstellungen angewendet",
+  "ui.board_no_video_shots": "Keine kompatiblen H3-Videoeinstellungen im Storyboard",
+  "ui.board_no_keyframes": "Keine fertigen Schlüsselbilder zum Konvertieren",
+  "ui.board_keyframes_converted": "Schlüsselbilder in Start/Endbild-Videos umgewandelt",
+  "ui.shot_to_video": "In Video umwandeln",
+  "ui.keyframes_to_video": "Bilder zu Video"
 }
