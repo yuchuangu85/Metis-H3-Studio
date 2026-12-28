@@ -749,5 +749,6 @@
   "compare.source": "Original",
   "compare.result": "Ergebnis",
   "compare.side_by_side": "Nebeneinander",
-  "compare.split": "Geteilt"
+  "compare.split": "Geteilt",
+  "ui.seed_batch_4": "×4 Serie"
 }

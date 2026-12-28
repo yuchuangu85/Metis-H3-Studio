@@ -608,6 +608,18 @@ impl Studio {
                 cx,
                 |u, _, _, cx| u.save_current_shot(cx),
             ))
+            .when(
+                !self.form.mode.upscale() && self.form.mode != Mode::RefModBake,
+                |bar| {
+                    bar.child(btn(
+                        "submit-seed-batch",
+                        tr!("ui.seed_batch_4"),
+                        false,
+                        cx,
+                        |u, _, cx| u.submit_seed_matrix(4, cx),
+                    ))
+                },
+            )
             .child(primary_action(
                 "submit",
                 IconName::Sparkles,

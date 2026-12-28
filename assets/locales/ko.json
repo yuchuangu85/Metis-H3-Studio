@@ -749,5 +749,6 @@
   "compare.source": "원본",
   "compare.result": "결과",
   "compare.side_by_side": "나란히",
-  "compare.split": "분할"
+  "compare.split": "분할",
+  "ui.seed_batch_4": "×4 배치"
 }

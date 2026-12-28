@@ -81,14 +81,35 @@ impl Plan {
         i: &DitInputs,
         sparse: Option<&SparseAttention>,
     ) -> Result<DitOutput> {
+        self.forward_with_contexts(model, i, sparse, &[])
+    }
+
+    /// Evaluate all windows on one shared noisy timeline. When `window_contexts`
+    /// is empty, every window reuses `i.context`; otherwise its length must match
+    /// the number of windows so each window can condition on its own prompt beat.
+    pub fn forward_with_contexts(
+        &self,
+        model: &PreparedText<'_>,
+        i: &DitInputs,
+        sparse: Option<&SparseAttention>,
+        window_contexts: &[(&Tensor, &Tensor)],
+    ) -> Result<DitOutput> {
+        if !window_contexts.is_empty() && window_contexts.len() != self.windows.len() {
+            return Err("window context count does not match plan".into());
+        }
         let mut v = Accum::new(&i.video, 1);
         let mut a = Accum::new(&i.audio, 2);
-        for w in &self.windows {
+        for (idx, w) in self.windows.iter().enumerate() {
+            let (context, context_modalities) = if let Some((ctx, mods)) = window_contexts.get(idx) {
+                ((*ctx).clone(), (*mods).clone())
+            } else {
+                (i.context.clone(), i.context_modalities.clone())
+            };
             let local = DitInputs {
                 video: v.extract(&i.video, &w.video),
                 audio: a.extract(&i.audio, &w.audio),
-                context: i.context.clone(),
-                context_modalities: i.context_modalities.clone(),
+                context,
+                context_modalities,
                 references: i.references.clone(),
                 keyframes: i
                     .keyframes

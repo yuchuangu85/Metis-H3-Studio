@@ -81,6 +81,108 @@ pub fn dispatch(s: &Settings, r: &Request, out: &Path) -> Result<Command, String
         .env("METIS_LOCALE", crate::i18n::current());
     Ok(c)
 }
+pub(crate) struct BatchEntry {
+    pub settings: Settings,
+    pub request: Request,
+    pub out: Option<PathBuf>,
+}
+
+pub(crate) fn parse_batch(bytes: &[u8]) -> Result<Vec<BatchEntry>, String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let parse_one = |item: serde_json::Value| -> Result<BatchEntry, String> {
+        if item.is_array() {
+            let (settings, request): (Settings, Request) =
+                serde_json::from_value(item).map_err(|e| e.to_string())?;
+            return Ok(BatchEntry {
+                settings,
+                request,
+                out: None,
+            });
+        }
+        let mut obj = item.as_object().cloned().ok_or("invalid batch entry")?;
+        let settings: Settings =
+            serde_json::from_value(obj.remove("settings").ok_or("missing settings")?)
+                .map_err(|e| e.to_string())?;
+        let request: Request =
+            serde_json::from_value(obj.remove("request").ok_or("missing request")?)
+                .map_err(|e| e.to_string())?;
+        let out = obj
+            .remove("out")
+            .filter(|v| !v.is_null())
+            .map(serde_json::from_value::<PathBuf>)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        Ok(BatchEntry {
+            settings,
+            request,
+            out,
+        })
+    };
+    if let Some(arr) = value.as_array() {
+        // Distinguish a single `[settings, request]` tuple from an array of entries.
+        if arr.len() == 2
+            && arr[0].is_object()
+            && arr[0].get("engine").is_some()
+            && arr[1].is_object()
+            && arr[1].get("prompt").is_some()
+        {
+            return Ok(vec![parse_one(value)?]);
+        }
+        return arr.iter().cloned().map(parse_one).collect();
+    }
+    Ok(vec![parse_one(value)?])
+}
+
+/// Headless batch renderer for external scripts and automation pipelines.
+/// Accepts either a single `[settings, request]` pair or an array of entries.
+pub fn run_batch(batch_path: &Path) -> Result<(), String> {
+    let bytes = fs::read(batch_path).map_err(|e| e.to_string())?;
+    let entries = parse_batch(&bytes)?;
+    if entries.is_empty() {
+        return Err("empty batch file".into());
+    }
+    let mut failures = 0usize;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    for (index, entry) in entries.into_iter().enumerate() {
+        let out = entry.out.unwrap_or_else(|| {
+            entry.settings.outputs.join(format!(
+                "batch-{stamp}-{index:03}.{}",
+                backend::extension(&entry.request)
+            ))
+        });
+        let result = (|| -> Result<(), String> {
+            preflight(&entry.settings, &entry.request)?;
+            if let Some(parent) = out.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let status = command(&entry.settings, &entry.request, &out)?
+                .status()
+                .map_err(|e| e.to_string())?;
+            if !status.success() {
+                return Err(format!("render exited with status {status}"));
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => println!(
+                "{}",
+                serde_json::json!({"index": index, "status": "ok", "out": out})
+            ),
+            Err(error) => {
+                failures += 1;
+                println!(
+                    "{}",
+                    serde_json::json!({"index": index, "status": "error", "out": out, "error": error})
+                );
+            }
+        }
+    }
+    if failures > 0 {
+        return Err(format!("{failures} batch item(s) failed"));
+    }
+    Ok(())
+}
+
 pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
     let (s, r): (Settings, Request) =
         serde_json::from_slice(&fs::read(spec).map_err(|e| e.to_string())?)
@@ -394,5 +496,30 @@ mod tests {
         assert!(crate::validation::validate(&r).is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parse_batch_accepts_tuple_and_object_entries() {
+        let s = serde_json::json!({
+            "engine": "/bin/echo",
+            "models": "/models",
+            "outputs": "/out"
+        });
+        let r = serde_json::to_value(req()).unwrap();
+        let single = serde_json::to_vec(&serde_json::json!([s, r])).unwrap();
+        assert_eq!(parse_batch(&single).unwrap().len(), 1);
+
+        let mixed = serde_json::to_vec(&serde_json::json!([
+            [s, r],
+            {"settings": s, "request": r, "out": "/out/custom.mp4"}
+        ]))
+        .unwrap();
+        let parsed = parse_batch(&mixed).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed[0].out.is_none());
+        assert_eq!(
+            parsed[1].out.as_deref(),
+            Some(Path::new("/out/custom.mp4"))
+        );
     }
 }

@@ -35,8 +35,8 @@ fn beats(prompt: &str, windows: usize) -> Result<Vec<&str>, String> {
 pub fn check(r: &Request) -> Result<(), String> {
     let windows = plan(r)?;
     let b = beats(&r.prompt, windows.len())?;
-    if r.advanced.joint_window && b.len() != 1 {
-        return Err(tr!("longclip.04").into());
+    if r.advanced.joint_window && b.len() != 1 && b.len() != windows.len() {
+        return Err(tr!("longclip.03").into());
     }
     if !r.advanced.joint_window && b.len() != windows.len() {
         return Err(tr!("longclip.03").into());
@@ -103,6 +103,12 @@ pub fn run_to(
             .arg(r.advanced.window.to_string())
             .arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
+        let spans = plan(r)?;
+        let prompt_beats = beats(&r.prompt, spans.len())?;
+        if prompt_beats.len() > 1 {
+            c.arg("--metis-window-prompts")
+                .arg(serde_json::to_string(&prompt_beats).map_err(|e| e.to_string())?);
+        }
         session.execute(s, c, tr!("longclip.06"))?;
         if let Some(target) = delivery {
             // Joint inference works on the engine's native grid. The timed
@@ -358,6 +364,9 @@ for index in range(2):
         r.prompt = "beat1 || beat2 || beat3".into();
         assert!(check(&r).is_ok());
         r.advanced.joint_window = true;
+        // Exact per-window beats are now allowed in joint mode.
+        assert!(check(&r).is_ok());
+        r.prompt = "beat1 || beat2".into();
         assert!(check(&r).is_err());
         r.prompt = "one continuous shot".into();
         assert!(check(&r).is_ok());

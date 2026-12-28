@@ -749,5 +749,6 @@
   "compare.source": "Исходник",
   "compare.result": "Результат",
   "compare.side_by_side": "Рядом",
-  "compare.split": "Шторка"
+  "compare.split": "Шторка",
+  "ui.seed_batch_4": "×4 Пакет"
 }

@@ -749,5 +749,6 @@
   "compare.source": "Original",
   "compare.result": "Resultado",
   "compare.side_by_side": "Lado a lado",
-  "compare.split": "Dividir"
+  "compare.split": "Dividir",
+  "ui.seed_batch_4": "×4 Lote"
 }

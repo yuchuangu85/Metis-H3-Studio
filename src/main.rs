@@ -78,6 +78,10 @@ fn start() -> Result<(), String> {
         let out = PathBuf::from(args.next().ok_or(tr!("main.08"))?);
         return runtime::run(&spec, &out);
     }
+    if flag == Some("--render-batch") {
+        let batch = PathBuf::from(args.next().ok_or(tr!("main.07"))?);
+        return runtime::run_batch(&batch);
+    }
     if flag == Some("--help") {
         lprintln!("main.17");
         return Ok(());

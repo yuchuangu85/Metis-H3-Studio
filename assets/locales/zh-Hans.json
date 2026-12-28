@@ -749,5 +749,6 @@
   "compare.source": "原图",
   "compare.result": "成片",
   "compare.side_by_side": "并排",
-  "compare.split": "卷帘"
+  "compare.split": "卷帘",
+  "ui.seed_batch_4": "×4 抽卡"
 }

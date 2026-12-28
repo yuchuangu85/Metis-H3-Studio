@@ -749,5 +749,6 @@
   "compare.source": "元画像",
   "compare.result": "結果",
   "compare.side_by_side": "並べて表示",
-  "compare.split": "分割比較"
+  "compare.split": "分割比較",
+  "ui.seed_batch_4": "×4 バッチ"
 }
