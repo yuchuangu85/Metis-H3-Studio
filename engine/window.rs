@@ -1,7 +1,7 @@
 //! Joint temporal sampling: one noisy timeline, one velocity per token per diffusion step.
 //! Only the currently evaluated window enters Metal attention. No intermediate movies.
 use mmh3_core::{
-    dit::{inputs::DitInputs, sparse::SparseAttention},
+    dit::{inputs::DitInputs, sparse::SparseAttention, timestep::Modality},
     generation::GenerationShape,
     tensor::Tensor,
 };
@@ -92,7 +92,7 @@ impl Plan {
         model: &PreparedText<'_>,
         i: &DitInputs,
         sparse: Option<&SparseAttention>,
-        window_contexts: &[(&Tensor, &Tensor)],
+        window_contexts: &[(&Tensor, &[Modality])],
     ) -> Result<DitOutput> {
         if !window_contexts.is_empty() && window_contexts.len() != self.windows.len() {
             return Err("window context count does not match plan".into());
@@ -101,7 +101,7 @@ impl Plan {
         let mut a = Accum::new(&i.audio, 2);
         for (idx, w) in self.windows.iter().enumerate() {
             let (context, context_modalities) = if let Some((ctx, mods)) = window_contexts.get(idx) {
-                ((*ctx).clone(), (*mods).clone())
+                ((*ctx).clone(), (*mods).to_vec())
             } else {
                 (i.context.clone(), i.context_modalities.clone())
             };
