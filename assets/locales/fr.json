@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "Aucune image clé prête à convertir",
   "ui.board_keyframes_converted": "Plans d'image convertis en plans vidéo",
   "ui.shot_to_video": "Convertir en vidéo",
-  "ui.keyframes_to_video": "Images en vidéo"
+  "ui.keyframes_to_video": "Images en vidéo",
+  "mask.invalid_canvas": "Taille de masque invalide",
+  "mask.write_error": "Échec d'enregistrement du PNG du masque (erreur {rc})",
+  "mask.detect_error": "Échec de la détection Vision (erreur {rc})",
+  "mask.detecting": "Détection du sujet avec Vision…",
+  "mask.detected": "Masque automatique créé",
+  "mask.not_found": "Aucun sujet correspondant détecté",
+  "mask.outpaint_created": "Masque d'extension adouci créé",
+  "mask.tools": "Outils masque",
+  "mask.auto_face": "Auto visage",
+  "mask.auto_person": "Auto personne",
+  "mask.outpaint_border": "Bordure extension",
+  "compare.source": "Original",
+  "compare.result": "Résultat",
+  "compare.side_by_side": "Côte à côte",
+  "compare.split": "Partagé"
 }

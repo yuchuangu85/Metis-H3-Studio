@@ -4,6 +4,187 @@
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Vision/Vision.h>
+
+static int metis_write_gray_png_impl(const char *path, uint32_t w, uint32_t h,
+                                     const uint8_t *bytes) {
+  if (!path || !bytes || w == 0 || h == 0)
+    return 1;
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+  if (!space)
+    return 2;
+  CFDataRef data = CFDataCreate(kCFAllocatorDefault, bytes, (CFIndex)w * (CFIndex)h);
+  CGDataProviderRef provider = data ? CGDataProviderCreateWithCFData(data) : NULL;
+  CGImageRef img = provider ? CGImageCreate(w, h, 8, 8, w, space,
+                                            (CGBitmapInfo)kCGImageAlphaNone,
+                                            provider, NULL, true,
+                                            kCGRenderingIntentDefault)
+                            : NULL;
+  if (provider)
+    CGDataProviderRelease(provider);
+  if (data)
+    CFRelease(data);
+  CGColorSpaceRelease(space);
+  if (!img)
+    return 3;
+  NSURL *dst = [NSURL fileURLWithFileSystemRepresentation:path
+                                              isDirectory:NO
+                                            relativeToURL:nil];
+  CGImageDestinationRef writer =
+      CGImageDestinationCreateWithURL((__bridge CFURLRef)dst, CFSTR("public.png"), 1, NULL);
+  int rc = 4;
+  if (writer) {
+    CGImageDestinationAddImage(writer, img, NULL);
+    rc = CGImageDestinationFinalize(writer) ? 0 : 5;
+    CFRelease(writer);
+  }
+  CGImageRelease(img);
+  return rc;
+}
+
+int metis_write_gray_png(const char *path, uint32_t w, uint32_t h,
+                         const uint8_t *bytes) {
+  @autoreleasepool {
+    return metis_write_gray_png_impl(path, w, h, bytes);
+  }
+}
+
+// Detect face or human bounding boxes using Apple Vision on a still image or
+// sampled frames of a video, and write the padded union mask as a grayscale PNG.
+// Returns 0 if at least one detection was written, 2 if no subject was found,
+// or another non-zero code on media/IO failure.
+int metis_detect_subject_mask(const char *srcPath, uint32_t width,
+                              uint32_t height, int faceOnly,
+                              const char *outPath) {
+  @autoreleasepool {
+    if (!srcPath || !outPath || width == 0 || height == 0)
+      return 1;
+    NSURL *url = [NSURL fileURLWithFileSystemRepresentation:srcPath
+                                                isDirectory:NO
+                                              relativeToURL:nil];
+    NSString *ext = url.pathExtension.lowercaseString;
+    BOOL isImage = [ext isEqualToString:@"png"] ||
+                   [ext isEqualToString:@"jpg"] ||
+                   [ext isEqualToString:@"jpeg"];
+    NSMutableArray *frames = [NSMutableArray array];
+    if (isImage) {
+      CGImageSourceRef source =
+          CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+      if (!source)
+        return 3;
+      CGImageRef frame = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+      CFRelease(source);
+      if (!frame)
+        return 3;
+      [frames addObject:(__bridge id)frame];
+      CGImageRelease(frame);
+    } else {
+      AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+      double duration = CMTimeGetSeconds(asset.duration);
+      if (!isfinite(duration) || duration <= 0 ||
+          ![asset tracksWithMediaType:AVMediaTypeVideo].count)
+        return 3;
+      AVAssetImageGenerator *gen =
+          [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+      gen.appliesPreferredTrackTransform = YES;
+      gen.maximumSize = CGSizeMake(MIN(1280, width * 2), MIN(1280, height * 2));
+      int samples = 5;
+      for (int i = 0; i < samples; i++) {
+        double t = samples == 1 ? 0.0 : duration * (double)i / (double)(samples - 1) * 0.98;
+        CMTime time = CMTimeMakeWithSeconds(t, 600);
+        CGImageRef frame = [gen copyCGImageAtTime:time actualTime:NULL error:NULL];
+        if (frame) {
+          [frames addObject:(__bridge id)frame];
+          CGImageRelease(frame);
+        }
+      }
+      if (!frames.count)
+        return 3;
+    }
+
+    NSMutableArray<NSValue *> *boxes = [NSMutableArray array];
+    for (id item in frames) {
+      CGImageRef frame = (__bridge CGImageRef)item;
+      VNImageRequestHandler *handler =
+          [[VNImageRequestHandler alloc] initWithCGImage:frame options:@{}];
+      if (faceOnly) {
+        VNDetectFaceRectanglesRequest *req =
+            [[VNDetectFaceRectanglesRequest alloc] init];
+        NSError *err = nil;
+        if ([handler performRequests:@[ req ] error:&err] && req.results.count) {
+          for (VNFaceObservation *obs in req.results) {
+            [boxes addObject:[NSValue valueWithRect:NSRectFromCGRect(obs.boundingBox)]];
+          }
+        }
+      } else {
+        VNDetectHumanRectanglesRequest *req =
+            [[VNDetectHumanRectanglesRequest alloc] init];
+        req.upperBodyOnly = NO;
+        NSError *err = nil;
+        if ([handler performRequests:@[ req ] error:&err] && req.results.count) {
+          for (VNHumanObservation *obs in req.results) {
+            [boxes addObject:[NSValue valueWithRect:NSRectFromCGRect(obs.boundingBox)]];
+          }
+        } else {
+          // Fall back to upper-body detection for portraits and half-body shots.
+          VNDetectHumanRectanglesRequest *upper =
+              [[VNDetectHumanRectanglesRequest alloc] init];
+          upper.upperBodyOnly = YES;
+          NSError *uerr = nil;
+          if ([handler performRequests:@[ upper ] error:&uerr] && upper.results.count) {
+            for (VNHumanObservation *obs in upper.results) {
+              [boxes addObject:[NSValue valueWithRect:NSRectFromCGRect(obs.boundingBox)]];
+            }
+          }
+        }
+      }
+    }
+    if (!boxes.count)
+      return 2;
+
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(
+        NULL, width, height, 8, width, space, (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(space);
+    if (!ctx)
+      return 4;
+    CGContextSetGrayFillColor(ctx, 0.0, 1.0);
+    CGContextFillRect(ctx, CGRectMake(0, 0, width, height));
+    // Vision bounding boxes use bottom-left normalized coordinates (matching CoreGraphics).
+    CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+    for (NSValue *val in boxes) {
+      CGRect b = NSRectToCGRect(val.rectValue);
+      CGFloat padX = b.size.width * (faceOnly ? 0.35 : 0.12);
+      CGFloat padY = b.size.height * (faceOnly ? 0.45 : 0.10);
+      CGRect expanded = CGRectInset(b, -padX, -padY);
+      expanded = CGRectIntersection(expanded, CGRectMake(0, 0, 1, 1));
+      if (!CGRectIsEmpty(expanded)) {
+        CGRect pxRect = CGRectMake(expanded.origin.x * width,
+                                   expanded.origin.y * height,
+                                   expanded.size.width * width,
+                                   expanded.size.height * height);
+        CGContextFillRect(ctx, pxRect);
+      }
+    }
+    CGImageRef mask = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!mask)
+      return 4;
+    NSURL *dst = [NSURL fileURLWithFileSystemRepresentation:outPath
+                                                isDirectory:NO
+                                              relativeToURL:nil];
+    CGImageDestinationRef writer =
+        CGImageDestinationCreateWithURL((__bridge CFURLRef)dst, CFSTR("public.png"), 1, NULL);
+    int rc = 5;
+    if (writer) {
+      CGImageDestinationAddImage(writer, mask, NULL);
+      rc = CGImageDestinationFinalize(writer) ? 0 : 6;
+      CFRelease(writer);
+    }
+    CGImageRelease(mask);
+    return rc;
+  }
+}
 // Called off the UI thread. This checks decodability at the start, not all
 // frames.
 int metis_image_size(const char *path, uint32_t *w, uint32_t *h) {

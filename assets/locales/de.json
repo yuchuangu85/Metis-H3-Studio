@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "Keine fertigen Schlüsselbilder zum Konvertieren",
   "ui.board_keyframes_converted": "Schlüsselbilder in Start/Endbild-Videos umgewandelt",
   "ui.shot_to_video": "In Video umwandeln",
-  "ui.keyframes_to_video": "Bilder zu Video"
+  "ui.keyframes_to_video": "Bilder zu Video",
+  "mask.invalid_canvas": "Ungültige Maskengröße",
+  "mask.write_error": "Masken-PNG konnte nicht gespeichert werden (Fehler {rc})",
+  "mask.detect_error": "Vision-Erkennung fehlgeschlagen (Fehler {rc})",
+  "mask.detecting": "Motivbereich wird mit Vision erkannt…",
+  "mask.detected": "Automatische Maske erstellt",
+  "mask.not_found": "Kein passendes Motiv gefunden",
+  "mask.outpaint_created": "Weiche Outpaint-Rahmenmaske erstellt",
+  "mask.tools": "Maskenwerkzeuge",
+  "mask.auto_face": "Gesicht erkennen",
+  "mask.auto_person": "Person erkennen",
+  "mask.outpaint_border": "Outpaint-Rahmen",
+  "compare.source": "Original",
+  "compare.result": "Ergebnis",
+  "compare.side_by_side": "Nebeneinander",
+  "compare.split": "Geteilt"
 }

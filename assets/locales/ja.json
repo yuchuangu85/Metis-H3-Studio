@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "変換できるキーフレーム画像がありません",
   "ui.board_keyframes_converted": "キーフレームを先頭/末尾フレーム動画ショットに変換しました",
   "ui.shot_to_video": "動画ショットに変換",
-  "ui.keyframes_to_video": "静止画を動画化"
+  "ui.keyframes_to_video": "静止画を動画化",
+  "mask.invalid_canvas": "マスクキャンバスサイズが無効です",
+  "mask.write_error": "マスク PNG の保存に失敗しました（コード {rc}）",
+  "mask.detect_error": "Vision 検出に失敗しました（コード {rc}）",
+  "mask.detecting": "Vision で対象領域を検出しています…",
+  "mask.detected": "自動検出マスクを生成しました",
+  "mask.not_found": "対象が見つかりませんでした",
+  "mask.outpaint_created": "ぼかし付きアウトペイントマスクを生成しました",
+  "mask.tools": "マスクツール",
+  "mask.auto_face": "顔を自動検出",
+  "mask.auto_person": "人物を自動検出",
+  "mask.outpaint_border": "外枠マスク",
+  "compare.source": "元画像",
+  "compare.result": "結果",
+  "compare.side_by_side": "並べて表示",
+  "compare.split": "分割比較"
 }

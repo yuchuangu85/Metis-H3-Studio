@@ -19,7 +19,7 @@ pub const FV: &str = "vae/minimax_h3_video_vae_fp16.safetensors";
 pub const FAST: &str = "patches/minimax_h3_fasth3_vsa_datafree_patch_rank64.safetensors";
 pub fn image_output(r: &Request) -> bool {
     r.mode == Mode::Image
-        || r.mode.upscale()
+        || (r.mode.upscale() || r.mode == Mode::Repaint)
             && r.advanced
                 .source
                 .as_deref()

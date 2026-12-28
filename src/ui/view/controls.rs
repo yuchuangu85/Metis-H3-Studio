@@ -255,6 +255,32 @@ impl Studio {
                 ));
             }
             prompt = prompt.child(r);
+            let mut auto = row()
+                .flex_wrap()
+                .child(inspector_label(cx, tr!("mask.tools")));
+            auto = auto
+                .child(btn(
+                    "detect-face-mask",
+                    tr!("mask.auto_face"),
+                    false,
+                    cx,
+                    |u, _, cx| u.detect_subject_mask(true, cx),
+                ))
+                .child(btn(
+                    "detect-person-mask",
+                    tr!("mask.auto_person"),
+                    false,
+                    cx,
+                    |u, _, cx| u.detect_subject_mask(false, cx),
+                ))
+                .child(btn(
+                    "outpaint-mask",
+                    tr!("mask.outpaint_border"),
+                    false,
+                    cx,
+                    |u, _, cx| u.generate_outpaint_mask(cx),
+                ));
+            prompt = prompt.child(auto);
             if self.form.workflow.mask.is_some() {
                 prompt = prompt.child(btn(
                     "clear-mask",

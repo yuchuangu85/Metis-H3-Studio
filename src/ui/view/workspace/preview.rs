@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::state::CompareMode;
 
 struct ImageDragGhost;
 impl Render for ImageDragGhost {
@@ -1894,6 +1895,28 @@ impl Studio {
             .py(px(10.))
             .bg(viewer_bg(cx));
 
+        let compare_source = job
+            .filter(|job| job.status == Status::Done && job.output.is_some())
+            .and_then(|job| {
+                job.request
+                    .advanced
+                    .source
+                    .as_deref()
+                    .filter(|p| {
+                        p.is_file()
+                            && matches!(
+                                p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .as_str(),
+                                "png" | "jpg" | "jpeg"
+                            )
+                    })
+                    .map(Path::to_path_buf)
+            });
+        let compare_active = compare_source.is_some() && self.preview.compare != CompareMode::Off;
+
         if let Some(job) = job {
             let mut visual = div()
                 .relative()
@@ -1901,7 +1924,101 @@ impl Studio {
                 .flex()
                 .items_center()
                 .justify_center();
-            if video_current && let Some(frame) = self.preview.frame.clone() {
+            if compare_active
+                && let (Some(src), Some(out)) = (&compare_source, &still_image)
+            {
+                let ratio = self.preview.split_ratio.clamp(0.05, 0.95);
+                visual = match self.preview.compare {
+                    CompareMode::SideBySide => div()
+                        .size_full()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .child(img(src.clone()).size_full().object_fit(ObjectFit::Contain))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .left(px(8.))
+                                        .top(px(8.))
+                                        .px(px(6.))
+                                        .py(px(2.))
+                                        .rounded(px(3.))
+                                        .bg(theme.background.opacity(0.78))
+                                        .text_size(px(10.))
+                                        .child(tr!("compare.source")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .child(img(out.clone()).size_full().object_fit(ObjectFit::Contain))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .left(px(8.))
+                                        .top(px(8.))
+                                        .px(px(6.))
+                                        .py(px(2.))
+                                        .rounded(px(3.))
+                                        .bg(theme.background.opacity(0.78))
+                                        .text_size(px(10.))
+                                        .child(tr!("compare.result")),
+                                ),
+                        ),
+                    CompareMode::Split => div()
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(img(src.clone()).size_full().object_fit(ObjectFit::Contain))
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .bottom_0()
+                                .w(relative(ratio))
+                                .overflow_hidden()
+                                .border_r_2()
+                                .border_color(theme.link)
+                                .child(
+                                    img(out.clone()).size_full().object_fit(ObjectFit::Contain),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(8.))
+                                .top(px(8.))
+                                .px(px(6.))
+                                .py(px(2.))
+                                .rounded(px(3.))
+                                .bg(theme.background.opacity(0.78))
+                                .text_size(px(10.))
+                                .child(tr!("compare.result")),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .right(px(8.))
+                                .top(px(8.))
+                                .px(px(6.))
+                                .py(px(2.))
+                                .rounded(px(3.))
+                                .bg(theme.background.opacity(0.78))
+                                .text_size(px(10.))
+                                .child(tr!("compare.source")),
+                        ),
+                    CompareMode::Off => visual,
+                };
+            } else if video_current && let Some(frame) = self.preview.frame.clone() {
                 visual = visual.child(surface(frame).size_full().object_fit(ObjectFit::Contain));
             } else if let Some(file) = &still_image {
                 let zoom = self.preview.image_zoom(file);
@@ -2034,6 +2151,59 @@ impl Studio {
                     ),
             )
             .child(div().flex_1())
+            .when(compare_source.is_some() && still_image.is_some(), |head| {
+                head.child(
+                    row()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(btn(
+                            "compare-off",
+                            tr!("compare.result"),
+                            self.preview.compare == CompareMode::Off,
+                            cx,
+                            |u, _, cx| {
+                                u.preview.compare = CompareMode::Off;
+                                cx.notify();
+                            },
+                        ))
+                        .child(btn(
+                            "compare-side",
+                            tr!("compare.side_by_side"),
+                            self.preview.compare == CompareMode::SideBySide,
+                            cx,
+                            |u, _, cx| {
+                                u.preview.compare = CompareMode::SideBySide;
+                                cx.notify();
+                            },
+                        ))
+                        .child(btn(
+                            "compare-split",
+                            tr!("compare.split"),
+                            self.preview.compare == CompareMode::Split,
+                            cx,
+                            |u, _, cx| {
+                                u.preview.compare = CompareMode::Split;
+                                cx.notify();
+                            },
+                        ))
+                        .when(self.preview.compare == CompareMode::Split, |r| {
+                            let mut r = r;
+                            for (pct, label) in [(0.25f32, "25%"), (0.5, "50%"), (0.75, "75%")] {
+                                r = r.child(btn(
+                                    format!("split-{label}"),
+                                    label,
+                                    (self.preview.split_ratio - pct).abs() < 0.05,
+                                    cx,
+                                    move |u, _, cx| {
+                                        u.preview.split_ratio = pct;
+                                        cx.notify();
+                                    },
+                                ));
+                            }
+                            r
+                        }),
+                )
+            })
             .child(
                 div()
                     .flex()

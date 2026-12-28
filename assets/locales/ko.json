@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "변환할 준비된 키프레임 이미지가 없습니다",
   "ui.board_keyframes_converted": "키프레임 샷을 첫/마지막 프레임 영상 샷으로 변환했습니다",
   "ui.shot_to_video": "영상 샷으로 변환",
-  "ui.keyframes_to_video": "키프레임 영상화"
+  "ui.keyframes_to_video": "키프레임 영상화",
+  "mask.invalid_canvas": "마스크 캔버스 크기가 잘못되었습니다",
+  "mask.write_error": "마스크 PNG 저장 실패 (코드 {rc})",
+  "mask.detect_error": "Vision 감지 실패 (코드 {rc})",
+  "mask.detecting": "Vision으로 대상 영역을 감지 중…",
+  "mask.detected": "자동 감지 마스크가 생성되었습니다",
+  "mask.not_found": "소재에서 대상을 찾지 못했습니다",
+  "mask.outpaint_created": "페더 아웃페인트 마스크가 생성되었습니다",
+  "mask.tools": "마스크 도구",
+  "mask.auto_face": "자동 얼굴",
+  "mask.auto_person": "자동 인물",
+  "mask.outpaint_border": "외곽 확장",
+  "compare.source": "원본",
+  "compare.result": "결과",
+  "compare.side_by_side": "나란히",
+  "compare.split": "분할"
 }

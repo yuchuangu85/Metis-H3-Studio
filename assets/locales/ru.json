@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "Нет готовых ключевых кадров для преобразования",
   "ui.board_keyframes_converted": "Ключевые кадры преобразованы в видеопланы",
   "ui.shot_to_video": "В видеоплан",
-  "ui.keyframes_to_video": "Кадры в видео"
+  "ui.keyframes_to_video": "Кадры в видео",
+  "mask.invalid_canvas": "Неверный размер холста маски",
+  "mask.write_error": "Не удалось сохранить PNG маски (код {rc})",
+  "mask.detect_error": "Ошибка распознавания Vision (код {rc})",
+  "mask.detecting": "Поиск объекта с помощью Vision…",
+  "mask.detected": "Автоматическая маска создана",
+  "mask.not_found": "Подходящий объект не найден",
+  "mask.outpaint_created": "Создана маска расширения с растушёвкой",
+  "mask.tools": "Инструменты",
+  "mask.auto_face": "Авто лицо",
+  "mask.auto_person": "Авто человек",
+  "mask.outpaint_border": "Рамка расширения",
+  "compare.source": "Исходник",
+  "compare.result": "Результат",
+  "compare.side_by_side": "Рядом",
+  "compare.split": "Шторка"
 }

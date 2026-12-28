@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "故事板中沒有已就緒的關鍵影格圖片可轉換",
   "ui.board_keyframes_converted": "已將關鍵影格鏡頭轉為首尾幀影片鏡頭",
   "ui.shot_to_video": "轉為首尾幀影片",
-  "ui.keyframes_to_video": "影格轉影片"
+  "ui.keyframes_to_video": "影格轉影片",
+  "mask.invalid_canvas": "蒙版畫布尺寸無效",
+  "mask.write_error": "儲存蒙版 PNG 失敗（錯誤碼 {rc}）",
+  "mask.detect_error": "Vision 自動偵測失敗（錯誤碼 {rc}）",
+  "mask.detecting": "正在使用 Vision 偵測目標區域…",
+  "mask.detected": "已產生自動偵測蒙版",
+  "mask.not_found": "未在素材中偵測到對應目標",
+  "mask.outpaint_created": "已產生羽化外推蒙版",
+  "mask.tools": "蒙版工具",
+  "mask.auto_face": "自動人臉",
+  "mask.auto_person": "自動人物",
+  "mask.outpaint_border": "外推邊框",
+  "compare.source": "原圖",
+  "compare.result": "成片",
+  "compare.side_by_side": "並排",
+  "compare.split": "捲簾"
 }

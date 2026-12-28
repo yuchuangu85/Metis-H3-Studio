@@ -42,6 +42,7 @@ fn main() {
         "AppKit",
         "AVKit",
         "QuartzCore",
+        "Vision",
     ] {
         println!("cargo:rustc-link-lib=framework={f}");
     }

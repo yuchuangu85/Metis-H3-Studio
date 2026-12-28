@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "No ready keyframe images to convert in the storyboard",
   "ui.board_keyframes_converted": "Converted keyframe shots to first/last-frame video shots",
   "ui.shot_to_video": "Convert to video shot",
-  "ui.keyframes_to_video": "Keyframes to video"
+  "ui.keyframes_to_video": "Keyframes to video",
+  "mask.invalid_canvas": "Invalid mask canvas size",
+  "mask.write_error": "Failed to write mask PNG (error {rc})",
+  "mask.detect_error": "Vision detection failed (error {rc})",
+  "mask.detecting": "Detecting subject region with Vision…",
+  "mask.detected": "Auto-detected mask created",
+  "mask.not_found": "No matching subject detected in source",
+  "mask.outpaint_created": "Feathered outpaint border mask created",
+  "mask.tools": "Mask tools",
+  "mask.auto_face": "Auto face",
+  "mask.auto_person": "Auto person",
+  "mask.outpaint_border": "Outpaint border",
+  "compare.source": "Original",
+  "compare.result": "Result",
+  "compare.side_by_side": "Side by side",
+  "compare.split": "Split"
 }

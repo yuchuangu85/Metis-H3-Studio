@@ -1,16 +1,47 @@
+pub mod mask;
+
 use crate::{
     backend,
     model::{Mode, Request, Settings},
     tools::*,
 };
 use std::path::Path;
+
+fn is_still_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| ["png", "jpg", "jpeg"].contains(&x.to_ascii_lowercase().as_str()))
+}
+
 // Use a normalized timebase and canvas for both reference conditioning and composition.
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
+    let src_path = source(r)?;
+    let still_source = r.mode == Mode::Repaint && is_still_image(src_path);
     let canvas = work.join("canvas.mp4");
     let paint = work.join("candidate.mp4");
     let mut c = ffmpeg()?;
-    video_input(&mut c, source(r)?);
-    c.args(["-map", "0:v:0", "-map", "0:a:0?", "-vf"])
+    if still_source {
+        c.args([
+            "-protocol_whitelist",
+            "file",
+            "-loop",
+            "1",
+            "-framerate",
+            "24",
+            "-f",
+            "image2",
+            "-pattern_type",
+            "none",
+            "-i",
+        ])
+        .arg(src_path)
+        .args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
+        .args(["-map", "0:v:0", "-map", "1:a:0"]);
+    } else {
+        video_input(&mut c, src_path);
+        c.args(["-map", "0:v:0", "-map", "0:a:0?"]);
+    }
+    c.arg("-vf")
         .arg(format!(
             "fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1",
             r.width, r.height, r.width, r.height
@@ -135,6 +166,11 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
     } else {
         c.args(["-map", "1:v:0", "-c:v", "copy"]);
     }
+    let video_out = if still_source {
+        work.join("composited.mp4")
+    } else {
+        out.to_path_buf()
+    };
     let original_audio = probe(&canvas)?.audio().is_some();
     c.args([
         "-map",
@@ -148,8 +184,18 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         "-movflags",
         "+faststart",
     ])
-    .arg(out);
+    .arg(&video_out);
     leprintln!("repaint.09");
     execute(&mut c, tr!("repaint.10"))?;
-    inspect(out, r, true)
+    inspect(&video_out, r, true)?;
+    if still_source {
+        let mut extract = ffmpeg()?;
+        video_input(&mut extract, &video_out);
+        extract
+            .args(["-frames:v", "1", "-update", "1"])
+            .arg(out);
+        execute(&mut extract, tr!("repaint.10"))?;
+        crate::media::validate(out, true, false, r.width, r.height, None)?;
+    }
+    Ok(())
 }

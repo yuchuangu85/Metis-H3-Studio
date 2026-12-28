@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "No hay imágenes clave listas para convertir",
   "ui.board_keyframes_converted": "Tomas de imagen convertidas a video",
   "ui.shot_to_video": "Convertir a video",
-  "ui.keyframes_to_video": "Imágenes a video"
+  "ui.keyframes_to_video": "Imágenes a video",
+  "mask.invalid_canvas": "Tamaño de máscara no válido",
+  "mask.write_error": "No se pudo guardar el PNG de la máscara (error {rc})",
+  "mask.detect_error": "Falló la detección de Vision (error {rc})",
+  "mask.detecting": "Detectando el sujeto con Vision…",
+  "mask.detected": "Máscara automática creada",
+  "mask.not_found": "No se detectó ningún sujeto",
+  "mask.outpaint_created": "Máscara de expansión con borde difuminado creada",
+  "mask.tools": "Herramientas",
+  "mask.auto_face": "Auto rostro",
+  "mask.auto_person": "Auto persona",
+  "mask.outpaint_border": "Borde expandir",
+  "compare.source": "Original",
+  "compare.result": "Resultado",
+  "compare.side_by_side": "Lado a lado",
+  "compare.split": "Dividir"
 }

@@ -5,6 +5,14 @@ use std::{
 };
 pub(in crate::ui) const IMAGE_ZOOM_MAX: f32 = 8.0;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::ui) enum CompareMode {
+    #[default]
+    Off,
+    SideBySide,
+    Split,
+}
+
 pub(in crate::ui) struct PreviewState {
     pub(in crate::ui) player: Option<crate::video::Player>,
     pub(in crate::ui) path: Option<PathBuf>,
@@ -16,6 +24,8 @@ pub(in crate::ui) struct PreviewState {
     pub(in crate::ui) fps: f64,
     pub(in crate::ui) refresh: u8,
     pub(in crate::ui) maximized: bool,
+    pub(in crate::ui) compare: CompareMode,
+    pub(in crate::ui) split_ratio: f32,
     pub(in crate::ui) image_zoom: f32,
     pub(in crate::ui) image_scroll: ScrollHandle,
     pub(in crate::ui) image_view: Option<PathBuf>,
@@ -37,6 +47,8 @@ impl Default for PreviewState {
             fps: 24.,
             refresh: 0,
             maximized: false,
+            compare: CompareMode::Off,
+            split_ratio: 0.5,
             image_zoom: 1.,
             image_scroll: ScrollHandle::default(),
             image_view: None,
@@ -49,9 +61,11 @@ impl Default for PreviewState {
 
 impl PreviewState {
     pub(in crate::ui) fn stop(&mut self) {
-        // Muting is a user preference and survives changing the displayed clip.
+        // Muting and compare mode are user preferences that survive clip changes.
         *self = Self {
             muted: self.muted,
+            compare: self.compare,
+            split_ratio: self.split_ratio,
             ..Self::default()
         };
     }

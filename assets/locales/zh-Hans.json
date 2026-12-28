@@ -734,5 +734,20 @@
   "ui.board_no_keyframes": "故事板中没有已就绪的关键帧图片可转换",
   "ui.board_keyframes_converted": "已将关键帧镜头转为首尾帧视频镜头",
   "ui.shot_to_video": "转为首尾帧视频",
-  "ui.keyframes_to_video": "抽帧转视频"
+  "ui.keyframes_to_video": "抽帧转视频",
+  "mask.invalid_canvas": "蒙版画布尺寸无效",
+  "mask.write_error": "保存蒙版 PNG 失败（错误码 {rc}）",
+  "mask.detect_error": "Vision 自动检测失败（错误码 {rc}）",
+  "mask.detecting": "正在使用 Vision 检测目标区域…",
+  "mask.detected": "已生成自动检测蒙版",
+  "mask.not_found": "未在素材中检测到对应目标",
+  "mask.outpaint_created": "已生成羽化外推蒙版",
+  "mask.tools": "蒙版工具",
+  "mask.auto_face": "自动人脸",
+  "mask.auto_person": "自动人物",
+  "mask.outpaint_border": "外推边框",
+  "compare.source": "原图",
+  "compare.result": "成片",
+  "compare.side_by_side": "并排",
+  "compare.split": "卷帘"
 }

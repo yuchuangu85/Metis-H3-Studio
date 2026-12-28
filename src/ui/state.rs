@@ -9,7 +9,7 @@ mod workspace;
 
 pub(super) use form::GenerationForm;
 pub(super) use notifications::{NotificationDownload, NotificationKind, NotificationsState};
-pub(in crate::ui) use preview::IMAGE_ZOOM_MAX;
+pub(in crate::ui) use preview::{CompareMode, IMAGE_ZOOM_MAX};
 pub(super) use preview::PreviewState;
 pub(super) use workspace::WorkspaceState;
 

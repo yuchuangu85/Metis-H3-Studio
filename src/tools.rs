@@ -81,7 +81,7 @@ pub(crate) fn input<'a>(
 pub fn source(r: &Request) -> Result<&Path, String> {
     input(
         r.advanced.source.as_deref(),
-        if r.mode.upscale() {
+        if r.mode.upscale() || r.mode == crate::model::Mode::Repaint {
             &["mp4", "mov", "m4v", "png", "jpg", "jpeg"]
         } else {
             &["mp4", "mov", "m4v"]

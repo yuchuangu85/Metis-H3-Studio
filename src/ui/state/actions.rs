@@ -318,7 +318,11 @@ impl Studio {
                             self.form.workflow.source = Some(p.clone())
                         }
                         "png" | "jpg" | "jpeg" if self.form.mode == Mode::Repaint => {
-                            self.form.workflow.mask = Some(p.clone())
+                            if self.form.workflow.source.is_none() {
+                                self.form.workflow.source = Some(p.clone())
+                            } else {
+                                self.form.workflow.mask = Some(p.clone())
+                            }
                         }
                         "png" | "jpg" | "jpeg"
                             if matches!(self.form.mode, Mode::ViggleSwap | Mode::Replace) =>
@@ -596,6 +600,103 @@ impl Studio {
             },
             Some(tr!("ui.board_keyframes_converted")),
         );
+    }
+
+    pub(in crate::ui) fn detect_subject_mask(&mut self, face_only: bool, cx: &mut Context<Self>) {
+        let Some(source) = self.form.workflow.source.clone() else {
+            self.notify_warning(tr!("advanced.03"));
+            cx.notify();
+            return;
+        };
+        let width = self
+            .form
+            .width
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(672)
+            .clamp(32, 4096);
+        let height = self
+            .form
+            .height
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(384)
+            .clamp(32, 4096);
+        let dir = self.state_dir.join("auto-masks");
+        let kind = if face_only { "face" } else { "person" };
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+        let out = dir.join(format!("{kind}-{stamp}.png"));
+        self.notify_notice(tr!("mask.detecting"));
+        let job = cx.background_executor().spawn(async move {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            crate::media::detect_subject_mask(&source, width, height, face_only, &out)
+                .map(|found| found.then_some(out))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                match result {
+                    Ok(Some(path)) => {
+                        u.form.workflow.mask = Some(path);
+                        u.notify_notice(tr!("mask.detected"));
+                    }
+                    Ok(None) => u.notify_warning(tr!("mask.not_found")),
+                    Err(e) => u.notify_error(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn generate_outpaint_mask(&mut self, cx: &mut Context<Self>) {
+        let width = self
+            .form
+            .width
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(672)
+            .clamp(32, 4096);
+        let height = self
+            .form
+            .height
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(384)
+            .clamp(32, 4096);
+        let out = self.state_dir.join("auto-masks").join(format!(
+            "outpaint-{}.png",
+            chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
+        ));
+        let job = cx.background_executor().spawn(async move {
+            let mask = crate::repaint::mask::MaskCanvas::outpaint_border(width, height, 0.15, 16.0);
+            mask.save_png(&out)?;
+            Ok::<_, String>(out)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                match result {
+                    Ok(path) => {
+                        u.form.workflow.mask = Some(path);
+                        u.notify_notice(tr!("mask.outpaint_created"));
+                    }
+                    Err(e) => u.notify_error(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     pub(in crate::ui) fn can_submit_board(&self) -> bool {
