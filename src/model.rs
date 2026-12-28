@@ -160,6 +160,12 @@ pub struct Options {
     pub attention_int8: bool,
     /// Two-stage draft sampling steps at half width/height before full-res refinement (0 = off).
     pub draft_steps: u32,
+    /// Optional strength multiplier for the primary `Request.lora` slot (0.0..=2.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lora_scale: Option<f32>,
+    /// Additional stacked LoRA adapters with per-adapter strength multipliers (0.0..=2.0).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_loras: Vec<(PathBuf, f32)>,
 }
 
 impl Default for Options {
@@ -193,6 +199,8 @@ impl Default for Options {
             sol_turbo: false,
             attention_int8: false,
             draft_steps: 0,
+            lora_scale: None,
+            extra_loras: vec![],
         }
     }
 }

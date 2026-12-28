@@ -109,8 +109,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if r.advanced.draft_steps > 0
         && (!r.mode.supports_draft_steps()
             || r.advanced.draft_steps >= r.steps
-            || r.first.is_some()
-            || r.last.is_some()
+            || (r.mode != Mode::FirstLast && (r.first.is_some() || r.last.is_some()))
             || !r.references.is_empty()
             || (!timed && (!r.width.is_multiple_of(64) || !r.height.is_multiple_of(64))))
     {
@@ -158,6 +157,25 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         && (!file(p) || p.extension().is_none_or(|e| e != "safetensors"))
     {
         return Err(tr!("backend.36").into());
+    }
+    if let Some(scale) = r.advanced.lora_scale
+        && (!scale.is_finite() || !(0.0..=2.0).contains(&scale))
+    {
+        return Err(tr!("backend.27").into());
+    }
+    if !r.advanced.extra_loras.is_empty() {
+        if !r.mode.supports_lora(r.fast) || r.advanced.extra_loras.len() > 8 {
+            return Err(tr!("backend.27").into());
+        }
+        for (p, scale) in &r.advanced.extra_loras {
+            if !scale.is_finite()
+                || !(0.0..=2.0).contains(scale)
+                || !file(p)
+                || p.extension().is_none_or(|e| e != "safetensors")
+            {
+                return Err(tr!("backend.36").into());
+            }
+        }
     }
     Ok(())
 }

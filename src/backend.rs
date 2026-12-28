@@ -194,10 +194,17 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
             c.arg(k).arg(p);
         }
     }
-    if r.lora_enabled
-        && let Some(lora) = &r.lora
-    {
-        c.arg("--lora").arg(lora);
+    if r.lora_enabled {
+        if let Some(lora) = &r.lora
+            && r.advanced.lora_scale.unwrap_or(1.0) > 0.0
+        {
+            c.arg("--lora").arg(lora);
+        }
+        for (lora, scale) in &r.advanced.extra_loras {
+            if *scale > 0.0 {
+                c.arg("--lora").arg(lora);
+            }
+        }
     }
     if r.mode == Mode::RefModVideo {
         for (p, n) in std::iter::once((
@@ -241,7 +248,7 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         c.args(["--attention", "sol"]);
         // Repaint can also arrive as TextVideo with a conditioning canvas.
         if r.advanced.sol_turbo
-            && r.mode == Mode::TextVideo
+            && matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
             && r.advanced.source.is_none()
             && r.advanced.mask.is_none()
         {

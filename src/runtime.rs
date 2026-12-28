@@ -328,4 +328,71 @@ mod tests {
         r.width = 672;
         assert!(crate::validation::validate(&r).is_err());
     }
+
+    #[test]
+    fn first_last_supports_draft_steps_sol_turbo_and_stacked_loras() {
+        let dir = std::env::temp_dir().join(format!("metis-lora-stack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.png");
+        let lora_a = dir.join("a.safetensors");
+        let lora_b = dir.join("b.safetensors");
+        let lora_c = dir.join("c.safetensors");
+        for p in [&first, &lora_a, &lora_b, &lora_c] {
+            std::fs::write(p, b"fixture").unwrap();
+        }
+
+        let mut r = req();
+        r.mode = Mode::FirstLast;
+        r.first = Some(first);
+        r.width = 640;
+        r.height = 384;
+        r.steps = 16;
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.advanced.sol_turbo = true;
+        r.advanced.draft_steps = 8;
+        r.lora = Some(lora_a.clone());
+        r.lora_enabled = true;
+        r.advanced.lora_scale = Some(0.0);
+        r.advanced.extra_loras = vec![(lora_b.clone(), 0.75), (lora_c.clone(), 0.0)];
+
+        assert!(crate::validation::validate(&r).is_ok());
+        let a = args(&r);
+        assert!(a.windows(2).any(|p| p == ["--draft-steps", "8"]));
+        assert!(a.windows(2).any(|p| p == ["--sparse-tau", "1.7"]));
+        let loras: Vec<_> = a
+            .windows(2)
+            .filter(|p| p[0] == "--lora")
+            .map(|p| p[1].clone())
+            .collect();
+        // Zero-scale primary and extra LoRAs are skipped.
+        assert_eq!(loras, [lora_b.to_string_lossy().into_owned()]);
+
+        // Primary LoRA is emitted once scale is positive.
+        r.advanced.lora_scale = Some(1.2);
+        let a = args(&r);
+        let loras: Vec<_> = a
+            .windows(2)
+            .filter(|p| p[0] == "--lora")
+            .map(|p| p[1].clone())
+            .collect();
+        assert_eq!(
+            loras,
+            [
+                lora_a.to_string_lossy().into_owned(),
+                lora_b.to_string_lossy().into_owned(),
+            ]
+        );
+
+        // Out-of-range or non-finite scales are rejected.
+        for bad in [-0.1, 2.5, f32::NAN] {
+            r.advanced.lora_scale = Some(bad);
+            assert!(crate::validation::validate(&r).is_err(), "{bad}");
+        }
+        r.advanced.lora_scale = None;
+        r.advanced.extra_loras = vec![(lora_b, 2.1)];
+        assert!(crate::validation::validate(&r).is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
