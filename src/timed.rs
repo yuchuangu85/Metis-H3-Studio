@@ -7,6 +7,14 @@ use crate::{
 use std::path::Path;
 
 pub const DURATIONS: [u32; 10] = [5, 8, 10, 15, 20, 30, 45, 60, 120, 300];
+/// Frames the H3 model is trained to sample in one pass (5–15 s at 24 fps). Up to this length
+/// the whole clip is sampled once, the way ComfyUI runs a single H3 pass; longer clips use
+/// overlapping context windows.
+pub(crate) const SINGLE_PASS_MAX_FRAMES: u32 = 362;
+/// Default overlap of neighbouring context windows (ComfyUI's `context_overlap`: 39 frames),
+/// on the 17n+5 grid so video and audio chunks stay in step.
+const CONTEXT_OVERLAP: u32 = 39;
+const CONTEXT_WINDOW: u32 = 124;
 type Size = (u32, u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolution {
@@ -239,7 +247,7 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     base.advanced = Default::default();
     base.advanced.attention = r.advanced.attention;
     base.advanced.attention_int8 = r.advanced.attention_int8;
-    if frames <= 124 && r.mode == Mode::TextVideo {
+    if frames <= SINGLE_PASS_MAX_FRAMES && r.mode == Mode::TextVideo {
         base.advanced.sol_turbo = r.advanced.sol_turbo;
         base.advanced.draft_steps = r.advanced.draft_steps;
         if base.advanced.draft_steps > 0 {
@@ -248,22 +256,17 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     }
     (base.width, base.height) = canvas;
     base.frames = frames;
-    if frames <= 124 && r.prompt.contains("||") {
-        return Err(tr!("longclip.03").into());
+    if frames <= SINGLE_PASS_MAX_FRAMES && r.prompt.contains("||") {
+        return Err(tr!("ui.prompt_editor_check_relay_short").into());
     }
-    if frames > 124 {
+    if frames > SINGLE_PASS_MAX_FRAMES {
         if r.mode != Mode::Reference {
             base.mode = Mode::LongClip;
         }
-        base.advanced.window = 124;
-        base.advanced.overlap = 5;
-        if r.prompt.contains("||") {
-            base.advanced.joint_window = false;
-            crate::longclip::check(&base)?;
-        } else {
-            base.advanced.joint_window = true;
-            base.advanced.window = crate::longclip::fit_joint_window(&base)?;
-        }
+        base.advanced.window = CONTEXT_WINDOW;
+        base.advanced.overlap = CONTEXT_OVERLAP;
+        base.advanced.joint_window = true;
+        base.advanced.window = crate::longclip::fit_joint_window(&base)?;
     }
     Ok(base)
 }
@@ -305,7 +308,7 @@ pub(crate) fn render_clip(
         base.height,
         base.frames
     );
-    if base.frames > 124 {
+    if base.frames > SINGLE_PASS_MAX_FRAMES {
         longclip::run_to(s, &base, work, out, Some(r), session)?;
         return Ok(out.into());
     }
@@ -382,13 +385,16 @@ mod tests {
     }
 
     #[test]
-    fn single_prompt_long_tasks_use_joint_or_fail_instead_of_relaying() {
+    fn timed_tasks_single_pass_to_15s_and_use_joint_windows_beyond() {
         for sec in 5..=300 {
             let base = internal(&timed_request(sec, 480, "puppet")).unwrap();
             assert!(base.frames >= sec * 24 && base.frames - sec * 24 < 17);
             assert!((base.frames - 5).is_multiple_of(17));
             assert!(base.width.is_multiple_of(32) && base.height.is_multiple_of(32));
-            if sec > 5 {
+            if sec <= 15 {
+                assert_ne!(base.mode, Mode::LongClip, "{sec}");
+                assert!(!base.advanced.joint_window, "{sec}");
+            } else {
                 assert_eq!(base.mode, Mode::LongClip);
                 assert!(base.advanced.joint_window, "{sec}");
                 assert!(longclip::plan(&base).unwrap().len() <= 16);
@@ -398,7 +404,9 @@ mod tests {
         assert!(eighty.advanced.window > 124, "adaptive window required");
         let five_minutes = internal(&timed_request(300, 480, "puppet")).unwrap();
         assert!(five_minutes.advanced.joint_window);
-        assert!(five_minutes.advanced.window >= 464);
+        assert!(five_minutes.advanced.window >= 498);
+        let sixteen = internal(&timed_request(16, 480, "puppet")).unwrap();
+        assert_eq!(sixteen.advanced.overlap, 39);
 
         for (sec, height, ok) in [
             (214, 720, true),
@@ -411,7 +419,7 @@ mod tests {
             let result = internal(&timed_request(sec, height, "puppet"));
             assert_eq!(result.is_ok(), ok, "{sec}s {height}p: {result:?}");
             if let Ok(base) = result
-                && sec > 5
+                && sec > 15
             {
                 assert!(base.advanced.joint_window);
             }
@@ -446,8 +454,8 @@ mod tests {
             "puppet",
         ))
         .unwrap();
-        assert_eq!(portrait.mode, Mode::LongClip);
-        assert!(portrait.advanced.joint_window);
+        assert_eq!(portrait.mode, Mode::TextVideo);
+        assert!(!portrait.advanced.joint_window);
         assert_eq!((portrait.width, portrait.height), (2176, 3840));
 
         assert!(
@@ -537,19 +545,43 @@ mod tests {
     }
 
     #[test]
-    fn explicit_relay_requires_one_prompt_segment_per_window() {
+    fn timed_prompt_beats_need_context_windows() {
         assert!(internal(&timed_request(5, 480, "first || second")).is_err());
         assert!(internal(&timed_request(5, 480, "first ||")).is_err());
         let ten = internal(&timed_request(10, 480, "puppet")).unwrap();
-        assert_eq!(ten.mode, Mode::LongClip);
-        assert!(ten.advanced.joint_window);
+        assert_eq!(ten.mode, Mode::TextVideo);
+        assert!(!ten.advanced.joint_window);
+        // A single pass has one prompt; `||` only means time-band prompts with context windows.
+        assert!(internal(&timed_request(10, 480, "first || second")).is_err());
 
-        let beats = internal(&timed_request(10, 480, "first || second")).unwrap();
-        assert!(!beats.advanced.joint_window);
-        assert_eq!(longclip::plan(&beats).unwrap().len(), 2);
+        let sixteen = internal(&timed_request(16, 480, "puppet")).unwrap();
+        assert_eq!(sixteen.mode, Mode::LongClip);
+        assert!(sixteen.advanced.joint_window);
+        let beats = internal(&timed_request(16, 480, "first || second")).unwrap();
+        assert!(beats.advanced.joint_window);
+        assert!(longclip::plan(&beats).unwrap().len() >= 2);
+        assert!(internal(&timed_request(16, 480, "first || second || third")).is_ok());
+        assert!(internal(&timed_request(16, 480, "first || ")).is_err());
+    }
 
-        assert!(internal(&timed_request(10, 480, "first || second || third")).is_err());
-        assert!(internal(&timed_request(10, 480, "first || ")).is_err());
+    #[test]
+    fn ten_second_first_last_samples_in_one_pass_without_window_flags() {
+        let mut r = timed_request(10, 480, "puppet");
+        r.mode = Mode::FirstLast;
+        r.first = Some("first.png".into());
+        let base = internal(&r).unwrap();
+        assert_eq!(base.mode, Mode::FirstLast);
+        assert_eq!(base.frames, 243);
+        assert!(!base.advanced.joint_window);
+        let args: Vec<_> =
+            backend::engine_command(&Settings::default(), &base, Path::new("out.mp4"))
+                .unwrap()
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+        assert!(args.windows(2).any(|w| w == ["--frames", "243"]));
+        assert!(!args.iter().any(|a| a == "--metis-joint-window"));
+        assert!(!args.iter().any(|a| a == "--metis-window-prompts"));
     }
 
     #[test]
@@ -667,7 +699,7 @@ mod tests {
         r.advanced.sol_turbo = true;
         r.advanced.duration_seconds = Some(10);
         r.frames = 240;
-        assert!(!cli(&r).iter().any(|s| s == "--sparse-tau"));
+        assert!(cli(&r).iter().any(|s| s == "--sparse-tau"));
     }
 
     #[test]

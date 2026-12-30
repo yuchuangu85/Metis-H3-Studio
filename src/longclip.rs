@@ -25,19 +25,48 @@ pub fn plan(r: &Request) -> Result<Vec<(u32, u32)>, String> {
     }
     Ok(v)
 }
-fn beats(prompt: &str, windows: usize) -> Result<Vec<&str>, String> {
+fn beats(prompt: &str) -> Result<Vec<&str>, String> {
     let v: Vec<_> = prompt.split("||").map(str::trim).collect();
-    if v.len() > windows || v.iter().any(|s| s.is_empty()) {
+    if v.iter().any(|s| s.is_empty()) {
         return Err(tr!("longclip.03").into());
     }
     Ok(v)
 }
+/// The windows mmh3's joint plan evaluates: full-length windows whose starts advance by
+/// `window - overlap`, with the last window clamped to the clip end.
+fn joint_spans(total: u32, window: u32, overlap: u32) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    loop {
+        spans.push((start, window));
+        if start + window == total {
+            break;
+        }
+        start = (start + window - overlap).min(total - window);
+    }
+    spans
+}
+/// ComfyUI's `split_conds_to_windows`: prompts divide the clip into equal time bands and
+/// each window takes the prompt of the band its centre falls in. The band count follows
+/// the prompt count, not the window count, so a bunched tail can leave a band unused.
+fn prompt_bands(beats: &[&str], spans: &[(u32, u32)], total: u32) -> Vec<String> {
+    let bands = beats.len() as u128;
+    let total = u128::from(total.max(1));
+    spans
+        .iter()
+        .map(|&(start, frames)| {
+            // Twice the centre, kept integral.
+            let centre2 = u128::from(start) * 2 + u128::from(frames);
+            let band = ((centre2 * bands) / (2 * total)) as usize;
+            beats[band.min(beats.len() - 1)].to_owned()
+        })
+        .collect()
+}
 pub fn check(r: &Request) -> Result<(), String> {
     let windows = plan(r)?;
-    let b = beats(&r.prompt, windows.len())?;
-    if r.advanced.joint_window && b.len() != 1 && b.len() != windows.len() {
-        return Err(tr!("longclip.03").into());
-    }
+    let b = beats(&r.prompt)?;
+    // Joint windows take a single prompt for every window or `||` parts divided into
+    // equal time bands. The relay still needs one prompt segment per window.
     if !r.advanced.joint_window && b.len() != windows.len() {
         return Err(tr!("longclip.03").into());
     }
@@ -52,13 +81,10 @@ pub fn check(r: &Request) -> Result<(), String> {
     }
     Ok(())
 }
-/// Pick the smallest native window that lets one prompt run as a single joint
+/// Pick the smallest native window that lets the clip run as a single joint
 /// timeline. Larger windows trade attention cost for covering long clips
 /// without falling back to replaying the same prompt in separate windows.
 pub fn fit_joint_window(r: &Request) -> Result<u32, String> {
-    if r.prompt.contains("||") {
-        return Err(tr!("longclip.04").into());
-    }
     let mut window = 124;
     while window <= 1025 && window < r.frames {
         let mut candidate = r.clone();
@@ -103,11 +129,13 @@ pub fn run_to(
             .arg(r.advanced.window.to_string())
             .arg("--metis-overlap")
             .arg(r.advanced.overlap.to_string());
-        let spans = plan(r)?;
-        let prompt_beats = beats(&r.prompt, spans.len())?;
+        let prompt_beats = beats(&r.prompt)?;
         if prompt_beats.len() > 1 {
+            // One prompt per window, chosen by each window's centre time band.
+            let spans = joint_spans(r.frames, r.advanced.window, r.advanced.overlap);
+            let per_window = prompt_bands(&prompt_beats, &spans, r.frames);
             c.arg("--metis-window-prompts")
-                .arg(serde_json::to_string(&prompt_beats).map_err(|e| e.to_string())?);
+                .arg(serde_json::to_string(&per_window).map_err(|e| e.to_string())?);
         }
         session.execute(s, c, tr!("longclip.06"))?;
         if let Some(target) = delivery {
@@ -118,7 +146,7 @@ pub fn run_to(
         return inspect(&engine_out, r, true);
     }
     let spans = plan(r)?;
-    let beats = beats(&r.prompt, spans.len())?;
+    let beats = beats(&r.prompt)?;
     let mut files: Vec<PathBuf> = vec![];
     for (i, &(_, n)) in spans.iter().enumerate() {
         leprintln!("longclip.07", @n = n, i + 1, spans.len());
@@ -127,7 +155,7 @@ pub fn run_to(
         part.advanced.attention = r.advanced.attention;
         part.advanced.attention_int8 = r.advanced.attention_int8;
         part.frames = n;
-        part.prompt = beats[i.min(beats.len() - 1)].to_string();
+        part.prompt = beats[i].to_string();
         if i > 0 {
             part.first = None;
         }
@@ -364,11 +392,32 @@ for index in range(2):
         r.prompt = "beat1 || beat2 || beat3".into();
         assert!(check(&r).is_ok());
         r.advanced.joint_window = true;
-        // Exact per-window beats are now allowed in joint mode.
+        // Joint windows take any number of `||` parts as equal time bands.
         assert!(check(&r).is_ok());
         r.prompt = "beat1 || beat2".into();
-        assert!(check(&r).is_err());
+        assert!(check(&r).is_ok());
         r.prompt = "one continuous shot".into();
         assert!(check(&r).is_ok());
+    }
+
+    #[test]
+    fn joint_prompt_beats_follow_window_centre_time_bands() {
+        // The engine's joint plan for a 10 s clip at window 124 / overlap 39.
+        let spans = joint_spans(243, 124, 39);
+        assert_eq!(spans, vec![(0, 124), (85, 124), (119, 124)]);
+        assert_eq!(
+            prompt_bands(&["a", "b"], &spans, 243),
+            vec!["a", "b", "b"],
+            "the second window is already in the second half"
+        );
+
+        // A clip whose length is not a window boundary bunches the last windows:
+        // 5 windows with 5 prompts leaves band 3 unused, as ComfyUI documents.
+        let spans = joint_spans(396, 124, 39);
+        assert_eq!(spans.len(), 5);
+        assert_eq!(
+            prompt_bands(&["0", "1", "2", "3", "4"], &spans, 396),
+            vec!["0", "1", "2", "4", "4"]
+        );
     }
 }

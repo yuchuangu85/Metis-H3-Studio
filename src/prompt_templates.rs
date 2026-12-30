@@ -617,7 +617,7 @@ pub(crate) fn validate_prompt_timing(text: &str, ctx: PromptContext) -> TimingCh
         }
         if ctx.mode == Mode::LongClip {
             let windows = planned_longclip_windows(ctx);
-            if beats.len() != windows {
+            if !ctx.joint_window && beats.len() != windows {
                 return TimingCheck::Error(tr!(
                     "ui.prompt_editor_check_relay_mismatch",
                     @beats = beats.len(),
@@ -633,25 +633,24 @@ pub(crate) fn validate_prompt_timing(text: &str, ctx: PromptContext) -> TimingCh
             && let Some(seconds) = ctx.duration_seconds
             && let Ok(grid) = crate::timed::grid_frames(seconds)
         {
-            if grid <= 124 {
+            if grid <= crate::timed::SINGLE_PASS_MAX_FRAMES {
                 return TimingCheck::Error(tr!("ui.prompt_editor_check_relay_short").to_owned());
             }
             let mut req = Request {
                 mode: Mode::LongClip,
                 frames: grid,
+                prompt: trimmed.to_owned(),
                 ..Default::default()
             };
             req.advanced.window = 124;
-            req.advanced.overlap = 5;
-            req.advanced.joint_window = false;
+            req.advanced.overlap = 39;
+            req.advanced.joint_window = true;
+            if let Ok(window) = crate::longclip::fit_joint_window(&req) {
+                req.advanced.window = window;
+            }
             if let Ok(windows) = crate::longclip::plan(&req) {
-                if beats.len() != windows.len() {
-                    return TimingCheck::Error(tr!(
-                        "ui.prompt_editor_check_relay_mismatch",
-                        @beats = beats.len(),
-                        @windows = windows.len()
-                    ));
-                }
+                // Joint context windows divide the clip into equal time bands, so any
+                // number of prompt beats is accepted; each window takes its centre band.
                 return TimingCheck::ValidRelay {
                     beats: beats.len(),
                     windows: windows.len(),
@@ -882,5 +881,34 @@ mod tests {
         // Even if an earlier shot body was cleared, inserting continues cleanly.
         let after_empty_body = next_time_range_snippet("0–5秒：", ctx);
         assert!(after_empty_body.contains("5–10"));
+    }
+
+    #[test]
+    fn timed_prompt_beats_apply_only_above_15_seconds() {
+        let short = PromptContext {
+            mode: Mode::TextVideo,
+            duration_seconds: Some(10),
+            frames: 240,
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_prompt_timing("first || second", short),
+            TimingCheck::Error(_)
+        ));
+
+        let long = PromptContext {
+            mode: Mode::TextVideo,
+            duration_seconds: Some(16),
+            frames: 384,
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_prompt_timing("first || second", long),
+            TimingCheck::ValidRelay { beats: 2, windows } if windows >= 2
+        ));
+        assert!(matches!(
+            validate_prompt_timing("first || second || third", long),
+            TimingCheck::ValidRelay { beats: 3, .. }
+        ));
     }
 }

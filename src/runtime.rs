@@ -44,7 +44,12 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     if loras.len() > 1 && !backend::engine_supports(&s.engine, "--metis-loras") {
         return Err(tr!("backend.42", @flag = "--metis-loras"));
     }
-    if r.advanced.joint_window
+    let context_windows = r.advanced.joint_window
+        || r.advanced.duration_seconds.is_some_and(|seconds| {
+            crate::timed::grid_frames(seconds)
+                .is_ok_and(|frames| frames > crate::timed::SINGLE_PASS_MAX_FRAMES)
+        });
+    if context_windows
         && r.prompt.contains("||")
         && !backend::engine_supports(&s.engine, "--metis-window-prompts")
     {
