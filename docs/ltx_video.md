@@ -68,6 +68,8 @@ hf download mlx-community/gemma-3-12b-it-4bit \
 - 生成方式：`文生视频`；`首尾帧`（可只给首帧或只给尾帧）。
 - 分辨率：宽、高均为 32 的倍数（32–8192）——与 `--one-stage` 的要求一致。
 - 帧数：`8n+1`，9–1025；24 fps。
+- 单镜头时长预设上限为 42 秒（约 1025 帧）；45 秒及以上的预设会禁用，校验也会拒绝单镜头超限。时间段脚本的总时长可超过 42 秒，但每个镜头都必须不超过 42 秒。
+- 时间段脚本逐镜头调用外部 `ltx-2-mlx` runner，当前没有常驻会话，镜头较多时会重复承担模型加载开销。
 - 调用：`ltx-2-mlx generate --prompt … --model <包目录> --width … --height …
   --frames … --frame-rate 24 --seed … --one-stage --steps … --output …`；
   首尾帧用 `--image <路径> 0 1.0 guide` / `--image <路径> last 1.0 guide`，

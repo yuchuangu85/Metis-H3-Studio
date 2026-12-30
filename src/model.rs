@@ -67,7 +67,7 @@ pub enum Mode {
     RefModVideo,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     pub mode: Mode,
     #[serde(default)]
@@ -124,7 +124,7 @@ pub enum AttentionMode {
     Sol,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub duration_seconds: Option<u32>,
@@ -166,6 +166,10 @@ pub struct Options {
     /// Additional stacked LoRA adapters with per-adapter strength multipliers (0.0..=2.0).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_loras: Vec<(PathBuf, f32)>,
+    /// Fit a still Repaint source inside the target canvas and fill the border
+    /// with generated pixels instead of cover-cropping the source.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outpaint: bool,
 }
 
 impl Default for Options {
@@ -201,6 +205,7 @@ impl Default for Options {
             draft_steps: 0,
             lora_scale: None,
             extra_loras: vec![],
+            outpaint: false,
         }
     }
 }
@@ -249,6 +254,19 @@ mod tests {
         let loaded: Request = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.advanced.attention, AttentionMode::Sol);
         assert!(loaded.advanced.sol_turbo);
+    }
+
+    #[test]
+    fn outpaint_defaults_off_and_is_omitted_from_old_requests() {
+        let r = Request::default();
+        let saved = serde_json::to_value(&r).unwrap();
+        assert!(saved["advanced"].get("outpaint").is_none());
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert!(!loaded.advanced.outpaint);
+        let mut enabled = r;
+        enabled.advanced.outpaint = true;
+        let saved = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(saved["advanced"]["outpaint"], true);
     }
 
     #[test]

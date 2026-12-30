@@ -17,8 +17,6 @@ unsafe extern "C" {
     fn metis_write_gray_png(path: *const c_char, w: u32, h: u32, bytes: *const u8) -> c_int;
     fn metis_detect_subject_mask(
         src_path: *const c_char,
-        width: u32,
-        height: u32,
         face_only: c_int,
         out_path: *const c_char,
     ) -> c_int;
@@ -89,27 +87,13 @@ pub fn write_gray_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Res
 /// Run Apple Vision face/human detection on a still image or video and write
 /// a padded grayscale mask PNG. Returns `Ok(true)` if a subject was detected,
 /// `Ok(false)` if no face/human was found.
-pub fn detect_subject_mask(
-    source: &Path,
-    width: u32,
-    height: u32,
-    face_only: bool,
-    out_png: &Path,
-) -> Result<bool, String> {
+pub fn detect_subject_mask(source: &Path, face_only: bool, out_png: &Path) -> Result<bool, String> {
     if !source.is_file() {
         return Err(tr!("media.06").into());
     }
     let src = path_arg(source)?;
     let out = path_arg(out_png)?;
-    let rc = unsafe {
-        metis_detect_subject_mask(
-            src.as_ptr(),
-            width,
-            height,
-            i32::from(face_only),
-            out.as_ptr(),
-        )
-    };
+    let rc = unsafe { metis_detect_subject_mask(src.as_ptr(), i32::from(face_only), out.as_ptr()) };
     match rc {
         0 => Ok(true),
         2 => Ok(false),
@@ -123,7 +107,8 @@ mod tests {
 
     #[test]
     fn writes_decodable_gray_png_and_vision_handles_empty_scene() {
-        let dir = std::env::temp_dir().join(format!("metis-media-mask-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("metis-media-mask-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -134,8 +119,8 @@ mod tests {
         validate(&outpaint, true, false, 128, 96, None).unwrap();
 
         let detected = dir.join("detected.png");
-        assert!(!detect_subject_mask(&outpaint, 128, 96, true, &detected).unwrap());
-        assert!(!detect_subject_mask(&outpaint, 128, 96, false, &detected).unwrap());
+        assert!(!detect_subject_mask(&outpaint, true, &detected).unwrap());
+        assert!(!detect_subject_mask(&outpaint, false, &detected).unwrap());
         assert!(!detected.exists());
 
         let _ = std::fs::remove_dir_all(&dir);

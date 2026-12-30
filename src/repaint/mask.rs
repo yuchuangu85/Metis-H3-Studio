@@ -18,7 +18,7 @@ impl MaskCanvas {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn invert(&mut self) {
         for px in &mut self.data {
             *px = 255 - *px;
@@ -28,13 +28,11 @@ impl MaskCanvas {
     /// Paint a smooth feathered circle brush in normalized `[0, 1]` coordinates.
     /// `radius` is relative to `min(width, height)`. `feather` in `0.0..=1.0`
     /// controls the soft falloff width from the edge inward.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn paint_dot(&mut self, nx: f32, ny: f32, radius: f32, value: u8, feather: f32) {
         self.paint_stroke(nx, ny, nx, ny, radius, value, feather);
     }
 
     /// Paint a continuous feathered capsule stroke between two normalized points.
-    #[cfg_attr(not(test), allow(dead_code))]
     #[allow(clippy::too_many_arguments)]
     pub fn paint_stroke(
         &mut self,
@@ -97,9 +95,9 @@ impl MaskCanvas {
         }
     }
 
-    /// Build an outpainting border mask: black center preserves the original image,
-    /// white outer border marks regions to generate, with a soft feathered seam.
-    pub fn outpaint_border(width: u32, height: u32, border_fraction: f32, feather_px: f32) -> Self {
+    /// Build a border repaint mask: black center preserves the original pixels,
+    /// white outer border marks regions to regenerate, with a soft feathered seam.
+    pub fn border_mask(width: u32, height: u32, border_fraction: f32, feather_px: f32) -> Self {
         let mut canvas = Self::new(width, height);
         let frac = border_fraction.clamp(0.02, 0.45);
         let left = width as f32 * frac;
@@ -134,6 +132,80 @@ impl MaskCanvas {
     }
 }
 
+fn is_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+fn image_or_video_input(c: &mut std::process::Command, path: &Path) {
+    if is_image_path(path) {
+        c.args([
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "image2",
+            "-pattern_type",
+            "none",
+            "-i",
+        ])
+        .arg(path);
+    } else {
+        crate::tools::video_input(c, path);
+    }
+}
+
+/// Render the first frame on the exact target canvas used by Repaint, so the
+/// interactive mask editor and the painted mask share one normalized space.
+pub fn prepare_background(
+    source: &Path,
+    width: u32,
+    height: u32,
+    out: &Path,
+) -> Result<(), String> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut c = crate::tools::ffmpeg()?;
+    image_or_video_input(&mut c, source);
+    c.arg("-vf").arg(format!(
+        "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1"
+    ));
+    c.args(["-frames:v", "1", "-update", "1"]).arg(out);
+    crate::tools::execute(&mut c, "mask background")
+}
+
+/// Read an existing image/video mask onto the target canvas geometry.
+pub fn load_grayscale(path: &Path, width: u32, height: u32) -> Result<MaskCanvas, String> {
+    let raw = std::env::temp_dir().join(format!(
+        "metis-mask-load-{}-{}.gray",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let mut c = crate::tools::ffmpeg()?;
+    image_or_video_input(&mut c, path);
+    c.arg("-vf").arg(format!(
+        "fps=24,scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,format=gray"
+    ));
+    c.args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray"])
+        .arg(&raw);
+    crate::tools::execute(&mut c, "mask load")?;
+    let data = std::fs::read(&raw).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&raw);
+    let data = data?;
+    if data.len() != width as usize * height as usize {
+        return Err(tr!("mask.invalid_canvas").into());
+    }
+    Ok(MaskCanvas {
+        width,
+        height,
+        data,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,12 +230,15 @@ mod tests {
     }
 
     #[test]
-    fn outpaint_border_keeps_center_and_paints_edges() {
-        let mask = MaskCanvas::outpaint_border(100, 100, 0.2, 8.0);
+    fn border_mask_keeps_center_and_paints_edges() {
+        let mask = MaskCanvas::border_mask(100, 100, 0.2, 8.0);
         assert_eq!(mask.data[0], 255);
         assert_eq!(mask.data[99 * 100 + 99], 255);
         assert_eq!(mask.data[50 * 100 + 50], 0);
         let seam = mask.data[50 * 100 + 23];
-        assert!(seam > 0 && seam < 255, "expected feathered seam, got {seam}");
+        assert!(
+            seam > 0 && seam < 255,
+            "expected feathered seam, got {seam}"
+        );
     }
 }

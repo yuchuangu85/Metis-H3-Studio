@@ -23,32 +23,20 @@ pub fn apply(
     Ok(next)
 }
 
-/// Find the best completed `Mode::Image` output matching a storyboard keyframe shot.
-/// Prefers exact `(prompt, seed)` match, falling back to exact trimmed `prompt`.
+/// Find the completed `Mode::Image` output generated for exactly this shot.
+/// Matching the whole request avoids reusing the same prompt at a different
+/// seed, size, reference set or family.
 pub fn matching_keyframe<'a>(
     shot: &Request,
     candidates: impl IntoIterator<Item = (&'a Request, &'a Path)>,
 ) -> Option<&'a Path> {
-    if shot.mode != Mode::Image {
+    if shot.mode != Mode::Image || shot.prompt.trim().is_empty() {
         return None;
     }
-    let target_prompt = shot.prompt.trim();
-    if target_prompt.is_empty() {
-        return None;
-    }
-    let mut prompt_match = None;
-    for (candidate, output) in candidates {
-        if candidate.mode != Mode::Image || candidate.prompt.trim() != target_prompt {
-            continue;
-        }
-        if candidate.seed == shot.seed {
-            return Some(output);
-        }
-        if prompt_match.is_none() {
-            prompt_match = Some(output);
-        }
-    }
-    prompt_match
+    candidates
+        .into_iter()
+        .find(|(candidate, _)| *candidate == shot)
+        .map(|(_, output)| output)
 }
 
 /// Convert a keyframe `Mode::Image` shot into a `Mode::FirstLast` video shot.
@@ -57,7 +45,7 @@ pub fn image_shot_to_video(shot: &Request, keyframe: Option<PathBuf>) -> Option<
     if shot.mode != Mode::Image {
         return None;
     }
-    let first = keyframe.or_else(|| shot.references.first().cloned())?;
+    let first = keyframe?;
     let mut next = shot.clone();
     next.mode = Mode::FirstLast;
     next.first = Some(first);
@@ -84,6 +72,21 @@ pub fn apply_refmod_to_shots(shots: &mut [Request], refmod: &Path) -> usize {
         {
             continue;
         }
+        let frames = shot
+            .advanced
+            .duration_seconds
+            .map(|seconds| h3_frames(seconds.saturating_mul(24)))
+            .unwrap_or(shot.frames);
+        let frames = h3_frames(frames);
+        let timeline_prompt =
+            crate::timeline::parse(&shot.prompt).is_ok_and(|shots| !shots.is_empty());
+        if frames > 1025
+            || shot.prompt.trim().is_empty()
+            || shot.prompt.contains("||")
+            || timeline_prompt
+        {
+            continue;
+        }
         shot.mode = Mode::RefModVideo;
         shot.first = None;
         shot.last = None;
@@ -92,9 +95,22 @@ pub fn apply_refmod_to_shots(shots: &mut [Request], refmod: &Path) -> usize {
         shot.advanced.source = Some(refmod.to_path_buf());
         shot.advanced.duration_seconds = None;
         shot.advanced.draft_steps = 0;
+        shot.advanced.sol_turbo = false;
+        shot.advanced.mask = None;
+        shot.advanced.facefix = false;
+        shot.advanced.viggle_edit = false;
+        shot.advanced.pins.clear();
+        shot.advanced.joint_window = false;
+        shot.frames = frames;
         updated += 1;
     }
     updated
+}
+
+fn h3_frames(frames: u32) -> u32 {
+    let frames = frames.max(5);
+    let steps = frames.saturating_sub(5).div_ceil(17);
+    5 + steps * 17
 }
 
 #[cfg(test)]
@@ -133,17 +149,10 @@ mod tests {
         assert!(image_shot_to_video(&img_shot, None).is_none());
 
         let fallback = Request {
-            mode: Mode::Image,
-            prompt: "hero stands on roof".into(),
             seed: 1,
-            ..Default::default()
+            ..img_shot.clone()
         };
-        let exact = Request {
-            mode: Mode::Image,
-            prompt: "hero stands on roof".into(),
-            seed: 7,
-            ..Default::default()
-        };
+        let exact = img_shot.clone();
         let fallback_path = PathBuf::from("/tmp/fallback.png");
         let exact_path = PathBuf::from("/tmp/exact.png");
         let found = matching_keyframe(
@@ -154,6 +163,13 @@ mod tests {
             ],
         );
         assert_eq!(found, Some(exact_path.as_path()));
+        let different_size = Request {
+            width: img_shot.width + 32,
+            ..img_shot.clone()
+        };
+        assert!(
+            matching_keyframe(&img_shot, [(&different_size, fallback_path.as_path())]).is_none()
+        );
 
         let video = image_shot_to_video(&img_shot, found.map(Path::to_path_buf)).unwrap();
         assert_eq!(video.mode, Mode::FirstLast);
@@ -187,6 +203,7 @@ mod tests {
         };
         h3.advanced.duration_seconds = Some(5);
         h3.advanced.draft_steps = 2;
+        h3.frames = 120;
 
         let mut shots = vec![img, ltx, h3];
         let mod_path = Path::new("/tmp/hero.safetensors");
@@ -200,5 +217,6 @@ mod tests {
         assert!(!shots[2].fast);
         assert_eq!(shots[2].advanced.duration_seconds, None);
         assert_eq!(shots[2].advanced.draft_steps, 0);
+        assert_eq!(shots[2].frames, 124);
     }
 }

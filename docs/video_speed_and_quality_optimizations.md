@@ -77,3 +77,50 @@
   - `cargo test --locked --test workflows -- --ignored`（FFmpeg + macOS VideoToolbox 端到端媒体合同测试）
   - `python3 -B scripts/test-build.py`、`test-local-render.py`、`test-production-h3.py`
   - `./scripts/build-app.sh` 与 `--doctor` 完整打包签名检查
+
+---
+
+## 5. TODO：后续提速与画质保真优化调研清单
+
+> 以下内容为 2026-12-30 结合本机 M5 Pro 实测剖析、固定 `mmh3` 引擎（`63594b5`）源码核查与社区生态调研整理的候选方向，仅作后续研究与 A/B 评估依据，尚未合入代码或承诺落地。
+
+### 瓶颈基线（M5 Pro 实测参考）
+- 720p（1280×736，124 帧，20 步）对照：`dense FP16` 约 **2946.7 s（49.1 分钟）**，`sol FP16` 约 **1670.4 s（27.8 分钟）**，`sol + int8-fp16` 约 **1586.3 s（26.4 分钟）**；其中文本编码 ~7.1 s、Video VAE 解码 **~61.1 s**、Audio VAE ~0.5 s，DiT 20 步占 ~95%。
+- DiT 单步内部（15,413 tokens，90% VSA 稀疏，`METIS_DIT_PROFILE=1`）：`attention` 约 **11.3 s（58%）**，`mlp` 约 **8.1 s（42%）**。
+- 结论：继续压低免训练稀疏保留率已出现回报递减且易损细节，且稀疏注意力无法减少占 42% 的 MLP 耗时；后续“提速且不降画质”应优先围绕**更高质量的少步蒸馏权重/采样器**、**神经隐空间超分**、**学习型稀疏预测器**、**跳过 VAE 解码**及**时间步缓存**展开。
+
+### P0：固定 `mmh3` 引擎已内置 Metal 能力，优先 A/B 验证
+- [ ] **补齐 `LBH-123-AI/Minimax_h3_latent_Upscaler` 神经隐空间超分权重**
+  - 现状：`mmh3-metal/src/latent_upscaler.rs` 已实现该 3D 神经隐空间超分，`src/backend.rs` 也已自动探测 `models/latent_upscale_models/*.safetensors`，但 `assets/checkpoints.json` 尚未收录，导致开启草稿采样时实际回退为双线性隐空间插值。
+  - 调研目标：接入权重后验证「10 草稿 + 3~4 精修 + 神经超分」对比当前「10 草稿 + 6 精修 + 双线性」的清晰度与耗时收益。
+- [ ] **接入 `Veda-Sparse` 学习型 90% 稀疏注意力（`--attention veda` + `--veda-predictor`）**
+  - 现状：`mmh3-metal/src/veda.rs` 与 `mmh3-core/src/dit/veda.rs` 已内置支持（arXiv 2605.30325，默认文件 `veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors`）。
+  - 调研目标：相比免训练 Sol-Attn（~19.1% 保留率），测试学习型 90% 稀疏在 T2VA / FL2VA / Ref2VA 下的画质保真度、端到端加速比以及与 LoRA/蒸馏权重的叠加兼容性。
+- [ ] **暴露 `--sampler renoise` 并评估新一代高保真 4~8 步蒸馏权重**（替代当前清晰度偏软的早期 FastH3 V1 4 步补丁）
+  - 现状：`mmh3-core/src/dit/sampler.rs` 已内置 DMD 多步规则 `Sampler::Renoise`，但 Studio 目前始终默认 `euler`。
+  - 候选权重调研：
+    - **`FastVideo/FastVideo-FastH3-Comfy`（`fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`，~22.1 GB，8 步）**：完整融合的 INT8 ConvRot 权重，可规避 `mmh3` Metal 仅支持 `--lora-mode adapter` 带来的 ~15~20% 运行时 LoRA 开销；需核验 8 步 sigma 调度与 VSA gate 在当前 `mmh3` 中的兼容性。
+    - **`lightx2v/Minimax-H3-Turbo-Fusion` & `HyperFlow`（8 步 LoRA）**：覆盖 T2VA 与 Ref2VA，补齐多模态参考高速高质量档位。
+    - **NVIDIA `dc-ai/AnyFlow2-LoRA-Collections`（AnyFlow 2.0，4 步 LoRA）**：覆盖 T2VA 与 Ref2VA，重点验证 4 步档的细节、人声/口型同步及与 Sol/Veda 的兼容性。
+
+### P1：免 VAE 解码与三段式精修管线调研
+- [ ] **评估 `Lakonik/pi-H3` + `--dwd`（`--schedule pih3 --steps 4`）**
+  - 现状：`mmh3` 已在 Metal 侧内置 `--dwd`（Decoding Without a Decoder）与 `--schedule pih3`，可在 4 步生成的同时直接跳过 ~60 s 的 Video VAE 解码，并允许与 `--attention sol`、`--attention-precision int8-fp16` 组合（不支持 Ref2VA、VSA 与 draft-steps）。
+  - 调研目标：验证转换后的 `pi-H3` 4 步权重在 720p T2VA/FL2VA 上的微纹理、动态连贯度与音画同步是否达到质量基线。
+- [ ] **调研三段式「少步草稿 + 神经隐空间超分 + 3~4 步全分精修」**
+  - 参考社区 `Open-H3-Regenerate` / H3 Super Acceleration 思路，结合 `LBH-123-AI` 神经隐空间超分与少步蒸馏草稿，评估能否将 5 秒 720p/1080p 高质量出片稳定压入 4~7 分钟区间。
+- [ ] **评估 `TaoLiveAIGC/TaoMate-H3`（`--schedule taomate`）**
+  - `mmh3` 已内置 3 步 `taomate` 调度；纯 3 步在大动态场景易损画质，仅作为极速试片或后段轻权重精修备选，不作为高质量默认配方。
+
+### P2：中长期引擎补丁与架构方向
+- [ ] **为 `mmh3-metal` 调研时间步缓存（优先 `MagCache`，其次 `TeaCache`）**
+  - 目标场景：服务坚持使用原版 16~20 步无蒸馏权重的用户，在保守阈值下跳过中间冗余步，同时节省 Attention 与占 42% 耗时的 MLP（预期 1.5×~2.0× 提速，不建议叠加在 4~8 步蒸馏权重上）。
+- [ ] **调研高频加速 LoRA 离线合并重转 INT8 ConvRot，以及 Metal 融合算子更新**
+  - 解决 `mmh3` Metal 强制 `--lora-mode adapter` 的单步开销，并持续跟踪 `mmh3-org/mmh3` 上游（`63594b5` 之后）的新增特性与 Apple Silicon 社区的融合激活量化 MSL Kernel 进展。
+- [ ] **暂缓项记录：`SparkDiffusion` / `SparkStreamer`（`AlibabaResearch/SparkDiffusion`）**
+  - `SparkDiffusion` 的 265× 权重面向 Wan 2.1 / Wan 2.2，与本项目 MiniMax-H3 无关。
+  - `SparkStreamer-H3-33B-158F-4Step-FP8` 基于 MiniMax-H3，但依赖 Linux/CUDA/Triton/vLLM-Omni 与原生 MXFP8 Tensor Core，并将 DiT 改造为分块因果 KV Cache + RoLA 低秩稀疏注意力，**无法直接接入当前 `mmh3 / Metal` 引擎**。
+  - 仅在未来明确立项「Mac 本机 15~60 秒流式长片」或「可选远程 CUDA / vLLM-Omni 推理后端」时，再单独预研 MXFP8→INT8 ConvRot 二次量化保真度以及因果 KV Cache / RoLA Metal Kernel 移植成本。
+
+### 统一评估门槛
+- 所有候选方案须沿用 [质量基线 A/B 记录](./ab_quality_baseline.md) 的同提示词、同 `seed 42`、720p 5 秒对照，统一记录端到端耗时、清晰度、运动量、音轨响度/同步与峰值内存，并在正式引入前逐项核验上游模型与权重的下载及再分发许可。

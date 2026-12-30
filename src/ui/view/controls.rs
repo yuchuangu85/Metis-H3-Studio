@@ -230,6 +230,16 @@ impl Studio {
     pub(super) fn repaint_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if self.form.mode == Mode::Repaint {
             prompt = prompt.child(btn(
+                "outpaint",
+                tr!("ui.outpaint"),
+                self.form.workflow.outpaint,
+                cx,
+                |u, _, cx| {
+                    u.form.workflow.outpaint = !u.form.workflow.outpaint;
+                    cx.notify();
+                },
+            ));
+            prompt = prompt.child(btn(
                 "facefix",
                 tr!("ui.facefix"),
                 self.form.workflow.facefix,
@@ -280,6 +290,13 @@ impl Studio {
                     cx,
                     |u, _, cx| u.generate_outpaint_mask(cx),
                 ));
+            auto = auto.child(btn(
+                "mask-brush",
+                tr!("ui.mask_brush"),
+                self.mask_editor.active,
+                cx,
+                |u, _, cx| u.toggle_mask_editor(cx),
+            ));
             prompt = prompt.child(auto);
             if self.form.workflow.mask.is_some() {
                 prompt = prompt.child(btn(

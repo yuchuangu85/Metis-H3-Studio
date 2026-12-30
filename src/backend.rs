@@ -1,10 +1,12 @@
 //! Engine CLI command construction and shared media-file helpers.
 use crate::model::{AttentionMode, Mode, Request, Settings};
 use std::{
+    collections::HashMap,
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::{Mutex, OnceLock},
 };
 pub const FL: &str = "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors";
 pub const VIGGLE_EDIT: &str = "diffusion_models/viggle_remake_edit_pruned_int8_convrot.safetensors";
@@ -52,6 +54,56 @@ pub fn weight_name(path: &str) -> &str {
 pub fn executable(p: &Path) -> bool {
     p.is_absolute()
         && fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Whether the configured mmh3 usage advertises an option. The pinned engine is
+/// rebuilt with the Studio, but users may point at an older local build: probe once
+/// per engine and cache the answer so new flags fail closed before a render starts.
+pub fn engine_supports(engine: &Path, flag: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<(PathBuf, String), bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (engine.to_path_buf(), flag.to_owned());
+    if let Some(supported) = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
+        .copied()
+    {
+        return supported;
+    }
+    let supported = Command::new(engine)
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout).contains(flag)
+                || String::from_utf8_lossy(&output.stderr).contains(flag)
+        })
+        .unwrap_or(false);
+    cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key, supported);
+    supported
+}
+
+/// Active adapters in application order: the primary slot first, then stacked
+/// adapters. Scales at or below zero disable that adapter without changing slots.
+pub fn active_loras(r: &Request) -> Vec<(PathBuf, f32)> {
+    if !r.lora_enabled {
+        return Vec::new();
+    }
+    let mut loras = Vec::new();
+    if let Some(lora) = &r.lora {
+        let scale = r.advanced.lora_scale.unwrap_or(1.0);
+        if scale > 0.0 {
+            loras.push((lora.clone(), scale));
+        }
+    }
+    for (lora, scale) in &r.advanced.extra_loras {
+        if *scale > 0.0 {
+            loras.push((lora.clone(), *scale));
+        }
+    }
+    loras
 }
 pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
     if r.mode.upscale() {
@@ -194,17 +246,22 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
             c.arg(k).arg(p);
         }
     }
-    if r.lora_enabled {
-        if let Some(lora) = &r.lora
-            && r.advanced.lora_scale.unwrap_or(1.0) > 0.0
-        {
-            c.arg("--lora").arg(lora);
+    let loras = active_loras(r);
+    if loras.len() == 1 {
+        c.arg("--lora")
+            .arg(&loras[0].0)
+            .arg("--lora-strength")
+            .arg(loras[0].1.to_string());
+    } else if loras.len() > 1 {
+        let mut adapters = Vec::with_capacity(loras.len());
+        for (path, scale) in loras {
+            let path = path
+                .to_str()
+                .ok_or_else(|| "LoRA path is not valid UTF-8".to_owned())?;
+            adapters.push((path.to_owned(), scale));
         }
-        for (lora, scale) in &r.advanced.extra_loras {
-            if *scale > 0.0 {
-                c.arg("--lora").arg(lora);
-            }
-        }
+        c.arg("--metis-loras")
+            .arg(serde_json::to_string(&adapters).map_err(|e| e.to_string())?);
     }
     if r.mode == Mode::RefModVideo {
         for (p, n) in std::iter::once((
@@ -248,7 +305,7 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         c.args(["--attention", "sol"]);
         // Repaint can also arrive as TextVideo with a conditioning canvas.
         if r.advanced.sol_turbo
-            && matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
+            && r.mode == Mode::TextVideo
             && r.advanced.source.is_none()
             && r.advanced.mask.is_none()
         {
@@ -266,4 +323,26 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         }
     }
     Ok(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn engine_capability_probe_reads_usage_once() {
+        let path =
+            std::env::temp_dir().join(format!("metis-engine-probe-{}.sh", std::process::id()));
+        std::fs::write(
+            &path,
+            "#!/bin/sh\necho '[--metis-loras JSON] [--metis-window-prompts JSON]'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(engine_supports(&path, "--metis-loras"));
+        assert!(engine_supports(&path, "--metis-window-prompts"));
+        assert!(!engine_supports(&path, "--not-a-real-flag"));
+        std::fs::remove_file(path).unwrap();
+    }
 }

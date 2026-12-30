@@ -32,6 +32,9 @@ pub(in crate::ui) struct PreviewState {
     pub(in crate::ui) image_drag: Option<(f32, f32)>,
     pub(in crate::ui) image_width: Cell<f32>,
     pub(in crate::ui) image_height: Cell<f32>,
+    pub(in crate::ui) compare_width: std::rc::Rc<Cell<f32>>,
+    pub(in crate::ui) compare_source_frame: Option<PathBuf>,
+    pub(in crate::ui) compare_key: Option<PathBuf>,
 }
 
 impl Default for PreviewState {
@@ -55,6 +58,9 @@ impl Default for PreviewState {
             image_drag: None,
             image_width: Cell::new(0.),
             image_height: Cell::new(0.),
+            compare_width: std::rc::Rc::new(Cell::new(0.)),
+            compare_source_frame: None,
+            compare_key: None,
         }
     }
 }

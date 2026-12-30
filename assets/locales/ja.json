@@ -763,5 +763,16 @@
   "audio.pick_replace": "置き換える音声を選択",
   "audio.pick_mix": "ミックスする音声を選択",
   "audio.exporting": "映像を無劣化で再結合し、音声を書き出しています…",
-  "audio.exported": "音声付き動画を書き出しました: {0}"
+  "audio.exported": "音声付き動画を書き出しました: {0}",
+  "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
+  "compare.off": "Single",
+  "mask.preparing": "Preparing mask editor…",
+  "mask.paint": "Paint",
+  "mask.erase": "Erase",
+  "mask.size": "Size",
+  "mask.feather": "Feather",
+  "ui.mask_brush": "Mask brush",
+  "advanced.22": "Outpaint requires a still PNG/JPEG source.",
+  "ui.outpaint": "Outpaint (fit source)"
 }

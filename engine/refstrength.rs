@@ -3,90 +3,9 @@
 use mmh3_core::{json, tensor::Tensor};
 use std::error::Error;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-/// Piecewise-linear strength curve mapping normalized progress `t in [0, 1]`
-/// (either step progress or frame progress) to a reference retention factor in `[0, 1]`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StrengthCurve {
-    points: Vec<(f32, f32)>,
-}
-
-impl StrengthCurve {
-    pub fn constant(value: f32) -> Self {
-        Self {
-            points: vec![(0.0, value.clamp(0.0, 1.0))],
-        }
-    }
-
-    pub fn from_json(value: &json::Value) -> Result<Self> {
-        let arr = value.as_array().ok_or("curve must be an array")?;
-        if arr.is_empty() {
-            return Err("curve must not be empty".into());
-        }
-        let mut points = Vec::with_capacity(arr.len());
-        for item in arr {
-            let pair = item.as_array().ok_or("curve point must be [t, strength]")?;
-            if pair.len() != 2 {
-                return Err("curve point must have length 2".into());
-            }
-            let t = pair[0].as_f64().ok_or("curve t must be a number")? as f32;
-            let s = pair[1].as_f64().ok_or("curve strength must be a number")? as f32;
-            if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&s) {
-                return Err("curve values must be in [0, 1]".into());
-            }
-            points.push((t, s));
-        }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok(Self { points })
-    }
-
-    pub fn eval(&self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        if self.points.len() == 1 || t <= self.points[0].0 {
-            return self.points[0].1;
-        }
-        for pair in self.points.windows(2) {
-            let (t0, s0) = pair[0];
-            let (t1, s1) = pair[1];
-            if t <= t1 {
-                let span = (t1 - t0).max(1e-6);
-                let u = ((t - t0) / span).clamp(0.0, 1.0);
-                return s0 + (s1 - s0) * u;
-            }
-        }
-        self.points.last().unwrap().1
-    }
-}
-
-/// Full RefMod retention configuration supporting both static retention and
-/// optional step/frame curves so references do not over-lock motion.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RefModConfig {
-    pub retention: f32,
-    pub step_curve: Option<StrengthCurve>,
-    pub frame_curve: Option<StrengthCurve>,
-}
-
-impl RefModConfig {
-    pub fn strength_at(&self, step_progress: f32, frame_progress: f32) -> f32 {
-        let step = self
-            .step_curve
-            .as_ref()
-            .map_or(1.0, |c| c.eval(step_progress));
-        let frame = self
-            .frame_curve
-            .as_ref()
-            .map_or(1.0, |c| c.eval(frame_progress));
-        (self.retention * step * frame).clamp(0.0, 1.0)
-    }
-}
-
-pub fn config(m: &json::Value) -> Result<RefModConfig> {
+pub fn retention(m: &json::Value) -> Result<f32> {
     let Some(value) = m.get("refmod_config") else {
-        return Ok(RefModConfig {
-            retention: 1.,
-            step_curve: None,
-            frame_curve: None,
-        });
+        return Ok(1.);
     };
     let parsed;
     let cfg = if let Some(text) = value.as_str() {
@@ -95,42 +14,29 @@ pub fn config(m: &json::Value) -> Result<RefModConfig> {
     } else {
         value
     };
-    let obj = cfg.as_object().ok_or("refmod_config must be an object")?;
-    for (k, _) in obj {
-        if !matches!(k.as_str(), "retention" | "step_curve" | "frame_curve") {
-            return Err(format!("unsupported RefMod config key: {k}").into());
-        }
+    if cfg
+        .as_object()
+        .is_none_or(|v| v.iter().any(|(k, _)| k != "retention"))
+    {
+        return Err(
+            "unsupported RefMod config (frame and step curves require a curve-capable renderer)"
+                .into(),
+        );
     }
-    let retention = match cfg.get("retention") {
-        None => 1.,
-        Some(v) => match v.as_str() {
-            Some("fully_preserved") => 1.,
-            Some("partially_preserved") => 0.7,
-            Some("attribute_transfer") => 0.4,
-            Some("weak_reference") => 0.15,
-            _ => v.as_f64().ok_or("unknown retention preset")? as f32,
-        },
+    let Some(v) = cfg.get("retention") else {
+        return Ok(1.);
     };
-    if !(0.0..=1.).contains(&retention) {
+    let n = match v.as_str() {
+        Some("fully_preserved") => 1.,
+        Some("partially_preserved") => 0.7,
+        Some("attribute_transfer") => 0.4,
+        Some("weak_reference") => 0.15,
+        _ => v.as_f64().ok_or("unknown retention preset")? as f32,
+    };
+    if !(0.0..=1.).contains(&n) {
         return Err("invalid retention".into());
     }
-    let step_curve = cfg
-        .get("step_curve")
-        .map(StrengthCurve::from_json)
-        .transpose()?;
-    let frame_curve = cfg
-        .get("frame_curve")
-        .map(StrengthCurve::from_json)
-        .transpose()?;
-    Ok(RefModConfig {
-        retention,
-        step_curve,
-        frame_curve,
-    })
-}
-
-pub fn retention(m: &json::Value) -> Result<f32> {
-    Ok(config(m)?.retention)
+    Ok(n)
 }
 fn point(index: usize, src: usize, dst: usize) -> (usize, usize, f32) {
     let u = ((index as f32 + 0.5) * src as f32 / dst as f32 - 0.5).clamp(0., (src - 1) as f32);

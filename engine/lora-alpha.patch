@@ -35,3 +35,809 @@ index efe030b..35eae74 100644
                      self.device.supports_tensor_ops(),
                      self.is_int8(layer) && shape[1].is_multiple_of(256),
                  )?,
+--- a/crates/mmh3-metal/kernels/matmul.metal
++++ b/crates/mmh3-metal/kernels/matmul.metal
+@@ -22,6 +22,32 @@
+ // in FP32 it would fill the 32 KB a threadgroup has and slow the product, and in FP16 a LoRA that
+ // adds more than 65504 to an output, as the MLPs of the last blocks can, would add infinity. Its
+ // rounding is a small fraction of the INT8 activations' own.
++// Isolate the optional LoRA matmul in a noinline helper so AGXMetalG17X (macOS 27.3+)
++// compiles mpp_fp16 / mpp_fp16_weights without hitting device constant-eval errors.
++template <int GROUPS>
++[[noinline]] void compute_lora_tile(device float *mid, device half *up, int M, int N, int rank,
++                                    int row, int col, threadgroup bfloat *lora) {
++    constexpr int TM = 128, TN = 64;
++    constexpr auto desc = matmul2d_descriptor(TM, TN, dynamic_length_v<int>, false, true, false);
++    tensor<device float, dextents<int, 2>, tensor_inline> Mid(mid, dextents<int, 2>(rank, M),
++                                                              array<int, 2>{1, rank});
++    tensor<device half, dextents<int, 2>, tensor_inline> Up(up, dextents<int, 2>(rank, N),
++                                                            array<int, 2>{1, rank});
++    auto mt = Mid.slice(0, row);
++    auto ut = Up.slice(0, col);
++    matmul2d<desc, execution_simdgroups<GROUPS>> lora_op;
++    auto added =
++        lora_op.template get_destination_cooperative_tensor<decltype(mt), decltype(ut), float>();
++    lora_op.run(mt, ut, added);
++#pragma unroll
++    for (uint i = 0; i < added.get_capacity(); ++i) {
++        if (added.is_valid_element(i)) {
++            auto xy = added.get_multidimensional_index(i);
++            lora[xy[1] * TN + xy[0]] = bfloat(added[i]);
++        }
++    }
++}
++
+ template <typename Input, typename Weight, typename Accumulator, int GROUPS>
+ void packed_product(device Input *a, device Weight *b, device float *c, device const float *scales,
+                     device const float *outputs, device const float *bias, device float *mid,
+@@ -39,24 +65,7 @@
+     constexpr auto desc = matmul2d_descriptor(TM, TN, dynamic_length_v<int>, false, true, false);
+ 
+     if (flags & ADD_LORA) {
+-        tensor<device float, dextents<int, 2>, tensor_inline> Mid(mid, dextents<int, 2>(rank, M),
+-                                                                  array<int, 2>{1, rank});
+-        tensor<device half, dextents<int, 2>, tensor_inline> Up(up, dextents<int, 2>(rank, N),
+-                                                                array<int, 2>{1, rank});
+-        auto mt = Mid.slice(0, row);
+-        auto ut = Up.slice(0, col);
+-        matmul2d<desc, execution_simdgroups<GROUPS>> lora_op;
+-        auto added =
+-            lora_op
+-                .template get_destination_cooperative_tensor<decltype(mt), decltype(ut), float>();
+-        lora_op.run(mt, ut, added);
+-#pragma unroll
+-        for (uint i = 0; i < added.get_capacity(); ++i) {
+-            if (added.is_valid_element(i)) {
+-                auto xy = added.get_multidimensional_index(i);
+-                lora[xy[1] * TN + xy[0]] = bfloat(added[i]);
+-            }
+-        }
++        compute_lora_tile<GROUPS>(mid, up, M, N, rank, row, col, lora);
+         threadgroup_barrier(mem_flags::mem_threadgroup);
+     }
+ 
+--- a/crates/mmh3-metal/src/model.rs
++++ b/crates/mmh3-metal/src/model.rs
+@@ -3,7 +3,7 @@
+     ops::{Array, Finish, Lora, PackedRows, Packing, convert, dtype_code},
+ };
+ use mmh3_core::{
+-    numeric::f32_to_f16,
++    numeric::{f16_to_f32, f32_to_f16},
+     safetensors::{DType, SafeTensors, TensorInfo, check_int8_convrot},
+     streaming::{Arrangement, Files, UnitReader},
+     tensor::Tensor,
+@@ -1103,23 +1103,34 @@
+                 || alpha.as_ref().is_some_and(|a| a.data.len() != 1 || !a.data[0].is_finite())
+             {
+                 return Err(Error::new(format!("LoRA does not fit {layer}")));
+-            }
+-
+-            if self.adapters.contains_key(layer) {
+-                return Err(Error::new(format!("{layer} already has a LoRA")));
+             }
+ 
+-            adapters.push((
+-                layer.to_owned(),
+-                Adapter::new(
++            let scale = strength * alpha.map_or(down.shape[0] as f32, |a| a.data[0]) / down.shape[0] as f32;
++            let half = self.device.supports_tensor_ops();
++            let convrot = self.is_int8(layer) && shape[1].is_multiple_of(256);
++            let adapter = match self.adapters.get(layer) {
++                Some(existing) => stack_adapter(
+                     &self.device,
++                    existing,
++                    &down.data,
++                    down.shape[0],
++                    down.shape[1],
++                    &up.data,
++                    up.shape[0],
++                    scale,
++                    half,
++                    convrot,
++                )?,
++                None => Adapter::new(
++                    &self.device,
+                     (&down.data, down.shape[0], down.shape[1]),
+                     (&up.data, up.shape[0], up.shape[1]),
+-                    strength * alpha.map_or(down.shape[0] as f32, |a| a.data[0]) / down.shape[0] as f32,
+-                    self.device.supports_tensor_ops(),
+-                    self.is_int8(layer) && shape[1].is_multiple_of(256),
++                    scale,
++                    half,
++                    convrot,
+                 )?,
+-            ));
++            };
++            adapters.push((layer.to_owned(), adapter));
+         }
+ 
+         let count = adapters.len();
+@@ -1128,6 +1139,54 @@
+     }
+ }
+ 
++/// Adds a new low-rank term to an existing adapter for the same layer by stacking
++/// their ranks: `B_new A_new + B_old A_old = [B_old B_new] [A_old; A_new]`.
++#[allow(clippy::too_many_arguments)]
++fn stack_adapter(
++    device: &Device,
++    existing: &Adapter,
++    new_down: &[f32],
++    new_rank: usize,
++    inputs: usize,
++    new_up: &[f32],
++    outputs: usize,
++    new_scale: f32,
++    half: bool,
++    convrot: bool,
++) -> Result<Adapter> {
++    let (old_down, old_up, old_rank) = match existing {
++        Adapter::Fp32 { down, up, scale } => {
++            (down.to_f32()?, up.to_f32()?.into_iter().map(|v| v * *scale).collect::<Vec<_>>(), down.rows)
++        }
++        Adapter::Fp16 { down, up, rank, .. } => {
++            let down = down.to_bytes()?;
++            let up = up.to_bytes()?;
++            (
++                down.chunks_exact(2).map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]]))).collect::<Vec<_>>(),
++                up.chunks_exact(2).map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]]))).collect::<Vec<_>>(),
++                *rank,
++            )
++        }
++    };
++    let total_rank = old_rank + new_rank;
++    let mut down = Vec::with_capacity(total_rank * inputs);
++    down.extend_from_slice(&old_down);
++    down.extend_from_slice(new_down);
++    let mut up = Vec::with_capacity(outputs * total_rank);
++    for row in 0..outputs {
++        up.extend_from_slice(&old_up[row * old_rank..(row + 1) * old_rank]);
++        up.extend(new_up[row * new_rank..(row + 1) * new_rank].iter().map(|v| v * new_scale));
++    }
++    Adapter::new(
++        device,
++        (&down, total_rank, inputs),
++        (&up, outputs, total_rank),
++        1.0,
++        half,
++        convrot,
++    )
++}
++
+ /// `keep`, ranges of `source`'s rows of `row_bytes` each, copied out end to end. The rows of one
+ /// range are contiguous, so this is one copy per range rather than one per row.
+ fn gather_rows(
+--- a/src/bin/mmh3/main.rs
++++ b/src/bin/mmh3/main.rs
+@@ -14,7 +14,7 @@
+                 [--reference-audio FILE]... [--reference-video FILE]...
+                 [--schedule uniform|taomate|pih3] [--steps N] [--sampler euler|renoise] [--draft-steps N] [--seed N] [--shift-video X] [--shift-audio X]
+                 [--dit FILE] [--video-vae FILE] [--audio-vae FILE] [--text-encoder FILE] [--latent-upscaler FILE]
+-                [--patch FILE | --dwd FILE] [--lora FILE] [--lora-strength X] [--lora-mode adapter|merge] [--attention dense|sol|vsa] [--attention-precision bf16|int8-fp8] [--linear-precision int8|nvfp4] [--sparse-tau X] [--sparse-start X] [--vsa-sparsity X]
++                [--patch FILE | --dwd FILE] [--lora FILE] [--lora-strength X] [--metis-loras JSON] [--metis-window-prompts JSON] [--lora-mode adapter|merge] [--attention dense|sol|vsa] [--attention-precision bf16|int8-fp8] [--linear-precision int8|nvfp4] [--sparse-tau X] [--sparse-start X] [--vsa-sparsity X]
+                 [--devices CARD,CARD...] [--worker HOST[:PORT] [--worker-units UNITS]]...
+                 [--local-worker [--worker-units UNITS]] [--token FILE] [--consistent] [--vram-budget GB]
+                 [--ffmpeg [FFMPEG_ARGUMENTS...]]
+--- a/src/generation.rs
++++ b/src/generation.rs
+@@ -50,6 +50,7 @@
+     "metis-pins",
+     "metis-keyframe-until",
+     "metis-joint-window",
++    "metis-window-prompts",
+     #[cfg(feature = "metal")]
+     "metis-overlap",
+     #[cfg(feature = "metal")]
+@@ -75,6 +76,7 @@
+     "lora",
+     "lora-strength",
+     "lora-mode",
++    "metis-loras",
+     "worker",
+     "worker-units",
+     "token",
+@@ -717,6 +719,30 @@
+         (None, Some(path)) => Some(std::fs::read_to_string(path)?),
+         (None, None) => None,
+         _ => return Err("pass either --prompt or --prompt-file".into()),
++    };
++    let window_prompts = match options.get("metis-window-prompts") {
++        Some(raw) => {
++            if !options.contains_key("metis-joint-window") {
++                return Err("--metis-window-prompts requires --metis-joint-window".into());
++            }
++            let value = mmh3_core::json::parse(raw)?;
++            let items = value
++                .as_array()
++                .ok_or("--metis-window-prompts must be a JSON array")?;
++            let mut prompts = Vec::with_capacity(items.len());
++            for item in items {
++                prompts.push(
++                    item.as_str()
++                        .ok_or("--metis-window-prompts must contain strings")?
++                        .to_owned(),
++                );
++            }
++            if prompts.len() < 2 {
++                return Err("--metis-window-prompts needs at least two prompts".into());
++            }
++            Some(prompts)
++        }
++        None => None,
+     };
+     // The prompt holds the keyframes or the references, whichever the settings have.
+     let remake = matches!(options.get("schedule").copied(),Some("metis-viggle-swap"|"metis-viggle-edit"));
+@@ -797,145 +823,165 @@
+         DIT_FILE
+     };
+     // A prompt of plain text goes to a worker, which reads nothing ahead for it.
+-    let prompt_on_worker =
+-        prompt.is_some() && options.get("context").is_none() && prompt_references.is_empty();
++    let prompt_on_worker = prompt.is_some()
++        && options.get("context").is_none()
++        && prompt_references.is_empty()
++        && window_prompts.is_none();
+     #[allow(unused_mut)]
+     let (mut prepared_workers, encoding_slots) =
+         prepare_workers(settings, options, dit_file, prompt_on_worker);
+ 
+-    let encode_context = || -> Result<(Tensor, Vec<mmh3_core::dit::timestep::Modality>), String> {
+-        #[allow(unused_mut)]
+-        let mut context_modalities = Vec::new();
+-        let encode = || -> Result<Tensor, Box<dyn Error>> {
+-            Ok(match (prompt, options.get("context")) {
+-                (Some(prompt), None) => {
+-                    let started = Instant::now();
+-                    // A worker that holds the text encoder spares this machine 27 GB and the load, but only
+-                    // for a prompt of plain text: pictures and clips still go through the vision tower here.
+-                    if prompt_references.is_empty()
+-                        && let Some(context) =
+-                            encode_on_worker(settings, &text_ids(&prompt))?
+-                    {
+-                        println!(
+-                            "encoded {} prompt tokens on a worker in {:.1} s",
+-                            context.shape[0],
+-                            started.elapsed().as_secs_f64()
+-                        );
+-                        context
++    let encode_context = || -> Result<Vec<(Tensor, Vec<mmh3_core::dit::timestep::Modality>)>, String> {
++        let encode = || -> Result<Vec<(Tensor, Vec<mmh3_core::dit::timestep::Modality>)>, Box<dyn Error>> {
++            if let Some(path) = options.get("context") {
++                if prompt.is_some() {
++                    return Err("pass a prompt or --context, not both".into());
++                }
++                if window_prompts.is_some() {
++                    return Err("--metis-window-prompts needs --prompt, not --context".into());
++                }
++                let file = SafeTensors::open(Path::new(path))?;
++                let mut context = Tensor::load(
++                    &file,
++                    file.get("context")
++                        .ok_or("the context file has no context tensor")?,
++                )?;
++                if context.shape.len() == 3 && context.shape[0] == 1 {
++                    context.shape.remove(0);
++                }
++                return Ok(vec![(context, Vec::new())]);
++            }
++            let Some(base_prompt) = prompt.as_deref() else {
++                return Err("pass a prompt or --context, not both".into());
++            };
++            let beats: Vec<String> = match &window_prompts {
++                Some(beats) => beats.clone(),
++                None => vec![base_prompt.to_owned()],
++            };
++            let started = Instant::now();
++            // A worker that holds the text encoder spares this machine 27 GB and the load, but only
++            // for a single prompt of plain text: pictures and clips still go through the vision tower here.
++            if beats.len() == 1
++                && prompt_references.is_empty()
++                && let Some(context) = encode_on_worker(settings, &text_ids(&beats[0]))?
++            {
++                println!(
++                    "encoded {} prompt tokens on a worker in {:.1} s",
++                    context.shape[0],
++                    started.elapsed().as_secs_f64()
++                );
++                return Ok(vec![(context, Vec::new())]);
++            }
++            #[cfg(not(any(feature = "cuda", feature = "metal")))]
++            return Err(
++                "this build encodes no prompt of its own: name a worker that holds the text encoder with --worker"
++                    .into(),
++            );
++            #[cfg(any(feature = "cuda", feature = "metal"))]
++            {
++                let path = option_path(options, "text-encoder", TEXT_ENCODER_FILE)?;
++                #[cfg(feature = "metal")]
++                let prompt_prec = options.get("attention-precision").copied().unwrap_or("");
++                #[cfg(feature = "metal")]
++                let mut cached: Vec<Option<Tensor>> = if prompt_references.is_empty() {
++                    beats
++                        .iter()
++                        .map(|beat| crate::metis_session::cached_prompt(&path, prompt_prec, beat))
++                        .collect()
++                } else {
++                    vec![None; beats.len()]
++                };
++                #[cfg(not(feature = "metal"))]
++                let mut cached: Vec<Option<Tensor>> = vec![None; beats.len()];
++                if prompt_references.is_empty() && cached.iter().all(Option::is_some) {
++                    println!(
++                        "Metis local session: reused {} cached prompt context(s)",
++                        cached.len()
++                    );
++                    return Ok(cached
++                        .into_iter()
++                        .map(|context| (context.unwrap(), Vec::new()))
++                        .collect());
++                }
++                let file = SafeTensors::open(Path::new(&path))?;
++                #[allow(unused_mut)]
++                let mut encoder = TextEncoder::load_fitting(&file)?;
++                #[cfg(feature = "metal")]
++                encoder.set_precision(
++                    crate::metal::default_linear_precision(),
++                    crate::metal::attention_precision(options)?,
++                )?;
++                // One prompt reads every layer once, so a Mac that streams the encoder keeps none back.
++                #[cfg(feature = "metal")]
++                encoder.read_once();
++                let contexts = if prompt_references.is_empty() {
++                    let mut out = Vec::with_capacity(beats.len());
++                    for (index, beat) in beats.iter().enumerate() {
++                        let context = if let Some(context) = cached[index].take() {
++                            context
++                        } else {
++                            let ids = text_ids(beat);
++                            let context = encoder.encode(&ids, &[])?.context;
++                            #[cfg(feature = "metal")]
++                            crate::metis_session::cache_prompt(&path, prompt_prec, beat, &context);
++                            context
++                        };
++                        out.push((context, Vec::new()));
++                    }
++                    out
++                } else {
++                    use mmh3_core::vision::vision_prompt;
++                    #[cfg(feature = "cuda")]
++                    use mmh3_cuda::vision::CudaVisionEncoder as VisionEncoder;
++                    #[cfg(feature = "metal")]
++                    use mmh3_metal::vision::MetalVisionEncoder as VisionEncoder;
++
++                    // One embedding per vision block: the pictures, then the pairs of every clip.
++                    // The tower is gone before the prompt encodes, since a Mac that streams the
++                    // text encoder keeps back what the free memory allows.
++                    let embeddings = if pictures.is_empty() && clip_blocks.is_empty() {
++                        Vec::new()
+                     } else {
+-                        // The prompt is the one thing a machine that runs no block still cannot do
+-                        // for itself, so a build with no backend asks for a worker by name.
+-                        #[cfg(not(any(feature = "cuda", feature = "metal")))]
+-                        return Err(
+-                            "this build encodes no prompt of its own: name a worker that \
+-                                    holds the text encoder with --worker"
+-                                .into(),
+-                        );
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+-                        let path = option_path(options, "text-encoder", TEXT_ENCODER_FILE)?;
+-                        #[cfg(feature = "metal")]
+-                        let prompt_prec = options.get("attention-precision").copied().unwrap_or("");
+-                        #[cfg(feature = "metal")]
+-                        if prompt_references.is_empty()
+-                            && let Some(context) =
+-                                crate::metis_session::cached_prompt(&path, prompt_prec, &prompt)
+-                        {
+-                            println!(
+-                                "Metis local session: reused prompt context ({} tokens)",
+-                                context.shape[0]
+-                            );
+-                            return Ok(context);
+-                        }
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+-                        let file = SafeTensors::open(Path::new(&path))?;
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+                         #[allow(unused_mut)]
+-                        let mut encoder = TextEncoder::load_fitting(&file)?;
++                        let mut vision = VisionEncoder::load(&file)?;
+                         #[cfg(feature = "metal")]
+-                        encoder.set_precision(
++                        vision.set_precision(
+                             crate::metal::default_linear_precision(),
+                             crate::metal::attention_precision(options)?,
+                         )?;
+-                        // One prompt reads every layer once, so a Mac that streams the encoder
+-                        // keeps none of its layers back.
+-                        #[cfg(feature = "metal")]
+-                        encoder.read_once();
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+-                        let context = if prompt_references.is_empty() {
+-                            let ids = text_ids(&prompt);
+-                            let context = encoder.encode(&ids, &[])?.context;
+-                            #[cfg(feature = "metal")]
+-                            crate::metis_session::cache_prompt(&path, prompt_prec, &prompt, &context);
+-                            context
+-                        } else {
+-                            {
+-                                use mmh3_core::vision::vision_prompt;
+-                                #[cfg(feature = "cuda")]
+-                                use mmh3_cuda::vision::CudaVisionEncoder as VisionEncoder;
+-                                #[cfg(feature = "metal")]
+-                                use mmh3_metal::vision::MetalVisionEncoder as VisionEncoder;
+-
+-                                // One embedding per vision block: the pictures, then the pairs of every clip.
+-                                // The tower is gone before the prompt encodes, since a Mac that streams
+-                                // the text encoder keeps back what the free memory allows.
+-                                let embeddings = if pictures.is_empty() && clip_blocks.is_empty() {
+-                                    Vec::new()
+-                                } else {
+-                                    #[allow(unused_mut)]
+-                                    let mut vision = VisionEncoder::load(&file)?;
+-                                    #[cfg(feature = "metal")]
+-                                    vision.set_precision(
+-                                        crate::metal::default_linear_precision(),
+-                                        crate::metal::attention_precision(options)?,
+-                                    )?;
+-                                    let mut embeddings = pictures
+-                                        .iter()
+-                                        .map(|picture| vision.encode(picture))
+-                                        .collect::<Result<Vec<_>, _>>()?;
+-                                    for blocks in &clip_blocks {
+-                                        for pair in blocks.chunks(2) {
+-                                            embeddings
+-                                                .push(vision.encode_frames(&pair[0], &pair[1])?);
+-                                        }
+-                                    }
+-                                    embeddings
+-                                };
+-                                let prompt =
+-                                    vision_prompt(&Tokenizer::h3(), &prompt, &prompt_references);
+-                                context_modalities = prompt.modalities.clone();
+-                                encoder.encode_prompt(&prompt, &embeddings, &[])?.context
++                        let mut embeddings = pictures
++                            .iter()
++                            .map(|picture| vision.encode(picture))
++                            .collect::<Result<Vec<_>, _>>()?;
++                        for blocks in &clip_blocks {
++                            for pair in blocks.chunks(2) {
++                                embeddings.push(vision.encode_frames(&pair[0], &pair[1])?);
+                             }
+-                        };
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+-                        println!(
+-                            "encoded {} prompt tokens with {} pictures, {} clips and {} sounds in {:.1} s",
+-                            context.shape[0],
+-                            pictures.len(),
+-                            if remake { 1 } else { settings.clips.len() },
+-                            settings.sounds.len(),
+-                            started.elapsed().as_secs_f64()
+-                        );
+-                        #[cfg(any(feature = "cuda", feature = "metal"))]
+-                        context
+-                    }
+-                }
+-                (None, Some(path)) => {
+-                    let file = SafeTensors::open(Path::new(path))?;
+-                    let mut context = Tensor::load(
+-                        &file,
+-                        file.get("context")
+-                            .ok_or("the context file has no context tensor")?,
+-                    )?;
+-                    if context.shape.len() == 3 && context.shape[0] == 1 {
+-                        context.shape.remove(0);
+-                    }
+-                    context
+-                }
+-                _ => return Err("pass a prompt or --context, not both".into()),
+-            })
++                        }
++                        embeddings
++                    };
++                    let mut out = Vec::with_capacity(beats.len());
++                    for beat in &beats {
++                        let prompt = vision_prompt(&Tokenizer::h3(), beat, &prompt_references);
++                        let modalities = prompt.modalities.clone();
++                        let context = encoder.encode_prompt(&prompt, &embeddings, &[])?.context;
++                        out.push((context, modalities));
++                    }
++                    out
++                };
++                println!(
++                    "encoded {} prompt beat(s) ({} tokens each) with {} pictures, {} clips and {} sounds in {:.1} s",
++                    contexts.len(),
++                    contexts.first().map_or(0, |(context, _)| context.shape[0]),
++                    pictures.len(),
++                    if remake { 1 } else { settings.clips.len() },
++                    settings.sounds.len(),
++                    started.elapsed().as_secs_f64()
++                );
++                Ok(contexts)
++            }
+         };
+-        let context = encode().map_err(|error| error.to_string())?;
+-        Ok((context, context_modalities))
++        encode().map_err(|error| error.to_string())
+     };
+     // A run that hands every step to its workers needs the DiT's shape and none of the weights
+     // behind it. Opening a checkpoint maps the file, so this costs the header pages and nothing.
+@@ -945,8 +991,8 @@
+     // The prompt is encoded before the DiT is read, so the text encoder is gone by the time the
+     // DiT arrives and the device holds one checkpoint at a time. The pictures, clips and sounds
+     // encode in between, so that a DiT that does not fit keeps back what they leave free.
+-    let (context, context_modalities) =
+-        encode_context().map_err(|error| -> Box<dyn Error> { error.into() })?;
++    let prompt_contexts = encode_context().map_err(|error| -> Box<dyn Error> { error.into() })?;
++    let (context, context_modalities) = prompt_contexts[0].clone();
+     if options.contains_key("context") && !prompt_references.is_empty() {
+         return Err("keyframes and references need a prompt, not --context".into());
+     }
+@@ -1112,6 +1158,17 @@
+         if settings.draft_steps!=0 || dwd || !settings.workers.is_empty() || locks.video.is_some() || locks.audio.is_some(){return Err("joint windows require local unmasked sampling".into())}
+         Some(crate::metis_window::Plan::new(shape,option_number(options,"metis-joint-window",0)?,option_number(options,"metis-overlap",0)?)?)
+     }else{None};
++    #[cfg(feature="metal")]
++    if prompt_contexts.len() > 1 {
++        let plan = joint.as_ref().ok_or("--metis-window-prompts requires --metis-joint-window")?;
++        if plan.len() != prompt_contexts.len() {
++            return Err(format!(
++                "--metis-window-prompts has {} prompts but the joint plan has {} windows",
++                prompt_contexts.len(),
++                plan.len()
++            ).into());
++        }
++    }
+     let sparse = sparse_attention(options, gated)?;
+     let schedule = &settings.schedule;
+     prepare_after_prompt(&mut prepared_workers, &encoding_slots, options, dit_file);
+@@ -1171,10 +1228,17 @@
+             dit = Some(load_dit(options, "dit", dit_file)?);
+         }
+         #[cfg(feature = "metal")]
+-        let prepared = match &dit {
+-            Some(dit) => Some(dit.prepare_text(&context)?),
++        let prepared_prompts = match &dit {
++            Some(dit) => Some(
++                prompt_contexts
++                    .iter()
++                    .map(|(context, _)| dit.prepare_text(context))
++                    .collect::<Result<Vec<_>, _>>()?,
++            ),
+             None => None,
+         };
++        #[cfg(feature = "metal")]
++        let prepared = prepared_prompts.as_ref().and_then(|prompts| prompts.first());
+         for step in phase {
+             let started = Instant::now();
+             #[cfg(feature="metal")]
+@@ -1240,7 +1304,6 @@
+                         #[cfg(feature = "metal")]
+                         let outputs = {
+                             let prepared = prepared
+-                                .as_ref()
+                                 .ok_or("a step to take here and no DiT to take it")?;
+                             if dwd && step + 1 == steps {
+                                 let (outputs, features) =
+@@ -1248,7 +1311,21 @@
+                                 video_features = Some(features);
+                                 outputs
+                             } else {
+-                                if let Some(plan)=&joint { plan.forward(prepared,&inputs,step_sparse.as_ref())? }else if locks.video.is_some() || locks.audio.is_some(){
++                                if let Some(plan)=&joint {
++                                    if prompt_contexts.len() > 1 {
++                                        let contexts: Vec<(&Tensor, &[mmh3_core::dit::timestep::Modality])> =
++                                            prompt_contexts
++                                                .iter()
++                                                .map(|(context, modalities)| (context, modalities.as_slice()))
++                                                .collect();
++                                        let models = prepared_prompts
++                                            .as_ref()
++                                            .ok_or("no prepared prompts for joint windows")?;
++                                        plan.forward_with_contexts(models, &inputs, step_sparse.as_ref(), &contexts)?
++                                    } else {
++                                        plan.forward(prepared,&inputs,step_sparse.as_ref())?
++                                    }
++                                }else if locks.video.is_some() || locks.audio.is_some(){
+                                     let rows=locks.rows(&settings.shape,threshold);
+                                     prepared.forward_pinned(&inputs,step_sparse.as_ref(),&rows.0,&rows.1)?
+                                 }else{prepared.forward(&inputs,&[],step_sparse.as_ref())?}
+@@ -1609,10 +1686,8 @@
+     let file = SafeTensors::open(std::path::Path::new(&path))?;
+     let config = DitConfig::of(&file, "").map_err(|error| format!("reading {path}: {error}"))?;
+     let mut gated = DitConfig::gated(&file, "");
+-    for name in ["patch", "lora"] {
+-        if let Some(path) = crate::models::model_file(options, name, &["patches", "loras"])?
+-            && let Ok(file) = SafeTensors::open(std::path::Path::new(&path))
+-        {
++    for (path, _, _) in crate::models::adapter_files(options)? {
++        if let Ok(file) = SafeTensors::open(std::path::Path::new(&path)) {
+             // A patch names the DiT's tensors under the prefix the backends strip as they apply
+             // one, so its gates are only there.
+             gated = gated || DitConfig::gated(&file, "diffusion_model.");
+@@ -1956,27 +2031,11 @@
+ fn session_adapters(
+     options: &HashMap<&str, &str>,
+ ) -> Result<Vec<mmh3_core::worker::Adapter>, Box<dyn Error>> {
+-    use crate::models::model_file;
+     use mmh3_core::worker::Adapter;
+ 
+     let mut adapters = Vec::new();
+-    // A patch applies as adapters at full strength, before the LoRA.
+-    let wanted = [
+-        (
+-            model_file(options, "patch", &["patches", "loras"])?,
+-            1.0,
+-            "adapter",
+-        ),
+-        (
+-            model_file(options, "lora", &["loras"])?,
+-            option_float(options, "lora-strength", 1.0)?,
+-            options.get("lora-mode").copied().unwrap_or("adapter"),
+-        ),
+-    ];
+-    for (path, strength, mode) in wanted {
+-        let Some(path) = path else {
+-            continue;
+-        };
++    // A patch applies as adapters at full strength, before the LoRAs.
++    for (path, strength, mode) in crate::models::adapter_files(options)? {
+         adapters.push(Adapter {
+             digest: crate::worker::digest(&SafeTensors::open(Path::new(&path))?),
+             strength,
+--- a/src/image.rs
++++ b/src/image.rs
+@@ -253,6 +253,7 @@
+             "lora",
+             "lora-strength",
+             "lora-mode",
++            "metis-loras",
+         ],
+         &["consistent"],
+         USAGE,
+@@ -1053,27 +1054,11 @@
+ fn wanted_adapters(
+     options: &std::collections::HashMap<&str, &str>,
+ ) -> Result<Adapters, Box<dyn Error>> {
+-    use crate::models::model_file;
+     use mmh3_core::worker::Adapter;
+ 
+-    let wanted = [
+-        (
+-            model_file(options, "patch", &["patches", "loras"])?,
+-            1.0,
+-            "adapter",
+-        ),
+-        (
+-            model_file(options, "lora", &["loras"])?,
+-            option_float(options, "lora-strength", 1.0)?,
+-            options.get("lora-mode").copied().unwrap_or("adapter"),
+-        ),
+-    ];
+     let mut adapters = Vec::new();
+-    for (path, strength, mode) in wanted {
+-        let Some(path) = path else {
+-            continue;
+-        };
+-        let mode = match mode {
++    for (path, strength, mode) in crate::models::adapter_files(options)? {
++        let mode = match mode.as_str() {
+             "adapter" => Adapter::ADAPTER,
+             "merge" => Adapter::MERGE,
+             other => {
+--- a/src/metal.rs
++++ b/src/metal.rs
+@@ -1,6 +1,5 @@
+ //! Application-level selection and validation of the Metal backend.
+ use crate::{
+-    cli::option_float,
+     models::{model_file, option_path},
+ };
+ use mmh3_core::dit::veda::{VEDA_PREDICTOR_FILE, VedaPredictor};
+@@ -135,12 +134,9 @@
+             predictor.keep_ratio
+         );
+     }
+-    if let Some(path) = model_file(options, "lora", &["loras"])? {
+-        let count = dit.add_lora(
+-            &SafeTensors::open(Path::new(&path))?,
+-            option_float(options, "lora-strength", 1.0)?,
+-        )?;
+-        println!("added {count} LoRA adapters from {path}");
++    for (path, strength) in crate::models::lora_adapters(options)? {
++        let count = dit.add_lora(&SafeTensors::open(Path::new(&path))?, strength)?;
++        println!("added {count} LoRA adapters from {path} at strength {strength}");
+     }
+ 
+     println!(
+--- a/src/models.rs
++++ b/src/models.rs
+@@ -77,9 +77,8 @@
+             predictor.keep_ratio
+         );
+     }
+-    if let Some(lora) = model_file(options, "lora", &["loras"])? {
++    for (lora, strength) in lora_adapters(options)? {
+         let started = Instant::now();
+-        let strength = option_float(options, "lora-strength", 1.0)?;
+         let mode = match options.get("lora-mode").copied().unwrap_or("adapter") {
+             "adapter" => mmh3_cuda::dit::LoraMode::Adapter,
+             "merge" => mmh3_cuda::dit::LoraMode::Merge,
+@@ -334,6 +333,78 @@
+     }
+ }
+ 
++/// LoRA files and their strengths in application order. The Studio sends all active
++/// adapters through `--metis-loras <JSON>` so per-adapter alpha values survive; the
++/// older single `--lora FILE --lora-strength X` form stays supported.
++pub(crate) fn lora_adapters(
++    options: &HashMap<&str, &str>,
++) -> Result<Vec<(String, f32)>, Box<dyn Error>> {
++    if let Some(raw) = options.get("metis-loras") {
++        if options.contains_key("lora") {
++            return Err("pass either --lora or --metis-loras, not both".into());
++        }
++        let parsed = mmh3_core::json::parse(raw)?;
++        let entries = parsed
++            .as_array()
++            .ok_or("--metis-loras must be a JSON array of [path, strength]")?;
++        let mut adapters = Vec::with_capacity(entries.len());
++        for entry in entries {
++            let pair = entry
++                .as_array()
++                .filter(|pair| pair.len() == 2)
++                .ok_or("--metis-loras entries must be [path, strength]")?;
++            let name = pair[0]
++                .as_str()
++                .ok_or("--metis-loras path must be a string")?;
++            let strength = pair[1]
++                .as_f64()
++                .ok_or("--metis-loras strength must be a number")? as f32;
++            if !strength.is_finite() {
++                return Err("--metis-loras strength must be finite".into());
++            }
++            let path = if Path::new(name).exists() {
++                name.to_owned()
++            } else {
++                models_directory(options)
++                    .and_then(|models| {
++                        ["loras", "patches"]
++                            .iter()
++                            .map(|directory| models.join(directory).join(name))
++                            .find(|path| path.exists())
++                    })
++                    .ok_or_else(|| {
++                        format!(
++                            "--metis-loras {name}: no such file, and none in the models directory's loras or patches"
++                        )
++                    })?
++                    .to_string_lossy()
++                    .into_owned()
++            };
++            adapters.push((path, strength));
++        }
++        return Ok(adapters);
++    }
++    match model_file(options, "lora", &["loras"])? {
++        Some(path) => Ok(vec![(path, option_float(options, "lora-strength", 1.0)?)]),
++        None => Ok(Vec::new()),
++    }
++}
++
++/// Every adapter file a run applies, in order: the patch first, then each LoRA.
++pub(crate) fn adapter_files(
++    options: &HashMap<&str, &str>,
++) -> Result<Vec<(String, f32, String)>, Box<dyn Error>> {
++    let mut adapters = Vec::new();
++    if let Some(path) = model_file(options, "patch", &["patches", "loras"])? {
++        adapters.push((path, 1.0, "adapter".to_owned()));
++    }
++    let mode = options.get("lora-mode").copied().unwrap_or("adapter").to_owned();
++    for (path, strength) in lora_adapters(options)? {
++        adapters.push((path, strength, mode.clone()));
++    }
++    Ok(adapters)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

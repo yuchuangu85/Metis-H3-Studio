@@ -65,7 +65,7 @@ impl Mode {
     }
 
     pub fn supports_draft_steps(self) -> bool {
-        matches!(self, Self::TextVideo | Self::Image | Self::FirstLast)
+        matches!(self, Self::TextVideo | Self::Image)
     }
 
     /// Total raw inputs, including the legacy source field for RefMod baking.

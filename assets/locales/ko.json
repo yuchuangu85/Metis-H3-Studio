@@ -763,5 +763,16 @@
   "audio.pick_replace": "교체할 오디오 트랙 선택",
   "audio.pick_mix": "믹스할 오디오 트랙 선택",
   "audio.exporting": "영상 재인코딩 없이 오디오를 내보내는 중…",
-  "audio.exported": "오디오가 적용된 영상을 내보냈습니다: {0}"
+  "audio.exported": "오디오가 적용된 영상을 내보냈습니다: {0}",
+  "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
+  "compare.off": "Single",
+  "mask.preparing": "Preparing mask editor…",
+  "mask.paint": "Paint",
+  "mask.erase": "Erase",
+  "mask.size": "Size",
+  "mask.feather": "Feather",
+  "ui.mask_brush": "Mask brush",
+  "advanced.22": "Outpaint requires a still PNG/JPEG source.",
+  "ui.outpaint": "Outpaint (fit source)"
 }

@@ -79,7 +79,7 @@ impl Studio {
         )
     }
 
-    pub(super) fn duration_options() -> SearchableVec<DurationChoice> {
+    pub(super) fn duration_options(family: ModelFamily) -> SearchableVec<DurationChoice> {
         SearchableVec::new(
             crate::timed::DURATIONS
                 .into_iter()
@@ -90,7 +90,7 @@ impl Studio {
                     } else {
                         tr!("ui.seconds", @sec = seconds).into()
                     },
-                    disabled: false,
+                    disabled: family == ModelFamily::LtxVideo && seconds > crate::ltx::MAX_SECONDS,
                 })
                 .chain(std::iter::once(DurationChoice {
                     value: "custom".to_owned(),

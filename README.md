@@ -96,12 +96,15 @@ Requires Apple Silicon macOS, Xcode, Python 3, and Rust. From the repository roo
 ./scripts/package-app.sh                 # DMG, PKG, and SHA-256
 open "dist/Metis H3 Studio.app"
 "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
 
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
 The first build downloads Cargo dependencies and the mmh3 source. Running `cargo run` alone does not bundle the engine; select an engine in Engine & Models or set `METIS_MMH3` and `MMH3_MODELS` before first launch. Use `METIS_STUDIO_HOME` for isolated tests. See the [technical notes](./docs/technical-notes.md) and [.github/workflows/](.github/workflows/) for additional build and CI details.
+
+`--render-batch` accepts a single `[settings, request]` pair, an array of entries, or object entries with `settings`, `request`, and optional `out`. It prints one JSON status line per item on stdout, forwards engine/FFmpeg logs to stderr, refuses to overwrite an existing output, and removes each item's isolated scratch directory.
 
 ## Acknowledgements
 

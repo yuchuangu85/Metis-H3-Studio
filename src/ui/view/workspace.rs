@@ -17,7 +17,7 @@ use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, DragMoveEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, ScrollHandle,
+    MouseUpEvent, Pixels, ScrollHandle,
 };
 use std::{cell::Cell, rc::Rc};
 

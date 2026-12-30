@@ -75,6 +75,7 @@ pub(crate) fn take(
                             | "last-frame"
                             // Window geometry changes the sampling plan, not the loaded weights.
                             | "metis-joint-window"
+                            | "metis-window-prompts"
                             | "metis-overlap"
                             | "metis-tail-in"
                             | "metis-tail-out"

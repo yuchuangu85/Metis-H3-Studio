@@ -81,7 +81,11 @@ impl Plan {
         i: &DitInputs,
         sparse: Option<&SparseAttention>,
     ) -> Result<DitOutput> {
-        self.forward_with_contexts(model, i, sparse, &[])
+        self.forward_with_contexts(std::slice::from_ref(model), i, sparse, &[])
+    }
+
+    pub fn len(&self) -> usize {
+        self.windows.len()
     }
 
     /// Evaluate all windows on one shared noisy timeline. When `window_contexts`
@@ -89,21 +93,27 @@ impl Plan {
     /// the number of windows so each window can condition on its own prompt beat.
     pub fn forward_with_contexts(
         &self,
-        model: &PreparedText<'_>,
+        models: &[PreparedText<'_>],
         i: &DitInputs,
         sparse: Option<&SparseAttention>,
         window_contexts: &[(&Tensor, &[Modality])],
     ) -> Result<DitOutput> {
-        if !window_contexts.is_empty() && window_contexts.len() != self.windows.len() {
+        if models.is_empty() {
+            return Err("no prepared text for window plan".into());
+        }
+        if !window_contexts.is_empty()
+            && (window_contexts.len() != self.windows.len()
+                || models.len() != window_contexts.len())
+        {
             return Err("window context count does not match plan".into());
         }
         let mut v = Accum::new(&i.video, 1);
         let mut a = Accum::new(&i.audio, 2);
         for (idx, w) in self.windows.iter().enumerate() {
-            let (context, context_modalities) = if let Some((ctx, mods)) = window_contexts.get(idx) {
-                ((*ctx).clone(), (*mods).to_vec())
+            let (model, context, context_modalities) = if let Some((ctx, mods)) = window_contexts.get(idx) {
+                (&models[idx], (*ctx).clone(), (*mods).to_vec())
             } else {
-                (i.context.clone(), i.context_modalities.clone())
+                (&models[0], i.context.clone(), i.context_modalities.clone())
             };
             let local = DitInputs {
                 video: v.extract(&i.video, &w.video),

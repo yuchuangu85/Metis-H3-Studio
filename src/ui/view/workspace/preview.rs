@@ -1872,7 +1872,151 @@ impl Studio {
             .into_any_element()
     }
 
+    fn mask_editor_panel(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let background = self.mask_editor.background.clone();
+        let preview = self.mask_editor.preview.clone();
+        let bounds = self.mask_editor.bounds.clone();
+        let radius = self.mask_editor.radius;
+        let feather = self.mask_editor.feather;
+        let erase = self.mask_editor.erase;
+        let mut tools = row().items_center().gap(px(4.)).flex_wrap();
+        tools = tools
+            .child(btn(
+                "mask-paint",
+                tr!("mask.paint"),
+                !erase,
+                cx,
+                |u, _, cx| {
+                    u.mask_editor.erase = false;
+                    cx.notify();
+                },
+            ))
+            .child(btn(
+                "mask-erase",
+                tr!("mask.erase"),
+                erase,
+                cx,
+                |u, _, cx| {
+                    u.mask_editor.erase = true;
+                    cx.notify();
+                },
+            ))
+            .child(inspector_label(cx, tr!("mask.size")));
+        for (label, value) in [("S", 0.025f32), ("M", 0.05), ("L", 0.1)] {
+            tools = tools.child(btn(
+                format!("mask-size-{label}"),
+                label,
+                (radius - value).abs() < 0.005,
+                cx,
+                move |u, _, cx| {
+                    u.mask_editor.radius = value;
+                    cx.notify();
+                },
+            ));
+        }
+        tools = tools.child(inspector_label(cx, tr!("mask.feather")));
+        for (label, value) in [("0%", 0.0f32), ("40%", 0.4), ("75%", 0.75)] {
+            tools = tools.child(btn(
+                format!("mask-feather-{label}"),
+                label,
+                (feather - value).abs() < 0.05,
+                cx,
+                move |u, _, cx| {
+                    u.mask_editor.feather = value;
+                    cx.notify();
+                },
+            ));
+        }
+        let stage = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .on_prepaint(move |layout, _, _| {
+                bounds.set([
+                    f32::from(layout.origin.x),
+                    f32::from(layout.origin.y),
+                    f32::from(layout.size.width),
+                    f32::from(layout.size.height),
+                ]);
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|u, event: &MouseDownEvent, _, cx| {
+                    u.mask_editor_down(
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        cx,
+                    );
+                }),
+            )
+            .on_mouse_move(cx.listener(|u, event: &MouseMoveEvent, _, cx| {
+                u.mask_editor_move(f32::from(event.position.x), f32::from(event.position.y), cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|u, _: &MouseUpEvent, _, cx| u.mask_editor_end(cx)),
+            );
+        let stage = if let Some(background) = background {
+            stage.child(img(background).size_full().object_fit(ObjectFit::Contain))
+        } else {
+            stage
+        };
+        let stage = if let Some(preview) = preview {
+            stage.child(
+                img(preview)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .opacity(0.45),
+            )
+        } else {
+            stage
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(
+                row()
+                    .h(px(30.))
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(8.))
+                    .bg(header_bg(cx))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr!("ui.mask_brush")),
+                    )
+                    .child(tools)
+                    .child(div().flex_1())
+                    .child(btn("mask-close", tr!("ui.close"), false, cx, |u, _, cx| {
+                        u.mask_editor.active = false;
+                        u.mask_editor.drag = None;
+                        cx.notify();
+                    })),
+            )
+            .child(stage)
+    }
+
     pub(super) fn viewer_panel(&self, width: f32, cx: &Context<Self>) -> Div {
+        if self.mask_editor.active
+            && self.form.mode == Mode::Repaint
+            && self.mask_editor.source_key.as_deref() == self.form.workflow.source.as_deref()
+            && self.mask_editor.canvas.is_some()
+        {
+            return self.mask_editor_panel(cx);
+        }
         let theme = cx.theme();
         let job = self.preview_job();
         let video_path = job.and_then(video_output);
@@ -1902,20 +2046,32 @@ impl Studio {
                     .advanced
                     .source
                     .as_deref()
-                    .filter(|p| {
-                        p.is_file()
-                            && matches!(
-                                p.extension()
-                                    .and_then(|e| e.to_str())
-                                    .unwrap_or("")
-                                    .to_ascii_lowercase()
-                                    .as_str(),
-                                "png" | "jpg" | "jpeg"
-                            )
-                    })
+                    .filter(|p| p.is_file())
                     .map(Path::to_path_buf)
             });
-        let compare_active = compare_source.is_some() && self.preview.compare != CompareMode::Off;
+        let compare_output = still_image.clone().or_else(|| {
+            job.and_then(|job| self.jobs.snapshot.poster(job))
+                .filter(|path| path.is_file())
+        });
+        let compare_input = compare_source.as_ref().and_then(|source| {
+            let image = source
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str())
+                });
+            if image {
+                Some(source.clone())
+            } else {
+                self.preview.compare_source_frame.clone().filter(|path| {
+                    path.is_file() && self.preview.compare_key.as_deref() == Some(source.as_path())
+                })
+            }
+        });
+        let compare_active = compare_source.is_some()
+            && compare_input.is_some()
+            && compare_output.is_some()
+            && self.preview.compare != CompareMode::Off;
 
         if let Some(job) = job {
             let mut visual = div()
@@ -1924,11 +2080,17 @@ impl Studio {
                 .flex()
                 .items_center()
                 .justify_center();
-            if compare_active
-                && let (Some(src), Some(out)) = (&compare_source, &still_image)
-            {
+            if compare_active && let (Some(src), Some(out)) = (&compare_input, &compare_output) {
                 let ratio = self.preview.split_ratio.clamp(0.05, 0.95);
-                visual = match self.preview.compare {
+                let compare_width = self.preview.compare_width.clone();
+                let fallback_width = self.preview.image_width.get();
+                let panel_width = if compare_width.get() > 0.0 {
+                    compare_width.get()
+                } else {
+                    fallback_width.max(1.0)
+                };
+                let observed_width = compare_width.clone();
+                let compare_box = match self.preview.compare {
                     CompareMode::SideBySide => div()
                         .size_full()
                         .flex()
@@ -1989,7 +2151,17 @@ impl Studio {
                                 .border_r_2()
                                 .border_color(theme.link)
                                 .child(
-                                    img(out.clone()).size_full().object_fit(ObjectFit::Contain),
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top_0()
+                                        .h_full()
+                                        .w(px(panel_width))
+                                        .child(
+                                            img(out.clone())
+                                                .size_full()
+                                                .object_fit(ObjectFit::Contain),
+                                        ),
                                 ),
                         )
                         .child(
@@ -2018,6 +2190,13 @@ impl Studio {
                         ),
                     CompareMode::Off => visual,
                 };
+                visual = compare_box.on_prepaint(move |bounds, window, _| {
+                    let measured = f32::from(bounds.size.width);
+                    if measured > 0.0 && (observed_width.get() - measured).abs() > 0.5 {
+                        observed_width.set(measured);
+                        window.refresh();
+                    }
+                });
             } else if video_current && let Some(frame) = self.preview.frame.clone() {
                 visual = visual.child(surface(frame).size_full().object_fit(ObjectFit::Contain));
             } else if let Some(file) = &still_image {
@@ -2151,58 +2330,70 @@ impl Studio {
                     ),
             )
             .child(div().flex_1())
-            .when(compare_source.is_some() && still_image.is_some(), |head| {
-                head.child(
-                    row()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(btn(
-                            "compare-off",
-                            tr!("compare.result"),
-                            self.preview.compare == CompareMode::Off,
-                            cx,
-                            |u, _, cx| {
-                                u.preview.compare = CompareMode::Off;
-                                cx.notify();
-                            },
-                        ))
-                        .child(btn(
-                            "compare-side",
-                            tr!("compare.side_by_side"),
-                            self.preview.compare == CompareMode::SideBySide,
-                            cx,
-                            |u, _, cx| {
-                                u.preview.compare = CompareMode::SideBySide;
-                                cx.notify();
-                            },
-                        ))
-                        .child(btn(
-                            "compare-split",
-                            tr!("compare.split"),
-                            self.preview.compare == CompareMode::Split,
-                            cx,
-                            |u, _, cx| {
-                                u.preview.compare = CompareMode::Split;
-                                cx.notify();
-                            },
-                        ))
-                        .when(self.preview.compare == CompareMode::Split, |r| {
-                            let mut r = r;
-                            for (pct, label) in [(0.25f32, "25%"), (0.5, "50%"), (0.75, "75%")] {
-                                r = r.child(btn(
-                                    format!("split-{label}"),
-                                    label,
-                                    (self.preview.split_ratio - pct).abs() < 0.05,
-                                    cx,
-                                    move |u, _, cx| {
-                                        u.preview.split_ratio = pct;
-                                        cx.notify();
-                                    },
-                                ));
-                            }
-                            r
-                        }),
-                )
+            .when(compare_source.is_some() && compare_output.is_some(), {
+                let source = compare_source.clone();
+                move |head| {
+                    let side_source = source.clone().unwrap_or_default();
+                    let split_source = source.clone().unwrap_or_default();
+                    head.child(
+                        row()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(btn(
+                                "compare-off",
+                                tr!("compare.off"),
+                                self.preview.compare == CompareMode::Off,
+                                cx,
+                                |u, _, cx| {
+                                    u.preview.compare = CompareMode::Off;
+                                    cx.notify();
+                                },
+                            ))
+                            .child(btn(
+                                "compare-side",
+                                tr!("compare.side_by_side"),
+                                self.preview.compare == CompareMode::SideBySide,
+                                cx,
+                                move |u, _, cx| {
+                                    u.set_compare_mode(
+                                        CompareMode::SideBySide,
+                                        side_source.clone(),
+                                        cx,
+                                    );
+                                },
+                            ))
+                            .child(btn(
+                                "compare-split",
+                                tr!("compare.split"),
+                                self.preview.compare == CompareMode::Split,
+                                cx,
+                                move |u, _, cx| {
+                                    u.set_compare_mode(
+                                        CompareMode::Split,
+                                        split_source.clone(),
+                                        cx,
+                                    );
+                                },
+                            ))
+                            .when(self.preview.compare == CompareMode::Split, |r| {
+                                let mut r = r;
+                                for (pct, label) in [(0.25f32, "25%"), (0.5, "50%"), (0.75, "75%")]
+                                {
+                                    r = r.child(btn(
+                                        format!("split-{label}"),
+                                        label,
+                                        (self.preview.split_ratio - pct).abs() < 0.05,
+                                        cx,
+                                        move |u, _, cx| {
+                                            u.preview.split_ratio = pct;
+                                            cx.notify();
+                                        },
+                                    ));
+                                }
+                                r
+                            }),
+                    )
+                }
             })
             .child(
                 div()

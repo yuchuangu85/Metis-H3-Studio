@@ -19,6 +19,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
     let still_source = r.mode == Mode::Repaint && is_still_image(src_path);
     let canvas = work.join("canvas.mp4");
     let paint = work.join("candidate.mp4");
+    let outpaint = still_source && r.advanced.outpaint;
     let mut c = ffmpeg()?;
     if still_source {
         c.args([
@@ -41,11 +42,17 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
         video_input(&mut c, src_path);
         c.args(["-map", "0:v:0", "-map", "0:a:0?"]);
     }
-    c.arg("-vf")
-        .arg(format!(
+    c.arg("-vf").arg(if outpaint {
+        format!(
+            "fps=24,scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1",
+            r.width, r.height, r.width, r.height
+        )
+    } else {
+        format!(
             "fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1",
             r.width, r.height, r.width, r.height
-        ))
+        )
+    })
         .args([
             "-t",
             &seconds(r.frames),
@@ -93,8 +100,32 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
                 } else {
                     video_input(&mut m, p);
                 }
-                m.arg("-vf").arg(format!("fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1,format=gray",r.width,r.height,r.width,r.height))
-                .args(["-frames:v",&if still{"1".into()}else{r.frames.to_string()},"-f","rawvideo","-pix_fmt","gray"]).arg(&raw);
+                let mask_filter = if outpaint {
+                    format!(
+                        "fps=24,scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=gray",
+                        r.width, r.height, r.width, r.height
+                    )
+                } else {
+                    format!(
+                        "fps=24,scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1,format=gray",
+                        r.width, r.height, r.width, r.height
+                    )
+                };
+                m.arg("-vf")
+                    .arg(mask_filter)
+                    .args([
+                        "-frames:v",
+                        &if still {
+                            "1".into()
+                        } else {
+                            r.frames.to_string()
+                        },
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "gray",
+                    ])
+                    .arg(&raw);
                 execute(&mut m, tr!("repaint.04"))?;
                 let expected = u64::from(r.width)
                     * u64::from(r.height)
@@ -103,8 +134,13 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
                     return Err(tr!("repaint.05").into());
                 }
             } else {
-                std::fs::write(&raw, vec![255u8; r.width as usize * r.height as usize])
-                    .map_err(|e| e.to_string())?;
+                let bytes = if outpaint {
+                    crate::repaint::mask::MaskCanvas::border_mask(r.width, r.height, 0.15, 16.0)
+                        .data
+                } else {
+                    vec![255u8; r.width as usize * r.height as usize]
+                };
+                std::fs::write(&raw, bytes).map_err(|e| e.to_string())?;
             }
             let (model_canvas, model_mask) = if r.advanced.facefix {
                 let region = crate::facefix::region(&raw, r.width, r.height)?;
@@ -191,9 +227,7 @@ pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), Str
     if still_source {
         let mut extract = ffmpeg()?;
         video_input(&mut extract, &video_out);
-        extract
-            .args(["-frames:v", "1", "-update", "1"])
-            .arg(out);
+        extract.args(["-frames:v", "1", "-update", "1"]).arg(out);
         execute(&mut extract, tr!("repaint.10"))?;
         crate::media::validate(out, true, false, r.width, r.height, None)?;
     }

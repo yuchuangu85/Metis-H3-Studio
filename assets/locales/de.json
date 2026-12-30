@@ -763,5 +763,16 @@
   "audio.pick_replace": "Neues Audio zum Ersetzen wählen",
   "audio.pick_mix": "Audio zum Mischen wählen",
   "audio.exporting": "Video wird verlustfrei gemuxt und Audio exportiert…",
-  "audio.exported": "Video mit neuem Audio exportiert: {0}"
+  "audio.exported": "Video mit neuem Audio exportiert: {0}",
+  "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
+  "compare.off": "Single",
+  "mask.preparing": "Preparing mask editor…",
+  "mask.paint": "Paint",
+  "mask.erase": "Erase",
+  "mask.size": "Size",
+  "mask.feather": "Feather",
+  "ui.mask_brush": "Mask brush",
+  "advanced.22": "Outpaint requires a still PNG/JPEG source.",
+  "ui.outpaint": "Outpaint (fit source)"
 }

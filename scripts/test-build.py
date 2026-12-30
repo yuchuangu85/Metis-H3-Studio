@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real build scripts in throwaway trees with offline tool stand-ins."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,6 +46,22 @@ exec /usr/bin/git "$@"''')
             run = self.run_script("build-engine.sh")
             self.assertEqual(run.returncode, 29, run.stderr)
         self.assertEqual((self.root / "attempts").read_text().splitlines(), ["fetch", "fetch"])
+
+    def test_engine_script_references_present_tracked_patches(self):
+        repo = SCRIPTS.parent
+        script = (repo / "scripts/build-engine.sh").read_text()
+        patches = sorted(set(re.findall(r"\.\./\.\./engine/([\w.-]+\.patch)", script)))
+        self.assertTrue(patches, "build-engine.sh should apply explicit patches")
+        for patch in patches:
+            path = repo / "engine" / patch
+            self.assertTrue(path.is_file(), f"missing engine/{patch}")
+            if (repo / ".git").exists():
+                tracked = subprocess.run(
+                    ["git", "-C", str(repo), "ls-files", "--error-unmatch", f"engine/{patch}"],
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(tracked.returncode, 0, f"engine/{patch} is not tracked: {tracked.stderr}")
 
     def mock_app(self):
         self.stub("bin/uname", 'echo "Darwin arm64"')

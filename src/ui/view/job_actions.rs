@@ -133,6 +133,18 @@ impl Studio {
                     ));
                 }
             } else {
+                if self.form.family.supports_mode(Mode::Reference) {
+                    let drive_path = p.clone();
+                    actions = actions.child(btn(
+                        format!("audio-drive-{}", j.id),
+                        tr!("audio.drive"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.start_audio_drive(drive_path.clone(), w, cx);
+                        },
+                    ));
+                }
                 let replace_src = p.clone();
                 actions = actions.child(btn(
                     format!("replace-audio-{}", j.id),

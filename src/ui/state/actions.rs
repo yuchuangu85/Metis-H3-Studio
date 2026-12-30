@@ -526,11 +526,7 @@ impl Studio {
         self.go_workspace(Page::Create, cx);
     }
 
-    pub(in crate::ui) fn mount_refmod_on_board(
-        &mut self,
-        refmod: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::ui) fn mount_refmod_on_board(&mut self, refmod: PathBuf, cx: &mut Context<Self>) {
         if self.board.shots.is_empty() {
             return;
         }
@@ -560,20 +556,15 @@ impl Studio {
     }
 
     pub(in crate::ui) fn keyframe_for_shot(&self, shot: &Request) -> Option<PathBuf> {
-        let (_, jobs) = self.jobs.snapshot.recent_jobs(200, true);
+        let (_, jobs) = self.jobs.snapshot.recent_jobs(usize::MAX, true);
         let candidates = jobs.into_iter().filter_map(|job| {
-            job.output
-                .as_deref()
-                .filter(|path| backend::file(path))
-                .map(|path| (job.request.as_ref(), path))
+            if job.status != crate::queue::Status::Done || job.request.mode != Mode::Image {
+                return None;
+            }
+            let path = job.output.as_deref()?;
+            backend::file(path).then_some((job.request.as_ref(), path))
         });
-        crate::board::matching_keyframe(shot, candidates)
-            .map(Path::to_path_buf)
-            .or_else(|| {
-                (shot.mode == Mode::Image)
-                    .then(|| shot.references.first().cloned())
-                    .flatten()
-            })
+        crate::board::matching_keyframe(shot, candidates).map(Path::to_path_buf)
     }
 
     pub(in crate::ui) fn convertible_keyframe_count(&self) -> usize {
@@ -585,7 +576,7 @@ impl Studio {
     }
 
     pub(in crate::ui) fn convert_board_keyframes_to_video(&mut self, cx: &mut Context<Self>) {
-        if self.board.busy {
+        if self.board.busy || self.jobs.submitting {
             return;
         }
         let keyframes: Vec<Option<PathBuf>> = self
@@ -599,17 +590,54 @@ impl Studio {
             cx.notify();
             return;
         }
-        self.edit_board(
-            cx,
-            move |shots| {
-                for (shot, keyframe) in shots.iter_mut().zip(keyframes) {
-                    if let Some(next) = crate::board::image_shot_to_video(shot, keyframe) {
-                        *shot = next;
-                    }
+        self.board.busy = true;
+        self.jobs.submitting = true;
+        self.notify_notice(tr!("state.queueing"));
+        let dir = self.state_dir.clone();
+        let shots = self.board.shots.clone();
+        let queue = self.queue.clone();
+        let settings = self.settings.clone();
+        let job = cx.background_executor().spawn(async move {
+            let mut next = shots.clone();
+            let mut converted = Vec::new();
+            for (shot, keyframe) in next.iter_mut().zip(keyframes) {
+                if let Some(video) = crate::board::image_shot_to_video(shot, keyframe) {
+                    *shot = video.clone();
+                    converted.push(video);
                 }
-            },
-            Some(tr!("ui.board_keyframes_converted")),
-        );
+            }
+            if converted.is_empty() {
+                return Ok((next, Vec::new()));
+            }
+            let ids = queue.submit_batch(settings, converted)?;
+            let saved = crate::board::apply(&dir, &shots, |target| *target = next.clone())?;
+            Ok::<_, String>((saved, ids))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                u.board.busy = false;
+                u.jobs.submitting = false;
+                match result {
+                    Ok((next, ids)) => {
+                        u.board.shots = next;
+                        let running = u.jobs.snapshot.running_job().map(|job| job.id.clone());
+                        if let Some(id) = running.or_else(|| ids.first().cloned()) {
+                            u.jobs.selected_job = Some(id);
+                        }
+                        if ids.is_empty() {
+                            u.notify_warning(tr!("ui.board_no_keyframes"));
+                        } else {
+                            u.notify_notice(tr!("ui.queued_shots", ids.len()));
+                        }
+                    }
+                    Err(e) => u.notify_error(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     pub(in crate::ui) fn detect_subject_mask(&mut self, face_only: bool, cx: &mut Context<Self>) {
@@ -618,37 +646,31 @@ impl Studio {
             cx.notify();
             return;
         };
-        let width = self
-            .form
-            .width
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(672)
-            .clamp(32, 4096);
-        let height = self
-            .form
-            .height
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(384)
-            .clamp(32, 4096);
         let dir = self.state_dir.join("auto-masks");
         let kind = if face_only { "face" } else { "person" };
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
         let out = dir.join(format!("{kind}-{stamp}.png"));
+        self.form.mask_job = self.form.mask_job.wrapping_add(1);
+        let token = self.form.mask_job;
+        let watched = source.clone();
         self.notify_notice(tr!("mask.detecting"));
         let job = cx.background_executor().spawn(async move {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            crate::media::detect_subject_mask(&source, width, height, face_only, &out)
+            crate::media::detect_subject_mask(&source, face_only, &out)
                 .map(|found| found.then_some(out))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
+                if u.form.mask_job != token
+                    || u.form.mode != Mode::Repaint
+                    || u.form.workflow.source.as_deref() != Some(watched.as_path())
+                {
+                    if let Ok(Some(path)) = &result {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    return;
+                }
                 match result {
                     Ok(Some(path)) => {
                         u.form.workflow.mask = Some(path);
@@ -665,36 +687,30 @@ impl Studio {
     }
 
     pub(in crate::ui) fn generate_outpaint_mask(&mut self, cx: &mut Context<Self>) {
-        let width = self
-            .form
-            .width
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(672)
-            .clamp(32, 4096);
-        let height = self
-            .form
-            .height
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(384)
-            .clamp(32, 4096);
+        let (width, height) = self.mask_canvas_size(cx);
         let out = self.state_dir.join("auto-masks").join(format!(
             "outpaint-{}.png",
             chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
         ));
+        self.form.mask_job = self.form.mask_job.wrapping_add(1);
+        let token = self.form.mask_job;
         let job = cx.background_executor().spawn(async move {
-            let mask = crate::repaint::mask::MaskCanvas::outpaint_border(width, height, 0.15, 16.0);
+            let mask = crate::repaint::mask::MaskCanvas::border_mask(width, height, 0.15, 16.0);
             mask.save_png(&out)?;
             Ok::<_, String>(out)
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
+                if u.form.mask_job != token
+                    || u.form.mode != Mode::Repaint
+                    || u.mask_canvas_size(cx) != (width, height)
+                {
+                    if let Ok(path) = &result {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    return;
+                }
                 match result {
                     Ok(path) => {
                         u.form.workflow.mask = Some(path);
@@ -706,6 +722,249 @@ impl Studio {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn mask_canvas_size(&self, cx: &Context<Self>) -> (u32, u32) {
+        let parse = |f: &Entity<InputState>, default: u32| {
+            f.read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(default)
+                .clamp(32, 4096)
+        };
+        (parse(&self.form.width, 672), parse(&self.form.height, 384))
+    }
+
+    pub(in crate::ui) fn set_compare_mode(
+        &mut self,
+        mode: CompareMode,
+        source: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        if mode == CompareMode::Off {
+            self.preview.compare = CompareMode::Off;
+            cx.notify();
+            return;
+        }
+        self.preview.compare = mode;
+        let is_image = source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str()));
+        if is_image {
+            self.preview.compare_key = Some(source.clone());
+            self.preview.compare_source_frame = Some(source);
+            cx.notify();
+            return;
+        }
+        if self.preview.compare_key.as_deref() == Some(source.as_path())
+            && self
+                .preview
+                .compare_source_frame
+                .as_ref()
+                .is_some_and(|path| path.is_file())
+        {
+            cx.notify();
+            return;
+        }
+        self.preview.compare_key = Some(source.clone());
+        self.preview.compare_source_frame = None;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        source.hash(&mut hasher);
+        let out = self
+            .state_dir
+            .join("compare-cache")
+            .join(format!("source-{:016x}.jpg", hasher.finish()));
+        if out.is_file() {
+            self.preview.compare_source_frame = Some(out);
+            cx.notify();
+            return;
+        }
+        let key = source.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { crate::tools::extract_frame(&source, &out).map(|()| out) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                if u.preview.compare != CompareMode::Off
+                    && u.preview.compare_key.as_deref() == Some(key.as_path())
+                {
+                    match result {
+                        Ok(path) => u.preview.compare_source_frame = Some(path),
+                        Err(e) => u.notify_error(e),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn toggle_mask_editor(&mut self, cx: &mut Context<Self>) {
+        if self.form.mode != Mode::Repaint {
+            return;
+        }
+        let Some(source) = self.form.workflow.source.clone() else {
+            self.notify_warning(tr!("advanced.03"));
+            cx.notify();
+            return;
+        };
+        if self.mask_editor.active
+            && self.mask_editor.source_key.as_deref() == Some(source.as_path())
+        {
+            self.mask_editor.active = false;
+            self.mask_editor.drag = None;
+            cx.notify();
+            return;
+        }
+        self.mask_editor.active = false;
+        self.mask_editor.drag = None;
+        self.form.mask_job = self.form.mask_job.wrapping_add(1);
+        let token = self.form.mask_job;
+        let (width, height) = self.mask_canvas_size(cx);
+        let existing = self.form.workflow.mask.clone();
+        let dir = self.state_dir.join("auto-masks");
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+        let background = dir.join(format!("brush-bg-{stamp}.png"));
+        let preview = dir.join(format!("brush-preview-{stamp}.png"));
+        let watched = source.clone();
+        self.notify_notice(tr!("mask.preparing"));
+        let job = cx.background_executor().spawn(async move {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            crate::repaint::mask::prepare_background(&source, width, height, &background)?;
+            let canvas = match existing {
+                Some(path) => crate::repaint::mask::load_grayscale(&path, width, height)?,
+                None => crate::repaint::mask::MaskCanvas::new(width, height),
+            };
+            canvas.save_png(&preview)?;
+            Ok::<_, String>((canvas, background, preview))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |u, cx| {
+                if u.form.mask_job != token
+                    || u.form.mode != Mode::Repaint
+                    || u.form.workflow.source.as_deref() != Some(watched.as_path())
+                {
+                    if let Ok((_, background, preview)) = &result {
+                        let _ = std::fs::remove_file(background);
+                        let _ = std::fs::remove_file(preview);
+                    }
+                    return;
+                }
+                match result {
+                    Ok((canvas, background, preview)) => {
+                        u.mask_editor.canvas = Some(canvas);
+                        u.mask_editor.background = Some(background);
+                        u.mask_editor.preview = Some(preview);
+                        u.mask_editor.source_key = Some(watched);
+                        u.mask_editor.drag = None;
+                        u.mask_editor.bounds.set([0.0; 4]);
+                        u.mask_editor.active = true;
+                    }
+                    Err(e) => u.notify_error(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn mask_point(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let canvas = self.mask_editor.canvas.as_ref()?;
+        let [origin_x, origin_y, width, height] = self.mask_editor.bounds.get();
+        if width <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        let aspect = canvas.width as f32 / canvas.height as f32;
+        let (mut fitted_w, mut fitted_h) = (width, width / aspect);
+        if fitted_h > height {
+            fitted_h = height;
+            fitted_w = height * aspect;
+        }
+        let left = origin_x + (width - fitted_w) / 2.0;
+        let top = origin_y + (height - fitted_h) / 2.0;
+        if x < left || x > left + fitted_w || y < top || y > top + fitted_h {
+            return None;
+        }
+        Some((
+            ((x - left) / fitted_w).clamp(0.0, 1.0),
+            ((y - top) / fitted_h).clamp(0.0, 1.0),
+        ))
+    }
+
+    fn save_mask_preview(&mut self) {
+        let Some(canvas) = &self.mask_editor.canvas else {
+            return;
+        };
+        self.mask_editor.preview_flip = !self.mask_editor.preview_flip;
+        let name = if self.mask_editor.preview_flip {
+            "brush-preview-a.png"
+        } else {
+            "brush-preview-b.png"
+        };
+        let path = self.state_dir.join("auto-masks").join(name);
+        if canvas.save_png(&path).is_ok() {
+            self.mask_editor.preview = Some(path);
+        }
+    }
+
+    pub(in crate::ui) fn mask_editor_down(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        let Some((nx, ny)) = self.mask_point(x, y) else {
+            return;
+        };
+        let value = if self.mask_editor.erase { 0 } else { 255 };
+        let radius = self.mask_editor.radius;
+        let feather = self.mask_editor.feather;
+        if let Some(canvas) = &mut self.mask_editor.canvas {
+            canvas.paint_dot(nx, ny, radius, value, feather);
+        }
+        self.mask_editor.drag = Some((nx, ny));
+        self.save_mask_preview();
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn mask_editor_move(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        let Some(last) = self.mask_editor.drag else {
+            return;
+        };
+        let Some((nx, ny)) = self.mask_point(x, y) else {
+            return;
+        };
+        let value = if self.mask_editor.erase { 0 } else { 255 };
+        let radius = self.mask_editor.radius;
+        let feather = self.mask_editor.feather;
+        if let Some(canvas) = &mut self.mask_editor.canvas {
+            canvas.paint_stroke(last.0, last.1, nx, ny, radius, value, feather);
+        }
+        self.mask_editor.drag = Some((nx, ny));
+        self.save_mask_preview();
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn mask_editor_end(&mut self, cx: &mut Context<Self>) {
+        if self.mask_editor.drag.take().is_none() {
+            return;
+        }
+        let Some(canvas) = &self.mask_editor.canvas else {
+            return;
+        };
+        let path = self.state_dir.join("auto-masks").join(format!(
+            "brush-{}.png",
+            chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
+        ));
+        if let Err(e) = canvas.save_png(&path) {
+            self.notify_error(e);
+            return;
+        }
+        self.mask_editor.preview = Some(path.clone());
+        self.form.workflow.mask = Some(path);
         cx.notify();
     }
 
@@ -739,8 +998,10 @@ impl Studio {
                     && let Some(audio) = paths.into_iter().next()
                 {
                     if backend::flag(&audio).ok() == Some("--reference-audio") {
-                        u.form.refs.push(audio);
-                        u.notify_notice(tr!("audio.drive_ready"));
+                        if u.form.mode == Mode::Reference {
+                            u.form.refs.push(audio);
+                            u.notify_notice(tr!("audio.drive_ready"));
+                        }
                     } else {
                         u.notify_error(tr!("audio.invalid_audio"));
                     }
@@ -789,10 +1050,14 @@ impl Studio {
                     .and_then(|s| s.to_str())
                     .unwrap_or("video");
                 let suffix = if mix { "mixed" } else { "dubbed" };
-                let out = video
-                    .parent()
-                    .unwrap_or(u.settings.outputs.as_path())
-                    .join(format!("{stem}-{suffix}.mp4"));
+                let dir = video.parent().unwrap_or(u.settings.outputs.as_path());
+                let base = format!("{stem}-{suffix}");
+                let mut out = dir.join(format!("{base}.mp4"));
+                let mut next = 2;
+                while out.exists() {
+                    out = dir.join(format!("{base}-{next}.mp4"));
+                    next += 1;
+                }
                 u.notify_notice(tr!("audio.exporting"));
                 let job = cx.background_executor().spawn(async move {
                     let vol = mix.then_some(0.8);

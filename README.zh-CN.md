@@ -96,12 +96,15 @@ Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Espa�
 ./scripts/package-app.sh                 # 生成 DMG、PKG 与 SHA-256
 open "dist/Metis H3 Studio.app"
 "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
 
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会打包引擎；可在「引擎与模型」指定引擎，或在首次启动前设置 `METIS_MMH3` 与 `MMH3_MODELS`。隔离测试可使用 `METIS_STUDIO_HOME`。更多构建 / CI 说明见 [技术说明与验收边界](./docs/technical-notes.md) 和 [.github/workflows/](.github/workflows/)。
+
+`--render-batch` 接受单个 `[settings, request]`、条目数组，或包含 `settings`、`request` 和可选 `out` 的对象条目。每条结果在 stdout 输出一行 JSON，引擎与 FFmpeg 日志转到 stderr；不会覆盖已有输出，并会清理每个条目的独立临时目录。
 
 ## 致谢
 

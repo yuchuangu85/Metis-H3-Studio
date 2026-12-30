@@ -103,11 +103,12 @@ fn local_media_contracts() {
     let script = format!(
         r#"#!/bin/bash
 set -eu
+if [[ $# -eq 0 ]]; then echo '[--lora-strength X] [--metis-loras JSON] [--metis-window-prompts JSON]'; exit 0; fi
 shift
-out=; n=; ref=; pic=; first=; prompt=; dit=; mask=; canvas=; tail_in=; tail_out=; schedule=; steps=; w=128; h=128; joint=; overlap=
+out=; n=; ref=; pic=; first=; prompt=; dit=; mask=; canvas=; tail_in=; tail_out=; schedule=; steps=; w=128; h=128; joint=; overlap=; window_prompts=
 while [[ $# -gt 0 ]]; do case "$1" in
 --width) w=$2;; --height) h=$2;; --out) out=$2;; --frames) n=$2;; --reference-video) ref=$2;; --first-frame) first=$2;;
---metis-joint-window) joint=$2;; --metis-overlap) overlap=$2;; --metis-mask) mask=$2;; --metis-canvas) canvas=$2;; --metis-tail-in) tail_in=$2;; --metis-tail-out) tail_out=$2;; --schedule) schedule=$2;; --steps) steps=$2;;
+--metis-joint-window) joint=$2;; --metis-window-prompts) window_prompts=$2;; --metis-overlap) overlap=$2;; --metis-mask) mask=$2;; --metis-canvas) canvas=$2;; --metis-tail-in) tail_in=$2;; --metis-tail-out) tail_out=$2;; --schedule) schedule=$2;; --steps) steps=$2;;
 --reference) pic=$2;; --prompt) prompt=$2;; --dit) dit=$2;;
 esac; shift 2; done
 case "$prompt" in
@@ -121,6 +122,7 @@ viggle) [[ -s "$ref" && -s "$pic" && "$dit" == *viggle_remake_swap* && "$schedul
 refpaint) [[ -s "$canvas" && -s "$mask" && -s "$pic" && "$dit" == *ref2va* ]];;
 repaint) [[ -s "$canvas" && -s "$mask" && -z "$ref" && "$dit" == *fl2va* ]];;
 joint) [[ -z "$tail_in" && -z "$tail_out" && "$joint" == 22 && "$overlap" == 5 ]];;
+"beat1 || beat2 || beat3") [[ -z "$tail_in" && -z "$tail_out" && "$joint" == 22 && "$overlap" == 5 && "$window_prompts" == *'"beat1"'* ]];;
 beat1) [[ "$out" == */part-0.mp4 && -z "$tail_in" && -n "$tail_out" ]];;
 beat2|beat3) [[ "$out" != */part-0.mp4 && -s "$tail_in" && -z "$first" ]];;
 *) exit 81;;
@@ -364,11 +366,7 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
     req["prompt"] = json!("beat1 || beat2 || beat3");
     launch(json!([settings, req]), &d.join("long"), true);
     req["advanced"]["joint_window"] = json!(true);
-    launch(
-        json!([settings, req]),
-        &d.join("joint-beats-unsupported"),
-        false,
-    );
+    launch(json!([settings, req]), &d.join("joint-beats"), true);
     req["prompt"] = json!("joint");
     launch(json!([settings, req]), &d.join("joint"), true);
     for (mode, name) in [

@@ -68,6 +68,7 @@ pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) fast: bool,
     pub(in crate::ui) lora: Option<PathBuf>,
     pub(in crate::ui) lora_enabled: bool,
+    pub(in crate::ui) mask_job: u64,
     pub(in crate::ui) _subscriptions: Vec<Subscription>,
 }
 
@@ -311,7 +312,7 @@ impl Studio {
         });
         let duration = self.form.duration_select.read(cx).selected_value().cloned();
         self.form.duration_select.update(cx, |state, cx| {
-            state.set_items(Self::duration_options(), w, cx);
+            state.set_items(Self::duration_options(self.form.family), w, cx);
             if let Some(duration) = duration {
                 state.set_selected_value(&duration, w, cx);
             }
@@ -334,6 +335,8 @@ impl Studio {
         if m == self.form.mode {
             return;
         }
+        self.mask_editor.active = false;
+        self.mask_editor.drag = None;
         let previous = self.form.mode;
         let was_timed = self.form.workflow.duration_seconds.is_some();
         let previous_seconds = self
@@ -495,7 +498,9 @@ impl Studio {
             let custom = !crate::timed::DURATIONS.contains(&seconds);
             self.form.custom_duration = custom;
             self.form.seconds = field(seconds, w, cx);
+            let family = self.form.family;
             self.form.duration_select.update(cx, |state, cx| {
+                state.set_items(Self::duration_options(family), w, cx);
                 let value = if custom {
                     "custom".to_owned()
                 } else {
@@ -528,6 +533,8 @@ impl Studio {
         if family == self.form.family {
             return;
         }
+        self.mask_editor.active = false;
+        self.mask_editor.drag = None;
         let value = |f: &Entity<InputState>| -> Option<u32> {
             f.read(cx).value().trim().parse::<u32>().ok()
         };
@@ -548,7 +555,8 @@ impl Studio {
         self.settings.family = family;
         self.persist_settings(cx);
 
-        // FastH3, LoRA, duration presets and post-upscaling are H3-only.
+        // FastH3 and LoRA stay H3-only. Duration presets and post-upscaling are
+        // restored below when the target family and mode support them.
         self.form.fast = false;
         self.form.lora = if family == ModelFamily::H3 {
             downloaded_lora(&self.settings.models)
@@ -589,10 +597,44 @@ impl Studio {
             state.set_selected_value(&steps.to_string(), w, cx);
         });
 
-        let next_frames = match (family, timed) {
-            (ModelFamily::LtxVideo, true) => crate::ltx::frames_for_seconds(seconds),
+        let keep_timed = timed && family.supports_duration(mode);
+        let keep_seconds =
+            if keep_timed && family == ModelFamily::LtxVideo && seconds > crate::ltx::MAX_SECONDS {
+                let prompt = self.form.prompt.read(cx).value().to_string();
+                let timeline_ok = crate::timeline::parse(&prompt).is_ok_and(|shots| {
+                    !shots.is_empty()
+                        && shots.last().is_some_and(|last| last.end == seconds)
+                        && shots.iter().all(|shot| {
+                            shot.end.saturating_sub(shot.start) <= crate::ltx::MAX_SECONDS
+                        })
+                });
+                if timeline_ok {
+                    seconds
+                } else {
+                    crate::ltx::MAX_SECONDS
+                }
+            } else {
+                seconds
+            };
+        if keep_timed {
+            self.form.workflow.duration_seconds = Some(keep_seconds);
+            self.form.custom_duration = !crate::timed::DURATIONS.contains(&keep_seconds);
+            self.form.seconds = field(keep_seconds, w, cx);
+            self.form.duration_select.update(cx, |state, cx| {
+                state.set_items(Self::duration_options(family), w, cx);
+                let value = if self.form.custom_duration {
+                    "custom".to_owned()
+                } else {
+                    keep_seconds.to_string()
+                };
+                state.set_selected_value(&value, w, cx);
+            });
+        }
+
+        let next_frames = match (family, keep_timed) {
+            (ModelFamily::LtxVideo, true) => crate::ltx::frames_for_seconds(keep_seconds),
             (ModelFamily::LtxVideo, false) => crate::ltx::snap_frames(frames),
-            (ModelFamily::H3, true) => snap_h3_frames(seconds.saturating_mul(24)),
+            (ModelFamily::H3, true) => snap_h3_frames(keep_seconds.saturating_mul(24)),
             (ModelFamily::H3, false) => snap_h3_frames(frames),
         };
         self.form.frames = field(next_frames, w, cx);
@@ -610,7 +652,9 @@ impl Studio {
             state.set_items(Self::resolution_options(self.form.mode), w, cx);
             state.set_selected_value(&preset, w, cx);
         });
-        self.form.seconds = field(seconds, w, cx);
+        if keep_timed {
+            self.form.seconds = field(keep_seconds, w, cx);
+        }
         self.models.download_review = None;
         cx.notify()
     }

@@ -9,13 +9,45 @@ mod workspace;
 
 pub(super) use form::GenerationForm;
 pub(super) use notifications::{NotificationDownload, NotificationKind, NotificationsState};
-pub(in crate::ui) use preview::{CompareMode, IMAGE_ZOOM_MAX};
 pub(super) use preview::PreviewState;
+pub(in crate::ui) use preview::{CompareMode, IMAGE_ZOOM_MAX};
 pub(super) use workspace::WorkspaceState;
 
 pub(super) struct StoryboardState {
     pub(super) busy: bool,
     pub(super) shots: Vec<Request>,
+}
+
+pub(super) struct MaskEditorState {
+    pub(super) active: bool,
+    pub(super) canvas: Option<crate::repaint::mask::MaskCanvas>,
+    pub(super) background: Option<PathBuf>,
+    pub(super) preview: Option<PathBuf>,
+    pub(super) source_key: Option<PathBuf>,
+    pub(super) drag: Option<(f32, f32)>,
+    pub(super) radius: f32,
+    pub(super) feather: f32,
+    pub(super) erase: bool,
+    pub(super) preview_flip: bool,
+    pub(super) bounds: std::rc::Rc<std::cell::Cell<[f32; 4]>>,
+}
+
+impl Default for MaskEditorState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            canvas: None,
+            background: None,
+            preview: None,
+            source_key: None,
+            drag: None,
+            radius: 0.05,
+            feather: 0.45,
+            erase: false,
+            preview_flip: false,
+            bounds: std::rc::Rc::new(std::cell::Cell::new([0.0; 4])),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -249,7 +281,7 @@ impl Studio {
         });
         let duration_select = cx.new(|cx| {
             SelectState::new(
-                Self::duration_options(),
+                Self::duration_options(family),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -368,6 +400,7 @@ impl Studio {
             notifications: NotificationsState::with_error(warning),
             workspace: WorkspaceState::new(appearance),
             board: StoryboardState { shots, busy: false },
+            mask_editor: MaskEditorState::default(),
             jobs: JobViewState::default(),
             models: ModelManagerState {
                 fast_patch,
@@ -426,6 +459,7 @@ impl Studio {
                 fast: false,
                 lora: initial_lora,
                 lora_enabled: false,
+                mask_job: 0,
                 _subscriptions: vec![
                     family_subscription,
                     mode_subscription,

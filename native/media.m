@@ -53,11 +53,10 @@ int metis_write_gray_png(const char *path, uint32_t w, uint32_t h,
 // sampled frames of a video, and write the padded union mask as a grayscale PNG.
 // Returns 0 if at least one detection was written, 2 if no subject was found,
 // or another non-zero code on media/IO failure.
-int metis_detect_subject_mask(const char *srcPath, uint32_t width,
-                              uint32_t height, int faceOnly,
+int metis_detect_subject_mask(const char *srcPath, int faceOnly,
                               const char *outPath) {
   @autoreleasepool {
-    if (!srcPath || !outPath || width == 0 || height == 0)
+    if (!srcPath || !outPath)
       return 1;
     NSURL *url = [NSURL fileURLWithFileSystemRepresentation:srcPath
                                                 isDirectory:NO
@@ -72,7 +71,27 @@ int metis_detect_subject_mask(const char *srcPath, uint32_t width,
           CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
       if (!source)
         return 3;
-      CGImageRef frame = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+      // Honour EXIF orientation before detection so Vision boxes and the mask
+      // canvas share the same upright geometry as FFmpeg's auto-rotated frames.
+      NSUInteger maxSide = 4096;
+      CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+      if (props) {
+        NSNumber *pw = (__bridge NSNumber *)CFDictionaryGetValue(
+            props, kCGImagePropertyPixelWidth);
+        NSNumber *ph = (__bridge NSNumber *)CFDictionaryGetValue(
+            props, kCGImagePropertyPixelHeight);
+        if (pw && ph && pw.unsignedIntegerValue > 0 && ph.unsignedIntegerValue > 0) {
+          maxSide = MAX(pw.unsignedIntegerValue, ph.unsignedIntegerValue);
+        }
+        CFRelease(props);
+      }
+      NSDictionary *opts = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize : @(maxSide),
+      };
+      CGImageRef frame = CGImageSourceCreateThumbnailAtIndex(
+          source, 0, (__bridge CFDictionaryRef)opts);
       CFRelease(source);
       if (!frame)
         return 3;
@@ -87,7 +106,7 @@ int metis_detect_subject_mask(const char *srcPath, uint32_t width,
       AVAssetImageGenerator *gen =
           [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
       gen.appliesPreferredTrackTransform = YES;
-      gen.maximumSize = CGSizeMake(MIN(1280, width * 2), MIN(1280, height * 2));
+      gen.maximumSize = CGSizeMake(1280, 1280);
       int samples = 5;
       for (int i = 0; i < samples; i++) {
         double t = samples == 1 ? 0.0 : duration * (double)i / (double)(samples - 1) * 0.98;
@@ -141,6 +160,12 @@ int metis_detect_subject_mask(const char *srcPath, uint32_t width,
     }
     if (!boxes.count)
       return 2;
+
+    CGImageRef first = (__bridge CGImageRef)frames.firstObject;
+    uint32_t width = (uint32_t)CGImageGetWidth(first);
+    uint32_t height = (uint32_t)CGImageGetHeight(first);
+    if (!width || !height)
+      return 4;
 
     CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
     CGContextRef ctx = CGBitmapContextCreate(

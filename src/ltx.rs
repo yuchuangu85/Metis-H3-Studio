@@ -9,7 +9,9 @@ use crate::{
     backend,
     model::{Mode, ModelFamily, Request, Settings},
     timed, timeline,
-    tools::{audio_filter, delivery_video_filter, execute, ffmpeg, inspect, local_tool, video_input},
+    tools::{
+        audio_filter, delivery_video_filter, execute, ffmpeg, inspect, local_tool, video_input,
+    },
 };
 use std::{fs, path::Path, process::Command};
 
@@ -17,6 +19,9 @@ pub const DEFAULT_STEPS: u32 = 30;
 pub const FRAME_RATE: u32 = 24;
 pub const MIN_FRAMES: u32 = 9;
 pub const MAX_FRAMES: u32 = 1025;
+/// The largest whole-second clip the one-stage LTX runner can deliver on its
+/// native 8n+1 grid before the 1025-frame ceiling truncates the result.
+pub const MAX_SECONDS: u32 = 42;
 /// Files the one-stage pipeline reads from a local LTX-2.3 pack. The runner
 /// itself performs the complete validation; these names only catch a clearly
 /// incomplete/mistaken directory before a long generation starts.
@@ -65,7 +70,7 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if !ModelFamily::LtxVideo.supports_mode(r.mode) {
         return Err(tr!("ltx.unsupported_mode").into());
     }
-    if r.fast || (r.lora_enabled && r.lora.is_some()) {
+    if r.fast || (r.lora_enabled && r.lora.is_some()) || !r.advanced.extra_loras.is_empty() {
         return Err(tr!("ltx.unsupported_option").into());
     }
     if let Some(post) = r.advanced.post_upscale
@@ -84,6 +89,13 @@ pub fn validate(r: &Request) -> Result<(), String> {
         let shots = timeline::shots(r)?;
         if !shots.is_empty() && r.mode != Mode::TextVideo {
             return Err(tr!("timeline.timed_mode").into());
+        }
+        if shots.is_empty() {
+            if seconds > MAX_SECONDS {
+                return Err(tr!("ltx.duration_max").into());
+            }
+        } else if shots.iter().any(|shot| shot.end - shot.start > MAX_SECONDS) {
+            return Err(tr!("ltx.duration_max").into());
         }
     } else if !timeline::parse(&r.prompt)?.is_empty() {
         return Err(tr!("timeline.timed_mode").into());
@@ -381,6 +393,35 @@ mod tests {
         assert!(validate(&r).is_ok());
         r.advanced.post_upscale = Some(Mode::TextVideo);
         assert!(validate(&r).is_err());
+    }
+
+    #[test]
+    fn timed_duration_respects_frame_ceiling_and_timeline_shots() {
+        let mut r = request();
+        r.width = 854;
+        r.height = 480;
+        r.advanced.duration_seconds = Some(42);
+        r.frames = 42 * 24;
+        assert!(validate(&r).is_ok());
+        assert_eq!(render_shape(&r).unwrap().2, 1009);
+
+        r.advanced.duration_seconds = Some(43);
+        r.frames = 43 * 24;
+        assert!(validate(&r).is_err());
+
+        r.advanced.duration_seconds = Some(60);
+        r.frames = 60 * 24;
+        r.prompt = "0-30s: first\n30-60s: second".into();
+        assert!(validate(&r).is_ok());
+
+        r.advanced.duration_seconds = Some(45);
+        r.frames = 45 * 24;
+        r.prompt = "0-45s: one long shot".into();
+        assert!(validate(&r).is_err());
+
+        let mut stacked = request();
+        stacked.advanced.extra_loras = vec![(PathBuf::from("a.safetensors"), 0.5)];
+        assert!(validate(&stacked).is_err());
     }
 
     #[test]

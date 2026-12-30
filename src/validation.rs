@@ -109,10 +109,17 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if r.advanced.draft_steps > 0
         && (!r.mode.supports_draft_steps()
             || r.advanced.draft_steps >= r.steps
-            || (r.mode != Mode::FirstLast && (r.first.is_some() || r.last.is_some()))
+            || r.first.is_some()
+            || r.last.is_some()
             || !r.references.is_empty()
             || (!timed && (!r.width.is_multiple_of(64) || !r.height.is_multiple_of(64))))
     {
+        return Err(tr!("backend.27").into());
+    }
+    if r.advanced.sol_turbo && r.mode != Mode::TextVideo {
+        return Err(tr!("backend.27").into());
+    }
+    if r.advanced.outpaint && r.mode != Mode::Repaint {
         return Err(tr!("backend.27").into());
     }
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
@@ -186,7 +193,17 @@ fn check_workflow(r: &Request) -> Result<(), String> {
     }
     match r.mode {
         Mode::Repaint => {
-            source(r)?;
+            let source = source(r)?;
+            if r.advanced.outpaint
+                && !source
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str())
+                    })
+            {
+                return Err(tr!("advanced.22").into());
+            }
             if r.advanced.facefix && r.advanced.mask.is_none() {
                 return Err(tr!("advanced.05").into());
             }
@@ -346,6 +363,27 @@ mod tests {
         assert!(validate(&r).is_err());
         r.prompt = "one scene".into();
         assert!(validate(&r).is_ok());
+    }
+
+    #[test]
+    fn outpaint_is_limited_to_still_repaint() {
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/Metis.png");
+        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/av64.mp4");
+        let mut r = Request {
+            mode: Mode::Repaint,
+            prompt: "test".into(),
+            advanced: crate::model::Options {
+                source: Some(video),
+                outpaint: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(validate(&r).unwrap_err(), tr!("advanced.22"));
+        r.advanced.source = Some(image);
+        assert!(validate(&r).is_ok());
+        r.mode = Mode::TextVideo;
+        assert!(validate(&r).is_err());
     }
 
     fn bundle(path: &Path, active: usize) {

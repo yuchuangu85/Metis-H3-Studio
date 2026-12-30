@@ -125,6 +125,16 @@ pub fn video_input(c: &mut Command, p: &Path) {
     c.args(["-protocol_whitelist", "file", "-f", "mov", "-i"])
         .arg(p);
 }
+/// Extract one frame from a video as a still image (used by the comparison view).
+pub fn extract_frame(video: &Path, out: &Path) -> Result<(), String> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut c = ffmpeg()?;
+    video_input(&mut c, video);
+    c.args(["-frames:v", "1", "-update", "1"]).arg(out);
+    execute(&mut c, tr!("advanced.14"))
+}
 pub fn seconds(frames: u32) -> String {
     format!("{:.9}", f64::from(frames) / 24.)
 }
@@ -343,7 +353,7 @@ pub fn remux_audio(
         let graph = format!(
             "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[base];\
              [1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={vol:.3},apad[ext];\
-             [base][ext]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+             [base][ext]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
         );
         cmd.args(["-filter_complex", &graph, "-map", "0:v:0", "-map", "[aout]"]);
     } else {
@@ -467,6 +477,20 @@ mod tests {
         let meta = super::probe(&mixed).unwrap();
         assert!(meta.video().is_ok());
         assert!(meta.audio().is_some());
+        let video_hash = |path: &std::path::Path| -> String {
+            let out = std::process::Command::new(super::local_tool("ffmpeg").unwrap())
+                .args(["-v", "error", "-i"])
+                .arg(path)
+                .args([
+                    "-map", "0:v:0", "-c", "copy", "-f", "hash", "-hash", "sha256", "-",
+                ])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(video_hash(&fixture), video_hash(&dubbed));
+        assert_eq!(video_hash(&fixture), video_hash(&mixed));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -6,8 +6,9 @@ use crate::{
 };
 use std::{
     fs,
+    io::BufRead,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     crate::validation::validate(r)?;
@@ -35,6 +36,19 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     }
     if !s.models.is_absolute() || !s.models.is_dir() {
         return Err(tr!("backend.39").into());
+    }
+    let loras = backend::active_loras(r);
+    if !loras.is_empty() && !backend::engine_supports(&s.engine, "--lora-strength") {
+        return Err(tr!("backend.42", @flag = "--lora-strength"));
+    }
+    if loras.len() > 1 && !backend::engine_supports(&s.engine, "--metis-loras") {
+        return Err(tr!("backend.42", @flag = "--metis-loras"));
+    }
+    if r.advanced.joint_window
+        && r.prompt.contains("||")
+        && !backend::engine_supports(&s.engine, "--metis-window-prompts")
+    {
+        return Err(tr!("backend.42", @flag = "--metis-window-prompts"));
     }
     let missing: Vec<_> = components(s, r)
         .into_iter()
@@ -144,25 +158,47 @@ pub fn run_batch(batch_path: &Path) -> Result<(), String> {
     let mut failures = 0usize;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     for (index, entry) in entries.into_iter().enumerate() {
-        let out = entry.out.unwrap_or_else(|| {
+        let requested = entry.out.unwrap_or_else(|| {
             entry.settings.outputs.join(format!(
                 "batch-{stamp}-{index:03}.{}",
                 backend::extension(&entry.request)
             ))
         });
+        let out = if requested.is_absolute() {
+            requested
+        } else {
+            std::env::current_dir()
+                .map_err(|e| e.to_string())?
+                .join(requested)
+        };
+        let work_dir = out.with_file_name(format!(
+            ".metis-batch-{}-{stamp}-{index:03}",
+            std::process::id()
+        ));
         let result = (|| -> Result<(), String> {
             preflight(&entry.settings, &entry.request)?;
+            if out.exists() {
+                return Err(format!("output already exists: {}", out.display()));
+            }
             if let Some(parent) = out.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            let status = command(&entry.settings, &entry.request, &out)?
-                .status()
-                .map_err(|e| e.to_string())?;
+            fs::create_dir(&work_dir).map_err(|e| e.to_string())?;
+            let work_out = work_dir.join(
+                out.file_name()
+                    .ok_or_else(|| "batch output needs a file name".to_owned())?,
+            );
+            let status = run_to_stderr(&mut command(&entry.settings, &entry.request, &work_out)?)?;
             if !status.success() {
                 return Err(format!("render exited with status {status}"));
             }
+            if !backend::file(&work_out) {
+                return Err("render produced no output".into());
+            }
+            fs::rename(&work_out, &out).map_err(|e| e.to_string())?;
             Ok(())
         })();
+        let _ = fs::remove_dir_all(&work_dir);
         match result {
             Ok(()) => println!(
                 "{}",
@@ -181,6 +217,32 @@ pub fn run_batch(batch_path: &Path) -> Result<(), String> {
         return Err(format!("{failures} batch item(s) failed"));
     }
     Ok(())
+}
+
+/// Keep stdout for the NDJSON batch result; forward the child's console output
+/// to stderr so engines and FFmpeg cannot corrupt the machine-readable stream.
+fn run_to_stderr(command: &mut Command) -> Result<std::process::ExitStatus, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let stdout = child.stdout.take();
+    let forward = stdout.map(|stdout| {
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                eprintln!("{line}");
+            }
+        })
+    });
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if let Some(forward) = forward {
+        let _ = forward.join();
+    }
+    Ok(status)
 }
 
 pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
@@ -399,7 +461,10 @@ mod tests {
         r.fast = false;
         r.steps = 16;
         r.mode = Mode::Image;
+        assert!(crate::validation::validate(&r).is_err());
+        r.advanced.sol_turbo = false;
         assert!(!args(&r).iter().any(|s| s == "--sparse-tau"));
+        r.advanced.sol_turbo = true;
         // Repaint is converted to TextVideo with a source before command construction.
         r.mode = Mode::TextVideo;
         r.advanced.source = Some("canvas.mp4".into());
@@ -432,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn first_last_supports_draft_steps_sol_turbo_and_stacked_loras() {
+    fn stacked_loras_emit_strengths_and_first_last_draft_stays_closed() {
         let dir = std::env::temp_dir().join(format!("metis-lora-stack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -450,9 +515,6 @@ mod tests {
         r.width = 640;
         r.height = 384;
         r.steps = 16;
-        r.advanced.attention = crate::model::AttentionMode::Sol;
-        r.advanced.sol_turbo = true;
-        r.advanced.draft_steps = 8;
         r.lora = Some(lora_a.clone());
         r.lora_enabled = true;
         r.advanced.lora_scale = Some(0.0);
@@ -460,31 +522,30 @@ mod tests {
 
         assert!(crate::validation::validate(&r).is_ok());
         let a = args(&r);
-        assert!(a.windows(2).any(|p| p == ["--draft-steps", "8"]));
-        assert!(a.windows(2).any(|p| p == ["--sparse-tau", "1.7"]));
-        let loras: Vec<_> = a
-            .windows(2)
-            .filter(|p| p[0] == "--lora")
-            .map(|p| p[1].clone())
-            .collect();
         // Zero-scale primary and extra LoRAs are skipped.
-        assert_eq!(loras, [lora_b.to_string_lossy().into_owned()]);
+        assert!(
+            a.windows(2)
+                .any(|p| p[0] == "--lora" && p[1] == lora_b.to_string_lossy())
+        );
+        assert!(a.windows(2).any(|p| p == ["--lora-strength", "0.75"]));
+        assert!(!a.iter().any(|value| value == "--metis-loras"));
 
-        // Primary LoRA is emitted once scale is positive.
+        // Two active adapters use the ordered JSON option with per-adapter strengths.
         r.advanced.lora_scale = Some(1.2);
         let a = args(&r);
-        let loras: Vec<_> = a
+        let encoded = a
             .windows(2)
-            .filter(|p| p[0] == "--lora")
+            .find(|p| p[0] == "--metis-loras")
             .map(|p| p[1].clone())
-            .collect();
-        assert_eq!(
-            loras,
-            [
-                lora_a.to_string_lossy().into_owned(),
-                lora_b.to_string_lossy().into_owned(),
-            ]
-        );
+            .expect("--metis-loras");
+        let parsed: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        let entries = parsed.as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0][0].as_str().unwrap(), lora_a.to_string_lossy());
+        assert!((entries[0][1].as_f64().unwrap() - 1.2).abs() < 1e-6);
+        assert_eq!(entries[1][0].as_str().unwrap(), lora_b.to_string_lossy());
+        assert!((entries[1][1].as_f64().unwrap() - 0.75).abs() < 1e-6);
+        assert!(!a.iter().any(|value| value == "--lora"));
 
         // Out-of-range or non-finite scales are rejected.
         for bad in [-0.1, 2.5, f32::NAN] {
@@ -493,6 +554,16 @@ mod tests {
         }
         r.advanced.lora_scale = None;
         r.advanced.extra_loras = vec![(lora_b, 2.1)];
+        assert!(crate::validation::validate(&r).is_err());
+
+        // FirstLast remains closed for draft sampling and Sol turbo until the
+        // pinned engine has an execution-level test for keyframe conditioning.
+        r.advanced.extra_loras.clear();
+        r.advanced.lora_scale = Some(0.0);
+        r.advanced.draft_steps = 8;
+        assert!(crate::validation::validate(&r).is_err());
+        r.advanced.draft_steps = 0;
+        r.advanced.sol_turbo = true;
         assert!(crate::validation::validate(&r).is_err());
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -517,9 +588,66 @@ mod tests {
         let parsed = parse_batch(&mixed).unwrap();
         assert_eq!(parsed.len(), 2);
         assert!(parsed[0].out.is_none());
-        assert_eq!(
-            parsed[1].out.as_deref(),
-            Some(Path::new("/out/custom.mp4"))
+        assert_eq!(parsed[1].out.as_deref(), Some(Path::new("/out/custom.mp4")));
+    }
+
+    #[test]
+    fn batch_isolates_runs_cleans_scratch_and_refuses_overwrites() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("metis-batch-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let models = root.join("models");
+        for path in [
+            crate::backend::FL,
+            crate::backend::TE,
+            crate::backend::AV,
+            crate::backend::VV,
+        ] {
+            let file = models.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"fixture").unwrap();
+        }
+        let outputs = root.join("outputs");
+        let engine = root.join("fake-mmh3");
+        fs::write(
+            &engine,
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out\" ]; then out=\"$2\"; shift 2; else shift; fi\ndone\nmkdir -p \"$(dirname \"$out\")\"\nprintf x > \"$out\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = Settings {
+            engine,
+            models,
+            outputs: outputs.clone(),
+            ..Default::default()
+        };
+        let request = req();
+        let first = outputs.join("first.mp4");
+        let second = outputs.join("second.mp4");
+        let batch = root.join("batch.json");
+        fs::write(
+            &batch,
+            serde_json::to_vec(&serde_json::json!([
+                {"settings": settings, "request": request, "out": first},
+                {"settings": settings, "request": request, "out": second}
+            ]))
+            .unwrap(),
+        )
+        .unwrap();
+        run_batch(&batch).unwrap();
+        assert!(first.is_file());
+        assert!(second.is_file());
+        let leftovers: Vec<_> = fs::read_dir(&outputs)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name.to_string_lossy().starts_with(".metis-batch"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "batch scratch left behind: {leftovers:?}"
         );
+        assert!(run_batch(&batch).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 }
