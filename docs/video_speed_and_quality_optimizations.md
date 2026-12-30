@@ -96,7 +96,7 @@
   - 已收录预测器 `veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors`（~275.4 MB），新增 `AttentionMode::Veda`、预检/一键下载与高级面板开关；并在低分辨率、非 16:9 或非文生视频时给出保护提示。
 - [x] **暴露 `--sampler renoise`（并预留评估新一代高保真 4~8 步蒸馏权重）**
   - 已新增 `SamplerMode::Renoise`（默认 `Euler`，序列化向后兼容）与高级面板开关，并在 `ViggleSwap` 上拦截 Renoise；新一代 4~8 步蒸馏权重（FastH3 v2 / Turbo-Fusion / AnyFlow 2.0）待后续 A/B 评估：
-    - **`FastVideo/FastVideo-FastH3-Comfy`（`fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`，~22.1 GB，8 步）**：完整融合的 INT8 ConvRot 权重，可规避 `mmh3` Metal 仅支持 `--lora-mode adapter` 带来的 ~15~20% 运行时 LoRA 开销；需核验 8 步 sigma 调度与 VSA gate 在当前 `mmh3` 中的兼容性。
+    - **`FastVideo/FastVideo-FastH3-Comfy`（`fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`，22.13 GB，8 步）**：**已完成下载与 M5 Pro 实测（并接入「引擎与模型 → MiniMax H3」下载清单）**。完整融合 INT8 ConvRot 权重，需搭配 `--attention vsa --vsa-sparsity 0.8 --shift-video 10 --steps 8`（仅支持 T2VA）。
     - **`lightx2v/Minimax-H3-Turbo-Fusion` & `HyperFlow`（8 步 LoRA）**：覆盖 T2VA 与 Ref2VA，补齐多模态参考高速高质量档位。
     - **NVIDIA `dc-ai/AnyFlow2-LoRA-Collections`（AnyFlow 2.0，4 步 LoRA）**：覆盖 T2VA 与 Ref2VA，重点验证 4 步档的细节、人声/口型同步及与 Sol/Veda 的兼容性。
 
@@ -116,7 +116,7 @@
 | `512×320` | `veda_euler` | 35.26 s | 1.01× | ⚠️ 回退 `16x9_t37` 仅保留 **3.8%** tile，出现明显拼缝伪影 |
 
 #### 使用结论
-- **神经隐空间超分（`--latent-upscaler`）**：**强烈建议安装使用**。仅多 ~2–3.5 s，显著改善草稿超分稳定性且无明显副作用。
+- **神经隐空间超分（`--latent-upscaler`）**：**强烈建议安装使用**（仅支持 M5 或更新芯片的 GPU 矩阵单元；M1–M4 会自动跳过并回退为双线性草稿上采样）。仅多 ~2–3.5 s，显著改善草稿超分稳定性且无明显副作用。
 - **Veda-Sparse（`--attention veda`）**：**有条件选用**，仅推荐用于 **16:9、≥896×512 的文生视频**；低分辨率或非 16:9 画布易出现拼缝伪影（UI 已增加提示）。正式成片仍需 16–20 步复核音轨响度。
 - **Renoise（`--sampler renoise`）**：**保持为高级可选**，暂不设为默认；后续配合少步 DMD 蒸馏权重时再做专项 A/B 对比。
 
@@ -126,10 +126,22 @@
 
 | 方案 | 步数 | 总耗时 | 单步耗时 | 解码耗时 | `blur`（越小越锐） | 音轨响度 | 画面观察 |
 | --- | :---: | ---: | --- | ---: | ---: | ---: | --- |
-| **`pi-H3 1.5 DWD`（免 VAE）** | **4** | **45.78 s** | **6.6–8.0 s** | **1.2 s（DWD）** | 9.02 | **-12.5 LUFS** | **全场最快**，解码快 **14×**，预量化 INT8 零 adapter 开销，无伪字幕 |
-| `TaoMate-H3`（LoRA） | 3 | 88.08 s | 15.1–19.8 s | 14.9 s（VAE） | **7.86** | -23.5 LUFS | 画质最锐利自然、无伪字幕；未合并 Rank-128 LoRA 开销较大 |
-| `FastH3 V1`（4 步补丁） | 4 | 90.30 s | 10.2–17.0 s | 12.1 s（VAE） | 7.54 | -15.7 LUFS | 底部居中出现典型伪字幕伪影 |
+| **`pi-H3 1.5 DWD`（免 VAE）** | **4** | **45.78 s** | **6.6–8.0 s** | **1.2 s（DWD）** | 9.14 | **-12.5 LUFS** | **全场最快**，解码快 **14×**，预量化 INT8 零 adapter 开销，无伪字幕 |
+| **`FastH3 8-step v2`（VSA 80%, shift=10）** | **8** | **71.45 s** | **5.9–7.9 s** | **7.3 s（VAE）** | **7.26** | -16.0 LUFS | **全场最锐且无伪字幕**，人物一致、车流运动自然，仅支持 T2VA |
+| `FastH3 8-step v2`（dense 对照, shift=10） | 8 | 77.79 s | 6.8–8.3 s | 7.8 s（VAE） | 8.85 | -16.8 LUFS | 未走 VSA-H3，更慢、更软且逆光偏暗（验证必须开 VSA） |
+| `TaoMate-H3`（LoRA） | 3 | 88.08 s | 15.1–19.8 s | 14.9 s（VAE） | 7.80 | -23.5 LUFS | 画质锐利自然、无伪字幕；未合并 Rank-128 LoRA 开销较大 |
+| `FastH3 V1`（4 步补丁） | 4 | 90.30 s | 10.2–17.0 s | 12.1 s（VAE） | 7.84 | -15.7 LUFS | 底部居中出现典型伪字幕伪影 |
 | `pi-H3 1.5 VAE`（标准版） | 4 | 95.12 s | 13.6–17.2 s | 17.0 s（VAE） | 8.48 | **-12.5 LUFS** | 与 DWD 版构图几乎一致，慢 **2.08×** |
+
+  - **FastH3 8-step v2 实测结论**：全面优于现有 `FastH3 V1`（4 步补丁）——总耗时快 **18.85 s (-20.9%)**、清晰度全场最高（`blur 7.26`）、无伪字幕、音轨饱满（`-16.0 LUFS`）；仅限 T2VA，适合作为「8 步高画质文生视频」配方接入（与 `pi-H3 1.5 DWD` 互补：短片极速选 `pi-H3 DWD` 45.78 s，高质量文生视频选 `FastH3 v2` 71.45 s）。
+  - **补充压力与口型验证（M5 Pro 64 GB，`FastH3 8-step v2` + VSA 80% + `shift-video=10` + `seed 42`）**：
+
+| 验证场景 | 分辨率 / 帧数 | 总耗时 | 单步耗时 | 解码耗时 | `max_rss` / `peak` | `blur` | 音轨响度 | 观察 |
+| --- | --- | ---: | --- | ---: | --- | ---: | --- | --- |
+| **`dialogue_3s_cafe`**（对白） | `896×512` / 73f（3.04 s） | **125.86 s** | 11.7–14.7 s | 14.2 s | 14.21 / 27.68 GB（0 swap） | 7.22 | **-16.0 LUFS**（mean -19.1 dB） | 英文对白逐字清晰准确，口型连贯自然；末两帧底边 T 恤胸口露出少量暗色印花边 |
+| **`720p_5s_neon`**（720p 5 s） | `1280×736` / 124f（5.17 s） | **690.29 s（11.5 m）** | 73.3–89.5 s | 52.1 s | 14.95 / 37.22 GB（0 swap） | 7.91 | -23.8 LUFS（mean -25.9 dB） | 相对 20 步基线（47.8 m）**快 4.15×**；人物/服饰/街景 5 s 全程一致，车流顺滑（MAD 8.595），无伪字幕；环境雨声音轨偏轻 |
+
+  - 注：上述 `720p_5s_neon` 与 [质量基线](./ab_quality_baseline.md) A 组（47.8 分钟）提示词不同，仅作耗时/内存量级参考，不直接跨提示词对比 Laplacian 绝对值（浅景深霓虹夜景实测 `318.4`，`blur 7.91`）。综合验证结果：**可正式接入为「FastH3 8-step v2（T2VA）」可选配方**（暂不替代原版 20 步默认基线）。
 
   - 集成方式：在「配方」菜单新增 **`pi-H3 1.5 DWD（4 步免 VAE）`**（读取 `models/patches/pi_h3_1_5_4step_dwd_patch.safetensors`）；自动约束为 FL2VA（文生视频 / 首尾帧）、Euler、4 步、≤5 秒单窗、无 LoRA / 无 Veda / 无草稿采样，并在「引擎与模型 → MiniMax H3」展示就绪状态与本地转换命令。
   - 注意：因原始权重需先用上游 `tools/models/pih3_patch.py` 转换（macOS 需跳过 `os.posix_fadvise`），不纳入 `assets/checkpoints.json` 自动下载。

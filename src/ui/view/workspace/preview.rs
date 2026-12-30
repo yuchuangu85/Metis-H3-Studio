@@ -836,7 +836,7 @@ impl Studio {
                             .text_color(muted)
                             .child(format!(
                                 "{}  /  {} × {}  /  {}  /  {} STEPS  /  SEED {}",
-                                request.mode.name(),
+                                request.family.mode_label(request.mode),
                                 request.width,
                                 request.height,
                                 duration,
@@ -1417,7 +1417,7 @@ impl Studio {
             duration.clone(),
             tr!("ui.job_steps", request.steps),
             format!("SEED {}", request.seed),
-            request.mode.name().to_owned(),
+            request.family.mode_label(request.mode).to_owned(),
         ] {
             params_row = params_row.child(chip(value));
         }
@@ -1748,7 +1748,7 @@ impl Studio {
             duration,
             tr!("ui.job_steps", request.steps),
             format!("SEED {}", request.seed),
-            request.mode.name().to_owned(),
+            request.family.mode_label(request.mode).to_owned(),
             if is_image {
                 "PNG".to_owned()
             } else {

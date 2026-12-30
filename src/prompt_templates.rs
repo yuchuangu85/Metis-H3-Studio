@@ -669,6 +669,9 @@ mod tests {
     #[test]
     fn generated_timeline_templates_pass_validation_for_all_duration_presets() {
         for family in ModelFamily::ALL {
+            if !family.supports_timeline(Mode::TextVideo) {
+                continue;
+            }
             for seconds in crate::timed::DURATIONS {
                 let ctx = PromptContext {
                     family,

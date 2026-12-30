@@ -52,3 +52,23 @@ pub fn ltx_models() -> Vec<LtxModel> {
         })
         .clone()
 }
+
+pub fn wan_models() -> Vec<LtxModel> {
+    static MODELS: OnceLock<Vec<LtxModel>> = OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../assets/wan_models.json"))
+                .expect("checked-in Wan model catalog")
+        })
+        .clone()
+}
+
+pub fn hunyuan_models() -> Vec<LtxModel> {
+    static MODELS: OnceLock<Vec<LtxModel>> = OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../assets/hunyuan_models.json"))
+                .expect("checked-in HunyuanVideo model catalog")
+        })
+        .clone()
+}

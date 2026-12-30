@@ -146,7 +146,7 @@ impl Studio {
                                 .truncate()
                                 .child(format!(
                                     "{} · {}",
-                                    job.request.mode.name(),
+                                    job.request.family.mode_label(job.request.mode),
                                     Self::job_specs(job)
                                 )),
                         ),
@@ -349,7 +349,7 @@ impl Studio {
                                     .truncate()
                                     .child(format!(
                                         "{} · {}{}",
-                                        job.request.mode.name(),
+                                        job.request.family.mode_label(job.request.mode),
                                         Self::job_specs(job),
                                         elapsed
                                     )),

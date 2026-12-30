@@ -22,6 +22,12 @@ pub struct Settings {
     /// Paths for the optional local LTX-Video MLX runner.
     #[serde(default)]
     pub ltx: LtxSettings,
+    /// Paths for the optional Wan 2.2 MLX runner.
+    #[serde(default)]
+    pub wan: WanSettings,
+    /// Paths for the optional HunyuanVideo 1.5 MLX runner.
+    #[serde(default)]
+    pub hunyuan: HunyuanSettings,
 }
 
 /// Families that share the studio UI but not the model runtime or the
@@ -31,10 +37,12 @@ pub enum ModelFamily {
     #[default]
     H3,
     LtxVideo,
+    Wan22,
+    HunyuanVideo15,
 }
 
 impl ModelFamily {
-    pub const ALL: [Self; 2] = [Self::H3, Self::LtxVideo];
+    pub const ALL: [Self; 4] = [Self::H3, Self::LtxVideo, Self::Wan22, Self::HunyuanVideo15];
 }
 
 /// Local files used by the external `ltx-2-mlx` command-line runner.
@@ -49,6 +57,29 @@ pub struct LtxSettings {
     pub model: PathBuf,
     /// Optional local Gemma directory; empty uses the runner's HF default.
     pub text_encoder: PathBuf,
+}
+
+/// Local files used by the external Wan 2.2 MLX Python runner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WanSettings {
+    /// Python interpreter of the venv with the mlx-video-ultra package.
+    pub engine: PathBuf,
+    /// Directory containing config.json, model.safetensors, t5_encoder.safetensors,
+    /// vae.safetensors and tokenizer/.
+    pub model: PathBuf,
+}
+
+/// Local files used by the external HunyuanVideo 1.5 MLX Python runner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HunyuanSettings {
+    /// Python interpreter with the runner's dependencies installed.
+    pub engine: PathBuf,
+    /// Path to the hunyuanvideo-1.5-mlx generate.py entry point.
+    pub runner: PathBuf,
+    /// Directory containing shared/ and 480p_t2v_distilled/.
+    pub model: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +233,9 @@ pub struct Options {
     /// Use the converted pi-H3 1.5 4-step DWD patch (`--schedule pih3 --dwd ...`, no Video VAE).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pih3_dwd: bool,
+    /// Use the merged FastH3 8-step v2 INT8 ConvRot checkpoint (T2VA only, VSA 80%, shift-video=10).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fasth3_v2: bool,
     /// LTX-Video pipeline: one-stage is the historic default; two-stage/HQ/distilled
     /// map to the corresponding ltx-2-mlx generate flags.
     #[serde(default, skip_serializing_if = "is_default_ltx_pipeline")]
@@ -212,7 +246,7 @@ pub struct Options {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ltx_refine_audio: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub ltx_negative_prompt: String,
+    pub negative_prompt: String,
 }
 
 impl Default for Options {
@@ -251,10 +285,11 @@ impl Default for Options {
             extra_loras: vec![],
             outpaint: false,
             pih3_dwd: false,
+            fasth3_v2: false,
             ltx_pipeline: LtxPipeline::OneStage,
             ltx_low_ram: false,
             ltx_refine_audio: false,
-            ltx_negative_prompt: String::new(),
+            negative_prompt: String::new(),
         }
     }
 }
@@ -390,29 +425,46 @@ mod tests {
     }
 
     #[test]
+    fn fasth3_v2_defaults_off_and_round_trips() {
+        let r = Request::default();
+        let saved = serde_json::to_value(&r).unwrap();
+        assert!(saved["advanced"].get("fasth3_v2").is_none());
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert!(!loaded.advanced.fasth3_v2);
+
+        let mut v2 = r;
+        v2.steps = 8;
+        v2.advanced.fasth3_v2 = true;
+        let saved = serde_json::to_value(&v2).unwrap();
+        assert_eq!(saved["advanced"]["fasth3_v2"], true);
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert!(loaded.advanced.fasth3_v2);
+    }
+
+    #[test]
     fn ltx_pipeline_options_default_off_and_round_trip() {
         let r = Request::default();
         let saved = serde_json::to_value(&r).unwrap();
         assert!(saved["advanced"].get("ltx_pipeline").is_none());
         assert!(saved["advanced"].get("ltx_low_ram").is_none());
         assert!(saved["advanced"].get("ltx_refine_audio").is_none());
-        assert!(saved["advanced"].get("ltx_negative_prompt").is_none());
+        assert!(saved["advanced"].get("negative_prompt").is_none());
         let loaded: Request = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.advanced.ltx_pipeline, LtxPipeline::OneStage);
         assert!(!loaded.advanced.ltx_low_ram);
         assert!(!loaded.advanced.ltx_refine_audio);
-        assert!(loaded.advanced.ltx_negative_prompt.is_empty());
+        assert!(loaded.advanced.negative_prompt.is_empty());
 
         let mut tuned = r;
         tuned.advanced.ltx_pipeline = LtxPipeline::TwoStage;
         tuned.advanced.ltx_low_ram = true;
         tuned.advanced.ltx_refine_audio = true;
-        tuned.advanced.ltx_negative_prompt = "blurry".into();
+        tuned.advanced.negative_prompt = "blurry".into();
         let saved = serde_json::to_value(&tuned).unwrap();
         let loaded: Request = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.advanced.ltx_pipeline, LtxPipeline::TwoStage);
         assert!(loaded.advanced.ltx_low_ram);
         assert!(loaded.advanced.ltx_refine_audio);
-        assert_eq!(loaded.advanced.ltx_negative_prompt, "blurry");
+        assert_eq!(loaded.advanced.negative_prompt, "blurry");
     }
 }

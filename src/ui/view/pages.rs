@@ -722,6 +722,8 @@ impl Studio {
                 SetupSection::Paths => "settings-scroll-paths",
                 SetupSection::MiniMaxH3 => "settings-scroll-h3",
                 SetupSection::LtxVideo => "settings-scroll-ltx",
+                SetupSection::Wan22 => "settings-scroll-wan",
+                SetupSection::HunyuanVideo => "settings-scroll-hunyuan",
                 SetupSection::Upscale => "settings-scroll-upscale",
             },
             Page::Preferences => match self.workspace.settings_section {
@@ -778,13 +780,22 @@ impl Studio {
     fn settings_sidebar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let on_setup = self.workspace.page == Page::Setup;
-        let show_ltx_engine = (on_setup && self.workspace.setup_section == SetupSection::LtxVideo)
-            || (!on_setup && self.settings.family == ModelFamily::LtxVideo);
-        let engine_ready = if show_ltx_engine {
-            backend::executable(&self.settings.ltx.engine)
+        let engine_path = if on_setup {
+            match self.workspace.setup_section {
+                SetupSection::LtxVideo => &self.settings.ltx.engine,
+                SetupSection::Wan22 => &self.settings.wan.engine,
+                SetupSection::HunyuanVideo => &self.settings.hunyuan.engine,
+                _ => &self.settings.engine,
+            }
         } else {
-            backend::executable(&self.settings.engine)
+            match self.settings.family {
+                ModelFamily::LtxVideo => &self.settings.ltx.engine,
+                ModelFamily::Wan22 => &self.settings.wan.engine,
+                ModelFamily::HunyuanVideo15 => &self.settings.hunyuan.engine,
+                ModelFamily::H3 => &self.settings.engine,
+            }
         };
+        let engine_ready = backend::executable(engine_path);
         let engine_color = if engine_ready {
             theme.success
         } else {
@@ -900,11 +911,7 @@ impl Studio {
                             .text_size(px(9.5))
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(shown(Some(if show_ltx_engine {
-                                self.settings.ltx.engine.as_path()
-                            } else {
-                                self.settings.engine.as_path()
-                            }))),
+                            .child(shown(Some(engine_path))),
                     ),
             )
     }

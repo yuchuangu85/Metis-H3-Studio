@@ -1,6 +1,13 @@
 //! Shared mode policy for the form, request validator and engine adapters.
 use super::{Mode, ModelFamily};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolutionLimit {
+    pub max_dimension: u32,
+    pub max_area: u64,
+    pub max_short_side: u32,
+}
+
 impl Mode {
     pub const FAST_STEPS: u32 = 4;
     pub const STEP_PRESETS: [u32; 5] = [Self::FAST_STEPS, 8, 12, 16, 20];
@@ -113,7 +120,69 @@ impl ModelFamily {
         match self {
             Self::H3 => true,
             Self::LtxVideo => matches!(mode, Mode::TextVideo | Mode::FirstLast),
+            Self::Wan22 => matches!(mode, Mode::TextVideo | Mode::FirstLast),
+            Self::HunyuanVideo15 => mode == Mode::TextVideo,
         }
+    }
+
+    /// H3 and LTX generate audio; Wan 2.2 and HunyuanVideo 1.5 return silent video.
+    pub fn has_audio(self) -> bool {
+        matches!(self, Self::H3 | Self::LtxVideo)
+    }
+
+    /// Per-family canvas limits. H3/LTX keep the historical 8192px ceiling;
+    /// Wan 2.2 follows its model config max_area (1280x704), and the downloaded
+    /// HunyuanVideo 1.5 pack is 480p-class.
+    pub fn resolution_limit(self) -> ResolutionLimit {
+        match self {
+            Self::H3 | Self::LtxVideo => ResolutionLimit {
+                max_dimension: 8192,
+                max_area: 8192 * 8192,
+                max_short_side: 8192,
+            },
+            Self::Wan22 => ResolutionLimit {
+                max_dimension: 1280,
+                max_area: 901_120,
+                max_short_side: 1280,
+            },
+            Self::HunyuanVideo15 => ResolutionLimit {
+                max_dimension: 864,
+                max_area: 414_720,
+                max_short_side: 480,
+            },
+        }
+    }
+
+    pub fn allows_resolution(self, width: u32, height: u32) -> bool {
+        let limit = self.resolution_limit();
+        // H3/LTX timed deliveries use exact output sizes such as 854x480;
+        // those are validated by the timed-delivery grid, not the 32px canvas grid.
+        let grid_ok = matches!(self, Self::H3 | Self::LtxVideo)
+            || (width.is_multiple_of(32) && height.is_multiple_of(32));
+        (32..=limit.max_dimension).contains(&width)
+            && (32..=limit.max_dimension).contains(&height)
+            && grid_ok
+            && u64::from(width) * u64::from(height) <= limit.max_area
+            && width.min(height) <= limit.max_short_side
+    }
+
+    /// Scale a requested canvas down (preserving aspect) until it fits this
+    /// family's limit. Already-valid sizes are returned unchanged.
+    pub fn clamp_resolution(self, width: u32, height: u32) -> (u32, u32) {
+        if self.allows_resolution(width, height) {
+            return (width, height);
+        }
+        let limit = self.resolution_limit();
+        let w = width.clamp(32, limit.max_dimension) as f64;
+        let h = height.clamp(32, limit.max_dimension) as f64;
+        let mut scale = (f64::from(limit.max_short_side) / w.min(h)).min(1.0);
+        let area = (w * scale) * (h * scale);
+        if area > limit.max_area as f64 {
+            scale *= (limit.max_area as f64 / area).sqrt();
+        }
+        let clamp_32 =
+            |value: f64| (((value / 32.0).floor() as u32).max(1) * 32).min(limit.max_dimension);
+        (clamp_32(w * scale), clamp_32(h * scale))
     }
 
     /// H3's FastH3 recipe only patches its own mmh3 DiT.
@@ -134,18 +203,36 @@ impl ModelFamily {
 
     /// Timed scripts parse and assemble delivery clips independently of H3.
     pub fn supports_timeline(self, mode: Mode) -> bool {
-        mode.supports_timeline()
+        match self {
+            Self::H3 | Self::LtxVideo => mode.supports_timeline(),
+            Self::Wan22 | Self::HunyuanVideo15 => false,
+        }
     }
 
     /// Duration presets align to each family's native latent grid (17n+5 or 8n+1).
     pub fn supports_duration(self, mode: Mode) -> bool {
-        mode.supports_duration()
+        match self {
+            Self::H3 | Self::LtxVideo => mode.supports_duration(),
+            Self::Wan22 | Self::HunyuanVideo15 => false,
+        }
     }
 
     pub fn supports_endpoints(self, mode: Mode) -> bool {
         match self {
             Self::H3 => mode.supports_endpoints(),
             Self::LtxVideo => mode == Mode::FirstLast,
+            Self::Wan22 => mode == Mode::FirstLast,
+            Self::HunyuanVideo15 => false,
+        }
+    }
+
+    /// Wan 2.2 takes a first-frame image only; its FirstLast mode must not
+    /// offer a last-frame control.
+    pub fn supports_last_frame(self, mode: Mode) -> bool {
+        match self {
+            Self::H3 => mode.supports_endpoints(),
+            Self::LtxVideo => mode == Mode::FirstLast,
+            Self::Wan22 | Self::HunyuanVideo15 => false,
         }
     }
 
@@ -296,5 +383,33 @@ mod tests {
                 mode.supports_endpoints()
             );
         }
+    }
+
+    #[test]
+    fn resolution_limits_are_per_family_and_clamp_stays_valid() {
+        use super::ModelFamily;
+        assert!(ModelFamily::Wan22.allows_resolution(1280, 704));
+        assert!(ModelFamily::Wan22.allows_resolution(704, 1280));
+        assert!(!ModelFamily::Wan22.allows_resolution(1280, 736));
+        assert!(!ModelFamily::Wan22.allows_resolution(1408, 480));
+        assert!(ModelFamily::HunyuanVideo15.allows_resolution(864, 480));
+        assert!(ModelFamily::HunyuanVideo15.allows_resolution(480, 864));
+        assert!(!ModelFamily::HunyuanVideo15.allows_resolution(1280, 720));
+        assert!(ModelFamily::H3.allows_resolution(3840, 2176));
+        assert!(ModelFamily::LtxVideo.allows_resolution(3840, 2176));
+
+        let clamped = ModelFamily::Wan22.clamp_resolution(1280, 736);
+        assert!(ModelFamily::Wan22.allows_resolution(clamped.0, clamped.1));
+        assert_eq!(clamped, (1248, 704));
+        assert!(ModelFamily::Wan22.supports_endpoints(Mode::FirstLast));
+        assert!(!ModelFamily::Wan22.supports_last_frame(Mode::FirstLast));
+        assert!(ModelFamily::H3.supports_last_frame(Mode::FirstLast));
+        assert!(ModelFamily::LtxVideo.supports_last_frame(Mode::FirstLast));
+        assert!(!ModelFamily::LtxVideo.supports_last_frame(Mode::TextVideo));
+
+        let clamped = ModelFamily::HunyuanVideo15.clamp_resolution(1280, 720);
+        assert!(ModelFamily::HunyuanVideo15.allows_resolution(clamped.0, clamped.1));
+        let clamped = ModelFamily::Wan22.clamp_resolution(1280, 720);
+        assert!(ModelFamily::Wan22.allows_resolution(clamped.0, clamped.1));
     }
 }

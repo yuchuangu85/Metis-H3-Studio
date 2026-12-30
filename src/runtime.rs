@@ -31,6 +31,11 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     if r.family == crate::model::ModelFamily::LtxVideo {
         return crate::ltx::preflight(s, r);
     }
+    match r.family {
+        crate::model::ModelFamily::Wan22 => return crate::wan::preflight(s, r),
+        crate::model::ModelFamily::HunyuanVideo15 => return crate::hunyuan::preflight(s, r),
+        _ => {}
+    }
     if !executable(&s.engine) {
         return Err(tr!("backend.38").into());
     }
@@ -83,6 +88,11 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
     }
     if r.family == crate::model::ModelFamily::LtxVideo {
         return crate::ltx::command(s, r, out);
+    }
+    match r.family {
+        crate::model::ModelFamily::Wan22 => return crate::wan::command(s, r, out),
+        crate::model::ModelFamily::HunyuanVideo15 => return crate::hunyuan::command(s, r, out),
+        _ => {}
     }
     engine_command(s, r, out)
 }
@@ -273,7 +283,7 @@ pub fn run(spec: &Path, out: &Path) -> Result<(), String> {
         crate::media::validate(
             &input,
             backend::image_output(&base),
-            !backend::image_output(&base),
+            !backend::image_output(&base) && base.family.has_audio(),
             base.width,
             base.height,
             Some(&scratch.join("source-preview.jpg")),
@@ -301,6 +311,12 @@ fn run_stage(s: &Settings, r: &Request, scratch: &Path, out: &Path) -> Result<()
         } else {
             crate::ltx::run(s, r, out)
         };
+    }
+    if r.family == crate::model::ModelFamily::Wan22 {
+        return crate::wan::run(s, r, out);
+    }
+    if r.family == crate::model::ModelFamily::HunyuanVideo15 {
+        return crate::hunyuan::run(s, r, out);
     }
     match r.mode {
         Mode::TextVideo if r.advanced.duration_seconds.is_some() => {

@@ -138,6 +138,8 @@ impl Drop for Temp {
         let _ = fs::remove_file(self.dir.join("workflow.json"));
         let _ = fs::remove_file(self.dir.join("poster.jpg"));
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(self.path.with_extension("json"));
+        let _ = fs::remove_file(self.path.with_extension("latents.npy"));
         let _ = fs::remove_dir(&self.dir);
     }
 }

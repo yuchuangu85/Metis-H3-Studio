@@ -142,6 +142,8 @@ pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
             RF
         } else if r.mode == Mode::ViggleSwap && r.advanced.viggle_edit {
             VIGGLE_EDIT
+        } else if r.advanced.fasth3_v2 {
+            FAST_V2
         } else {
             dit(r.mode)
         },
@@ -165,7 +167,7 @@ pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
     }
     if r.fast {
         v.push(FAST)
-    } else if r.advanced.attention == AttentionMode::Veda {
+    } else if !r.advanced.fasth3_v2 && r.advanced.attention == AttentionMode::Veda {
         v.push(VEDA)
     }
     v
@@ -231,6 +233,8 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         s.models
             .join(if r.mode == Mode::ViggleSwap && r.advanced.viggle_edit {
                 VIGGLE_EDIT
+            } else if r.advanced.fasth3_v2 {
+                FAST_V2
             } else {
                 dit(r.mode)
             }),
@@ -316,6 +320,17 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
         if r.advanced.attention == AttentionMode::Sol {
             c.args(["--attention", "sol", "--sparse-start", "0"]);
         }
+    } else if r.advanced.fasth3_v2 {
+        c.args([
+            "--attention",
+            "vsa",
+            "--vsa-sparsity",
+            "0.8",
+            "--shift-video",
+            "10",
+            "--sampler",
+            "euler",
+        ]);
     } else {
         if r.mode.supports_renoise() && r.advanced.sampler == SamplerMode::Renoise {
             c.args(["--sampler", "renoise"]);
@@ -345,14 +360,22 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
     if r.advanced.attention_int8 {
         c.args(["--attention-precision", "int8-fp16"]);
     }
-    if !r.advanced.pih3_dwd && r.advanced.draft_steps > 0 {
+    if !r.advanced.pih3_dwd && !r.advanced.fasth3_v2 && r.advanced.draft_steps > 0 {
         c.arg("--draft-steps")
             .arg(r.advanced.draft_steps.to_string());
-        if let Some(upscaler) = latent_upscaler(&s.models) {
+        if let Some(upscaler) = latent_upscaler(&s.models)
+            && latent_upscaler_supported()
+        {
             c.arg("--latent-upscaler").arg(upscaler);
         }
     }
     Ok(c)
+}
+
+/// The neural latent upscaler uses the GPU matrix units introduced with M5.
+/// Older Apple silicon (M1-M4) falls back to bilinear draft upsampling.
+pub fn latent_upscaler_supported() -> bool {
+    crate::tools::hardware().is_some_and(|hardware| hardware.supports_tensor_ops())
 }
 
 #[cfg(test)]
@@ -410,9 +433,10 @@ mod tests {
                 .any(|w| w[0] == "--veda-predictor" && w[1] == veda.to_string_lossy())
         );
         assert!(args.windows(2).any(|w| w == ["--sampler", "renoise"]));
-        assert!(
+        assert_eq!(
             args.windows(2)
-                .any(|w| w[0] == "--latent-upscaler" && w[1] == upscaler.to_string_lossy())
+                .any(|w| w[0] == "--latent-upscaler" && w[1] == upscaler.to_string_lossy()),
+            latent_upscaler_supported()
         );
         assert!(components(&s, &r).contains(&VEDA));
         fs::remove_dir_all(root).unwrap();
@@ -455,6 +479,48 @@ mod tests {
         );
         assert!(args.windows(2).any(|w| w == ["--sparse-start", "0"]));
         assert!(!args.iter().any(|a| a == "--draft-steps"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn engine_command_for_fasth3_v2_uses_vsa80_and_shift10() {
+        let root = std::env::temp_dir().join(format!("metis-fasth3-v2-cmd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let v2 = root.join(FAST_V2);
+        fs::create_dir_all(v2.parent().unwrap()).unwrap();
+        fs::write(&v2, b"v2").unwrap();
+        let s = Settings {
+            engine: PathBuf::from("/bin/echo"),
+            models: root.clone(),
+            ..Default::default()
+        };
+        let mut r = Request {
+            prompt: "test".into(),
+            steps: 8,
+            frames: 121,
+            ..Default::default()
+        };
+        r.advanced.fasth3_v2 = true;
+        r.advanced.draft_steps = 4;
+        let comps = components(&s, &r);
+        assert!(comps.contains(&FAST_V2));
+        assert!(!comps.contains(&FL));
+        assert!(!comps.contains(&FAST));
+        let args: Vec<_> = engine_command(&s, &r, Path::new("out.mp4"))
+            .unwrap()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--dit" && w[1] == v2.to_string_lossy())
+        );
+        assert!(args.windows(2).any(|w| w == ["--attention", "vsa"]));
+        assert!(args.windows(2).any(|w| w == ["--vsa-sparsity", "0.8"]));
+        assert!(args.windows(2).any(|w| w == ["--shift-video", "10"]));
+        assert!(args.windows(2).any(|w| w == ["--sampler", "euler"]));
+        assert!(!args.iter().any(|a| a == "--draft-steps"));
+        assert!(!args.iter().any(|a| a == "--patch"));
         fs::remove_dir_all(root).unwrap();
     }
 }

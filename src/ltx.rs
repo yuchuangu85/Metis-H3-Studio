@@ -77,12 +77,11 @@ pub fn validate(r: &Request) -> Result<(), String> {
         return Err(tr!("ltx.unsupported_option").into());
     }
     if r.advanced.ltx_pipeline == LtxPipeline::Distilled
-        && !r.advanced.ltx_negative_prompt.trim().is_empty()
+        && !r.advanced.negative_prompt.trim().is_empty()
     {
         return Err(tr!("ltx.unsupported_option").into());
     }
-    if r.advanced.ltx_negative_prompt.contains('\0') || r.advanced.ltx_negative_prompt.len() > 65536
-    {
+    if r.advanced.negative_prompt.contains('\0') || r.advanced.negative_prompt.len() > 65536 {
         return Err(tr!("backend.23").into());
     }
     if let Some(post) = r.advanced.post_upscale
@@ -225,10 +224,10 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
         c.arg("--refine-audio");
     }
     if r.advanced.ltx_pipeline != LtxPipeline::Distilled
-        && !r.advanced.ltx_negative_prompt.trim().is_empty()
+        && !r.advanced.negative_prompt.trim().is_empty()
     {
         c.arg("--negative-prompt")
-            .arg(r.advanced.ltx_negative_prompt.trim());
+            .arg(r.advanced.negative_prompt.trim());
     }
     if !s.ltx.text_encoder.as_os_str().is_empty() {
         c.arg("--gemma").arg(&s.ltx.text_encoder);
@@ -514,7 +513,7 @@ mod tests {
             r.advanced.ltx_pipeline = pipeline;
             r.advanced.ltx_low_ram = true;
             r.advanced.ltx_refine_audio = pipeline == LtxPipeline::TwoStage;
-            r.advanced.ltx_negative_prompt = if pipeline == LtxPipeline::Distilled {
+            r.advanced.negative_prompt = if pipeline == LtxPipeline::Distilled {
                 String::new()
             } else {
                 "blurry".into()
@@ -542,7 +541,7 @@ mod tests {
         assert!(validate(&r).is_err());
         let mut r = request();
         r.advanced.ltx_pipeline = LtxPipeline::Distilled;
-        r.advanced.ltx_negative_prompt = "bad".into();
+        r.advanced.negative_prompt = "bad".into();
         assert!(validate(&r).is_err());
         fs::remove_dir_all(dir).unwrap();
     }

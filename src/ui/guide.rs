@@ -11,6 +11,7 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.tuning.balanced", "guide.tuning.balanced_desc"),
             ("guide.tuning.quality", "guide.tuning.quality_desc"),
             ("guide.tuning.pih3_dwd", "guide.tuning.pih3_dwd_desc"),
+            ("guide.tuning.fasth3_v2", "guide.tuning.fasth3_v2_desc"),
             (
                 "guide.tuning.latent_upscaler",
                 "guide.tuning.latent_upscaler_desc",

@@ -99,6 +99,8 @@ pub(crate) fn defaults(home: &Path, state: &Path) -> Settings {
         hf_mirror: false,
         family: crate::model::ModelFamily::H3,
         ltx: Default::default(),
+        wan: Default::default(),
+        hunyuan: Default::default(),
     }
 }
 

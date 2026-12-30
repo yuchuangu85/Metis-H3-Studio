@@ -1,7 +1,9 @@
 // Opt-in, pinned releases only. Never replace a pre-existing user weight.
 use crate::backend::components;
 use crate::changes::{Changes, MODELS};
-pub use crate::model::catalog::{Entry, LtxModel, LtxModelKind, MlxModel, ltx_models, mlx_models};
+pub use crate::model::catalog::{
+    Entry, LtxModel, LtxModelKind, MlxModel, hunyuan_models, ltx_models, mlx_models, wan_models,
+};
 use crate::model::{Request, Settings};
 use serde::Deserialize;
 use std::{
@@ -987,6 +989,52 @@ mod tests {
         remove_model_entry(&models, "missing.bin").unwrap();
         assert!(outside.exists());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn wan_and_hunyuan_manifests_are_pinned_complete_and_plannable() {
+        let wan = wan_models();
+        assert_eq!(wan.len(), 1);
+        for file in &wan[0].files {
+            assert!(file.path.starts_with("wan22/"));
+            assert!(file.bytes > 0 && file.sha256.len() == 64);
+            assert!(file.url.starts_with("https://huggingface.co/"));
+            assert!(file.url.contains("/resolve/"));
+        }
+        for required in crate::wan::REQUIRED_WEIGHTS {
+            assert!(
+                wan[0]
+                    .files
+                    .iter()
+                    .any(|file| file.path == format!("wan22/{required}"))
+            );
+        }
+        let hy = hunyuan_models();
+        assert_eq!(hy.len(), 1);
+        for file in &hy[0].files {
+            assert!(file.path.starts_with("hunyuan/"));
+            assert!(file.bytes > 0 && file.sha256.len() == 64);
+            assert!(file.url.starts_with("https://huggingface.co/"));
+            assert!(file.url.contains("/resolve/"));
+        }
+        for required in crate::hunyuan::REQUIRED_WEIGHTS {
+            assert!(
+                hy[0]
+                    .files
+                    .iter()
+                    .any(|file| file.path == format!("hunyuan/{required}"))
+            );
+        }
+        let root = std::env::temp_dir().join(format!("metis-external-plan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            plan_ltx_model(&root, &wan[0]).unwrap().len(),
+            wan[0].files.len()
+        );
+        assert_eq!(
+            plan_ltx_model(&root, &hy[0]).unwrap().len(),
+            hy[0].files.len()
+        );
     }
 
     #[test]

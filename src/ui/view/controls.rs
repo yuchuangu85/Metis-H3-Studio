@@ -13,23 +13,29 @@ impl Studio {
 
     pub(super) fn source_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
         if self.form.supports_endpoints() {
-            prompt = prompt
-                .child(self.choose_row(
-                    Slot::First,
-                    tr!("ui.choose_first"),
-                    self.form.first.as_deref(),
-                    cx,
-                ))
-                .child(self.choose_row(
+            let last_supported = self.form.family.supports_last_frame(self.form.mode);
+            prompt = prompt.child(self.choose_row(
+                Slot::First,
+                tr!("ui.choose_first"),
+                self.form.first.as_deref(),
+                cx,
+            ));
+            if last_supported {
+                prompt = prompt.child(self.choose_row(
                     Slot::Last,
                     tr!("ui.choose_last"),
                     self.form.last.as_deref(),
                     cx,
                 ));
+            }
             if self.form.first.is_some() || self.form.last.is_some() {
                 prompt = prompt.child(btn(
                     "clear-fl",
-                    tr!("ui.clear_keyframes"),
+                    if last_supported {
+                        tr!("ui.clear_keyframes")
+                    } else {
+                        tr!("ui.clear_first_frame")
+                    },
                     false,
                     cx,
                     |u, _, cx| {

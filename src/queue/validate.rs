@@ -28,13 +28,14 @@ pub(super) fn validate_output(
         (r.width, r.height)
     };
     let image = backend::image_output(r);
-    crate::media::validate(path, image, !sr && !image, w, h, poster)?;
+    let audio = !sr && !image && r.family.has_audio();
+    crate::media::validate(path, image, audio, w, h, poster)?;
     // Older installations can recover previously published files without ffprobe.
     if generated_video(r) && (fresh || crate::tools::local_tool("ffprobe").is_ok()) {
         let mut expected = r.clone();
         expected.width = w;
         expected.height = h;
-        crate::tools::inspect(path, &expected, true)?;
+        crate::tools::inspect(path, &expected, r.family.has_audio())?;
     }
     Ok(())
 }

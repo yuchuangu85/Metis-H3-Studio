@@ -1,0 +1,48 @@
+# Wan 2.2 与 HunyuanVideo 1.5 接入
+
+两个模型族都通过外部 Python/MLX 运行器执行，Studio 不打包 Python 环境或权重；权重可在
+「引擎与模型」对应页面通过固定 revision + SHA-256 下载，支持「路径配置 → 国内下载镜像」
+（hf-mirror.com），也可手动指定本地已有目录。
+
+## Wan 2.2（MLX-Ultra Q8）
+
+- 权重：`ronovatr/Wan2.2-TI2V-5B-MLX-Ultra` 的 `q8-ultra` DiT、`t5/t5_encoder_q8max.safetensors`、
+  `vae/vae.safetensors`，以及 `google/umt5-xxl` 的离线 tokenizer，共约 **15.1 GB**。
+  选择社区 Q8-ultra 是因为它在 5B 档位保留 Q8 全部线性层并保护敏感层为 BF16，质量最好且
+  64 GB Mac 内存充足；Q8-max T5 相比更低比特词表编码器可避免长提示词的软最大翻转。
+- 运行器：`ronovatr/mlx-video-ultra`（`mlx-video` 的 MIT fork，量化权重支持补丁）：
+  `git clone https://github.com/ronovatr/mlx-video-ultra && cd mlx-video-ultra && python3.11 -m venv .venv && .venv/bin/pip install -e .`
+- 设置：
+  - **Wan 2.2 Python 解释器**：`<repo>/.venv/bin/python`
+  - **Wan 2.2 模型目录**：下载完成后自动设为 `models/wan22`，或手动选择本地目录
+- 能力：文生视频、首帧图生视频（首尾帧模式中只使用首帧图片，不接收尾帧）；`4n+1` 帧、
+  24 fps、无声视频，画布上限 1280×704（901,120 像素），1–200 步，默认 40 步。
+- 离线：下载包内含 tokenizer，Studio 会通过运行器 shim 把 `google/umt5-xxl` 指向本地
+  `tokenizer/` 目录；如果缺少本地分词器，开启国内镜像时会设置 `HF_ENDPOINT` 兜底。
+- 许可：Wan2.2/UMT5 权重 Apache-2.0；`mlx-video-ultra` 运行时为 MITNC-1.0（非 OSI
+  source-available，限制 Anthropic 使用），商业/再分发前请自行审查。
+
+## HunyuanVideo 1.5（480p T2V distilled MLX）
+
+- 权重：`hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled`（diffusers
+  格式，pinned commit），包含 shared（Qwen2.5-VL 文本编码器、T5 glyph 编码器、SigLIP、
+  tokenizer、3D VAE）与 `480p_t2v_distilled` transformer/scheduler/guider，共约 **53.4 GB**。
+  首次运行会把 fp32 transformer 转换为约 16.6 GB 的 bf16 MLX 副本，请预留约 70 GB 磁盘。
+- 运行器：`fredriklindstrom/hunyuanvideo-1.5-mlx`（原生 MLX，无需 PyTorch/CUDA）：
+  `git clone https://github.com/fredriklindstrom/hunyuanvideo-1.5-mlx && cd hunyuanvideo-1.5-mlx && python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+- 设置：
+  - **HunyuanVideo Python 解释器**：`<repo>/.venv/bin/python`
+  - **HunyuanVideo 运行器**：`<repo>/generate.py`
+  - **HunyuanVideo 模型目录**：下载完成后自动设为 `models/hunyuan`，或手动选择本地目录
+- 能力：当前接入 **文生视频 480p distilled**（guidance 1，50 步默认），`4n+1` 帧、24 fps、
+  无声视频，画布 32 的倍数；图像到视频/720p 等变体尚未接入。64 GB 统一内存推荐，M1/M2 可运行
+  但会明显变慢（上游 M2 Max 96 GB 实测 121 帧 50 步约 2.6 小时，建议先小分辨率/短帧验证）。
+- 许可：Tencent Hunyuan Community License（不适用于欧盟、英国、韩国），使用前请阅读并接受。
+
+## 流程行为
+
+- 模型族下拉新增 **Wan 2.2** 与 **HunyuanVideo 1.5**；选择后生成方式只保留对应支持的模式，
+  步数、帧数按 `4n+1` 网格取整，关闭时长预设/时间段脚本/FastH3/LoRA，保留 MLX 后置超分。
+- 请求、队列、故事板、产物校验、画廊/预览走同一套流程；两个新模型族产物无声，因此校验
+  不要求音轨，但同样要求 24 fps、帧数与画布尺寸匹配。
+- 输出、历史请求会保存 `family` 与各自选项；旧配置缺少新字段时使用默认值。

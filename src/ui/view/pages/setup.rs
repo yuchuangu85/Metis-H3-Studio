@@ -18,6 +18,14 @@ impl Studio {
                 .iter()
                 .all(|name| backend::file(&self.settings.ltx.model.join(name)));
         let (ltx_found, ltx_total) = (usize::from(ltx_pack_ready), 1);
+        let wan_ready = self.settings.wan.model.is_dir()
+            && crate::wan::REQUIRED_WEIGHTS
+                .iter()
+                .all(|name| backend::file(&self.settings.wan.model.join(name)));
+        let hunyuan_ready = self.settings.hunyuan.model.is_dir()
+            && crate::hunyuan::REQUIRED_WEIGHTS
+                .iter()
+                .all(|name| backend::file(&self.settings.hunyuan.model.join(name)));
         let mlx_models = crate::download::mlx_models();
         let mlx_total = mlx_models.len();
         let mlx_found = mlx_models
@@ -83,6 +91,30 @@ impl Studio {
                         },
                     ))
                     .child(setup_tab_item(
+                        "setup-tab-wan",
+                        IconName::Clapperboard,
+                        tr!("family.wan22"),
+                        Some(format!("{}/1", usize::from(wan_ready))),
+                        self.workspace.setup_section == SetupSection::Wan22,
+                        cx,
+                        |u, _, _, cx| {
+                            u.workspace.setup_section = SetupSection::Wan22;
+                            cx.notify();
+                        },
+                    ))
+                    .child(setup_tab_item(
+                        "setup-tab-hunyuan",
+                        IconName::Film,
+                        tr!("family.hunyuan_video"),
+                        Some(format!("{}/1", usize::from(hunyuan_ready))),
+                        self.workspace.setup_section == SetupSection::HunyuanVideo,
+                        cx,
+                        |u, _, _, cx| {
+                            u.workspace.setup_section = SetupSection::HunyuanVideo;
+                            cx.notify();
+                        },
+                    ))
+                    .child(setup_tab_item(
                         "setup-tab-upscale",
                         IconName::Maximize2,
                         tr!("ui.upscale_models"),
@@ -101,6 +133,8 @@ impl Studio {
             SetupSection::Paths => self.setup_paths_page(cx),
             SetupSection::MiniMaxH3 => self.setup_h3_page(cx),
             SetupSection::LtxVideo => self.setup_ltx_page(cx),
+            SetupSection::Wan22 => self.setup_wan_page(cx),
+            SetupSection::HunyuanVideo => self.setup_hunyuan_page(cx),
             SetupSection::Upscale => self.setup_upscale_page(cx),
         }
     }
@@ -153,6 +187,8 @@ impl Studio {
         let theme = cx.theme();
         let h3_ready = backend::executable(&self.settings.engine);
         let ltx_ready = backend::executable(&self.settings.ltx.engine);
+        let wan_ready = backend::executable(&self.settings.wan.engine);
+        let hunyuan_ready = backend::executable(&self.settings.hunyuan.engine);
         let h3_color = if h3_ready {
             theme.success
         } else {
@@ -277,6 +313,70 @@ impl Studio {
                 &self.settings.ltx.text_encoder,
                 cx,
             ));
+        let wan_paths = settings_panel(cx)
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(settings_header(
+                        cx,
+                        IconName::Clapperboard,
+                        tr!("family.wan22"),
+                        tr!("wan.settings_help"),
+                    )),
+            )
+            .child(self.settings_path_row(
+                Slot::WanEngine,
+                IconName::Cpu,
+                tr!("wan.engine_label"),
+                &self.settings.wan.engine,
+                cx,
+            ))
+            .child(self.settings_path_row(
+                Slot::WanModel,
+                IconName::HardDrive,
+                tr!("wan.model_label"),
+                &self.settings.wan.model,
+                cx,
+            ));
+        let hunyuan_paths = settings_panel(cx)
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(settings_header(
+                        cx,
+                        IconName::Film,
+                        tr!("family.hunyuan_video"),
+                        tr!("hunyuan.settings_help"),
+                    )),
+            )
+            .child(self.settings_path_row(
+                Slot::HunyuanEngine,
+                IconName::Cpu,
+                tr!("hunyuan.engine_label"),
+                &self.settings.hunyuan.engine,
+                cx,
+            ))
+            .child(self.settings_path_row(
+                Slot::HunyuanRunner,
+                IconName::FolderOpen,
+                tr!("hunyuan.runner_label"),
+                &self.settings.hunyuan.runner,
+                cx,
+            ))
+            .child(self.settings_path_row(
+                Slot::HunyuanModel,
+                IconName::HardDrive,
+                tr!("hunyuan.model_label"),
+                &self.settings.hunyuan.model,
+                cx,
+            ));
+        let any_ready = h3_ready || ltx_ready || wan_ready || hunyuan_ready;
         div()
             .flex()
             .flex_col()
@@ -295,8 +395,8 @@ impl Studio {
                         .flex_1(),
                     )
                     .child(self.status_pill(
-                        h3_ready || ltx_ready,
-                        if h3_ready || ltx_ready {
+                        any_ready,
+                        if any_ready {
                             tr!("studio.local")
                         } else {
                             tr!("ui.check_models")
@@ -307,6 +407,8 @@ impl Studio {
             .child(summary)
             .child(h3_paths)
             .child(ltx_paths)
+            .child(wan_paths)
+            .child(hunyuan_paths)
     }
 
     fn setup_h3_page(&self, cx: &Context<Self>) -> Div {
@@ -550,6 +652,409 @@ impl Studio {
                     ))
                 }),
         )
+    }
+
+    fn setup_wan_page(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let engine_ready = backend::executable(&self.settings.wan.engine);
+        let engine_color = if engine_ready {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let model_ready = self.settings.wan.model.is_dir()
+            && crate::wan::REQUIRED_WEIGHTS
+                .iter()
+                .all(|name| backend::file(&self.settings.wan.model.join(name)));
+        let model_color = if model_ready {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let model = crate::download::wan_models().into_iter().next();
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(
+                row()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(
+                        settings_header(
+                            cx,
+                            IconName::Clapperboard,
+                            tr!("family.wan22"),
+                            tr!("wan.page_help"),
+                        )
+                        .flex_1(),
+                    )
+                    .child(self.status_pill(
+                        engine_ready && model_ready,
+                        if engine_ready && model_ready {
+                            tr!("studio.local")
+                        } else {
+                            tr!("ui.check_models")
+                        },
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(settings_summary_card(
+                        cx,
+                        IconName::Cpu,
+                        tr!("wan.engine_label"),
+                        if engine_ready {
+                            tr!("settings.engine_ready")
+                        } else {
+                            tr!("settings.engine_missing")
+                        },
+                        engine_color,
+                        shown(Some(&self.settings.wan.engine)),
+                    ))
+                    .child(settings_summary_card(
+                        cx,
+                        IconName::HardDrive,
+                        tr!("wan.model_label"),
+                        if model_ready {
+                            tr!("settings.engine_ready")
+                        } else {
+                            tr!("ui.missing")
+                        },
+                        model_color,
+                        shown(Some(&self.settings.wan.model)),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("wan.hint")),
+            );
+        if let Some(model) = model {
+            page =
+                page.child(self.external_model_panel(crate::model::ModelFamily::Wan22, &model, cx));
+        }
+        page
+    }
+
+    fn setup_hunyuan_page(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let engine_ready = backend::executable(&self.settings.hunyuan.engine);
+        let runner_ready = backend::file(&self.settings.hunyuan.runner);
+        let engine_color = if engine_ready {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let runner_color = if runner_ready {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let model_ready = self.settings.hunyuan.model.is_dir()
+            && crate::hunyuan::REQUIRED_WEIGHTS
+                .iter()
+                .all(|name| backend::file(&self.settings.hunyuan.model.join(name)));
+        let model_color = if model_ready {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let model = crate::download::hunyuan_models().into_iter().next();
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(
+                row()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(
+                        settings_header(
+                            cx,
+                            IconName::Film,
+                            tr!("family.hunyuan_video"),
+                            tr!("hunyuan.page_help"),
+                        )
+                        .flex_1(),
+                    )
+                    .child(self.status_pill(
+                        engine_ready && runner_ready && model_ready,
+                        if engine_ready && runner_ready && model_ready {
+                            tr!("studio.local")
+                        } else {
+                            tr!("ui.check_models")
+                        },
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(settings_summary_card(
+                        cx,
+                        IconName::Cpu,
+                        tr!("hunyuan.engine_label"),
+                        if engine_ready {
+                            tr!("settings.engine_ready")
+                        } else {
+                            tr!("settings.engine_missing")
+                        },
+                        engine_color,
+                        shown(Some(&self.settings.hunyuan.engine)),
+                    ))
+                    .child(settings_summary_card(
+                        cx,
+                        IconName::FolderOpen,
+                        tr!("hunyuan.runner_label"),
+                        if runner_ready {
+                            tr!("settings.engine_ready")
+                        } else {
+                            tr!("ui.missing")
+                        },
+                        runner_color,
+                        shown(Some(&self.settings.hunyuan.runner)),
+                    ))
+                    .child(settings_summary_card(
+                        cx,
+                        IconName::HardDrive,
+                        tr!("hunyuan.model_label"),
+                        if model_ready {
+                            tr!("settings.engine_ready")
+                        } else {
+                            tr!("ui.missing")
+                        },
+                        model_color,
+                        shown(Some(&self.settings.hunyuan.model)),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("hunyuan.hint")),
+            );
+        if let Some(model) = model {
+            page = page.child(self.external_model_panel(
+                crate::model::ModelFamily::HunyuanVideo15,
+                &model,
+                cx,
+            ));
+        }
+        page
+    }
+
+    fn external_model_panel(
+        &self,
+        family: crate::model::ModelFamily,
+        model: &crate::download::LtxModel,
+        cx: &Context<Self>,
+    ) -> Div {
+        let theme = cx.theme();
+        let (prefix, target, description, target_dir) = match family {
+            crate::model::ModelFamily::Wan22 => (
+                "wan22/",
+                "wan22",
+                tr!("wan.model_desc"),
+                self.settings.models.join("wan22"),
+            ),
+            crate::model::ModelFamily::HunyuanVideo15 => (
+                "hunyuan/",
+                "hunyuan",
+                tr!("hunyuan.model_desc"),
+                self.settings.models.join("hunyuan"),
+            ),
+            _ => return div(),
+        };
+        let _ = target;
+        let state = self.models.downloads.snapshot();
+        let active = state.active;
+        let paused = state.paused;
+        let progress = state.progress;
+        let file_count = model.files.len();
+        let installed_files = model
+            .files
+            .iter()
+            .filter(|file| backend::file(&self.settings.models.join(&file.path)))
+            .count();
+        let present = installed_files == file_count;
+        let current_progress = progress.as_ref().filter(|p| p.path.starts_with(prefix));
+        let downloading_here = active && current_progress.is_some();
+        let paused_here = paused && current_progress.is_some();
+        let fraction = current_progress.map_or(0.0, |p| {
+            if p.total == 0 {
+                0.0
+            } else {
+                (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
+            }
+        });
+        let total_bytes: u64 = model.files.iter().map(|file| file.bytes).sum();
+        let selected = match family {
+            crate::model::ModelFamily::Wan22 => self.settings.wan.model == target_dir,
+            crate::model::ModelFamily::HunyuanVideo15 => self.settings.hunyuan.model == target_dir,
+            _ => false,
+        };
+        let status_color = if present {
+            theme.success
+        } else {
+            theme.muted_foreground
+        };
+        settings_panel(cx)
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(13.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(settings_header(
+                        cx,
+                        IconName::HardDrive,
+                        family.name(),
+                        description,
+                    )),
+            )
+            .child(
+                div()
+                    .p(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme.foreground)
+                                            .child(model.name.clone()),
+                                    )
+                                    .when(present && !selected, |p| {
+                                        p.child(badge(cx, tr!("ui.use_model")))
+                                    })
+                                    .when(selected, |p| p.child(badge(cx, tr!("ui.in_use")))),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!(
+                                        "{installed_files}/{file_count} · {:.2} GB",
+                                        total_bytes as f64 / 1e9
+                                    )),
+                            )
+                            .when_some(current_progress, |column, p| {
+                                column.child(progress_row(cx, fraction, p, paused_here))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(status_color)
+                            .child(if present {
+                                tr!("main.15")
+                            } else if downloading_here {
+                                tr!("ui.downloading")
+                            } else if paused_here {
+                                tr!("ui.download_paused_label")
+                            } else {
+                                tr!("ui.missing")
+                            }),
+                    )
+                    .when(present && !selected, |p| {
+                        let dir = target_dir.clone();
+                        p.child(btn(
+                            format!("use-{}-model", family.name()),
+                            tr!("ui.use_model"),
+                            false,
+                            cx,
+                            move |u, _, cx| {
+                                u.apply_external_model_path(family, dir.clone(), cx);
+                                cx.notify();
+                            },
+                        ))
+                    })
+                    .when(installed_files > 0 && current_progress.is_none(), |p| {
+                        let name = model.name.clone();
+                        p.child(btn(
+                            format!("delete-{}-model", family.name()),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                let target = match family {
+                                    crate::model::ModelFamily::Wan22 => {
+                                        ModelDeleteTarget::WanModel { name: name.clone() }
+                                    }
+                                    _ => ModelDeleteTarget::HunyuanModel { name: name.clone() },
+                                };
+                                u.confirm_model_delete(target, w, cx)
+                            },
+                        ))
+                    })
+                    .when(downloading_here, |p| {
+                        p.child(btn(
+                            format!("pause-{}-download", family.name()),
+                            tr!("ui.pause_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.pause();
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(paused_here, |p| {
+                        p.child(btn(
+                            format!("resume-{}-download", family.name()),
+                            tr!("ui.resume_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                if let Err(e) = u.models.downloads.resume() {
+                                    u.notify_error(e);
+                                }
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(!present && !downloading_here && !paused_here, |p| {
+                        p.child(btn(
+                            format!("download-{}-model", family.name()),
+                            tr!("ui.download"),
+                            false,
+                            cx,
+                            move |u, _, cx| u.download_external_model(family, cx),
+                        ))
+                    })
+                    .when(current_progress.is_some(), |p| {
+                        p.child(btn(
+                            format!("cancel-{}-download", family.name()),
+                            tr!("common.cancel"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.cancel();
+                                cx.notify()
+                            },
+                        ))
+                    }),
+            )
     }
 
     fn setup_ltx_page(&self, cx: &Context<Self>) -> Div {

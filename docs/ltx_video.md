@@ -69,6 +69,7 @@ hf download mlx-community/gemma-3-12b-it-4bit \
 - 帧数：`8n+1`，9–1025；24 fps。
 - 单镜头时长预设上限为 42 秒（约 1025 帧）；45 秒及以上的预设会禁用，校验也会拒绝单镜头超限。时间段脚本的总时长可超过 42 秒，但每个镜头都必须不超过 42 秒。
 - 时间段脚本逐镜头调用外部 `ltx-2-mlx` runner，当前没有常驻会话，镜头较多时会重复承担模型加载开销。
+- 硬件：LTX-2.3 可通过 `ltx-2-mlx` 在 M1 及更新 Apple Silicon 上运行；上游最低要求 16GB 统一内存，16GB 机器建议使用 Q4 或配合 `--low-ram` 使用 Q8，8GB 机器不满足要求。
 - 调用：`ltx-2-mlx generate --prompt … --model <包目录> --width … --height …
   --frames … --frame-rate 24 --seed … --output …`；
   首尾帧用 `--image <路径> 0 1.0 guide` / `--image <路径> last 1.0 guide`，

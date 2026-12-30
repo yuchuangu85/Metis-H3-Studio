@@ -65,6 +65,7 @@ pub(super) struct JobViewState {
 
 pub(super) struct ModelManagerState {
     pub(super) fast_patch: bool,
+    pub(super) fasth3_v2_model: bool,
     pub(super) pih3_dwd_patch: bool,
     pub(super) refresh_patch: bool,
     pub(super) verifying_weights: bool,
@@ -291,10 +292,15 @@ impl Studio {
             )
         });
         let fast_patch = backend::file(&settings.models.join(backend::FAST));
+        let fasth3_v2_model = backend::file(&settings.models.join(backend::FAST_V2));
         let pih3_dwd_patch = backend::file(&settings.models.join(backend::PIH3_DWD));
         let recipe_select = cx.new(|cx| {
             SelectState::new(
-                Self::recipe_options(fast_patch, pih3_dwd_patch),
+                Self::recipe_options(
+                    fast_patch,
+                    pih3_dwd_patch,
+                    fasth3_v2_model && r.mode == Mode::TextVideo,
+                ),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -319,13 +325,13 @@ impl Studio {
         // Quality baseline (the A arm of the prompt/sampling comparison):
         // 5 s, 720p landscape with the 20-step base recipe and no LoRA.
         let baseline_resolution = CanvasPreset::standard(Resolution::new(720, false));
-        let baseline_index = Self::resolution_presets(r.mode)
+        let baseline_index = Self::resolution_presets(family, r.mode)
             .iter()
             .position(|preset| *preset == baseline_resolution)
             .unwrap_or(0);
         let resolution_select = cx.new(|cx| {
             SelectState::new(
-                Self::resolution_options(r.mode),
+                Self::resolution_options(family, r.mode),
                 Some(gpui_kit::component::IndexPath::new(if ltx_selected {
                     0
                 } else {
@@ -384,10 +390,16 @@ impl Studio {
                     let use_dwd = this.form.supports_fast()
                         && matches!(this.form.mode, Mode::TextVideo | Mode::FirstLast)
                         && *value == "pih3_dwd";
+                    let use_v2 = this.form.supports_fast()
+                        && this.form.mode == Mode::TextVideo
+                        && *value == "fasth3_v2";
                     this.form.workflow.pih3_dwd = use_dwd;
+                    this.form.workflow.fasth3_v2 = use_v2;
                     this.form.fast = this.form.supports_fast() && *value == "fasth3";
                     let steps = if use_dwd {
                         4
+                    } else if use_v2 {
+                        8
                     } else {
                         this.form.mode.recipe_steps(this.form.fast)
                     };
@@ -396,32 +408,36 @@ impl Studio {
                         state.set_selected_value(&steps.to_string(), window, cx);
                     });
                     this.form.steps = field(steps, window, cx);
-                    if use_dwd {
+                    if use_dwd || use_v2 {
                         this.form.workflow.draft_steps = 0;
                         this.form.workflow.sampler = crate::model::SamplerMode::Euler;
-                        this.form.workflow.joint_window = false;
-                        if this.form.workflow.attention == crate::model::AttentionMode::Veda {
+                        if use_dwd {
+                            this.form.workflow.joint_window = false;
+                            if this.form.workflow.attention == crate::model::AttentionMode::Veda {
+                                this.form.workflow.attention = crate::model::AttentionMode::Auto;
+                            }
+                            if this.form.workflow.duration_seconds.is_some_and(|s| s > 5) {
+                                this.form.workflow.duration_seconds = Some(5);
+                                this.form.custom_duration = false;
+                                this.form.seconds = field(5, window, cx);
+                                this.form.duration_select.update(cx, |state, cx| {
+                                    state.set_selected_value(&"5".to_owned(), window, cx);
+                                });
+                            }
+                            if this.form.workflow.duration_seconds.is_none()
+                                && this
+                                    .form
+                                    .frames
+                                    .read(cx)
+                                    .value()
+                                    .trim()
+                                    .parse::<u32>()
+                                    .is_ok_and(|f| f > 124)
+                            {
+                                this.form.frames = field(124, window, cx);
+                            }
+                        } else {
                             this.form.workflow.attention = crate::model::AttentionMode::Auto;
-                        }
-                        if this.form.workflow.duration_seconds.is_some_and(|s| s > 5) {
-                            this.form.workflow.duration_seconds = Some(5);
-                            this.form.custom_duration = false;
-                            this.form.seconds = field(5, window, cx);
-                            this.form.duration_select.update(cx, |state, cx| {
-                                state.set_selected_value(&"5".to_owned(), window, cx);
-                            });
-                        }
-                        if this.form.workflow.duration_seconds.is_none()
-                            && this
-                                .form
-                                .frames
-                                .read(cx)
-                                .value()
-                                .trim()
-                                .parse::<u32>()
-                                .is_ok_and(|f| f > 124)
-                        {
-                            this.form.frames = field(124, window, cx);
                         }
                         this.form.lora = None;
                         this.form.lora_enabled = false;
@@ -451,8 +467,9 @@ impl Studio {
                 }
             },
         );
-        let width = field(if ltx_selected { 864 } else { 1280 }, w, cx);
-        let height = field(if ltx_selected { 480 } else { 720 }, w, cx);
+        let external_selected = family != ModelFamily::H3;
+        let width = field(if external_selected { 864 } else { 1280 }, w, cx);
+        let height = field(if external_selected { 480 } else { 720 }, w, cx);
         let width_subscription = cx.subscribe_in(
             &width,
             w,
@@ -477,16 +494,19 @@ impl Studio {
         );
         // Pre-select a downloaded LoRA but leave it disabled until the user
         // ticks the enable checkbox.
-        let initial_lora = if ltx_selected {
+        let initial_lora = if family != ModelFamily::H3 {
             None
         } else {
             downloaded_lora(&settings.models)
         };
         let prompt_editor = PromptEditorState::new(&state_dir, w, cx);
         let mut workspace = WorkspaceState::new(appearance);
-        if ltx_selected {
-            workspace.setup_section = SetupSection::LtxVideo;
-        }
+        workspace.setup_section = match family {
+            ModelFamily::H3 => SetupSection::MiniMaxH3,
+            ModelFamily::LtxVideo => SetupSection::LtxVideo,
+            ModelFamily::Wan22 => SetupSection::Wan22,
+            ModelFamily::HunyuanVideo15 => SetupSection::HunyuanVideo,
+        };
         Self {
             _refresh_task: refresh_task,
             queue,
@@ -500,6 +520,7 @@ impl Studio {
             jobs: JobViewState::default(),
             models: ModelManagerState {
                 fast_patch,
+                fasth3_v2_model,
                 pih3_dwd_patch,
                 refresh_patch: false,
                 downloads,
@@ -518,7 +539,11 @@ impl Studio {
                 mode: r.mode,
                 family,
                 workflow: crate::model::Options {
-                    duration_seconds: if ltx_selected { None } else { Some(5) },
+                    duration_seconds: if family == ModelFamily::H3 {
+                        Some(5)
+                    } else {
+                        None
+                    },
                     ..Default::default()
                 },
                 window_frames: field(r.advanced.window, w, cx),
@@ -528,21 +553,14 @@ impl Studio {
                 prompt: prompt(String::new(), w, cx),
                 width,
                 height,
-                frames: field(
-                    if ltx_selected {
-                        crate::ltx::frames_for_seconds(5)
-                    } else {
-                        120
-                    },
-                    w,
-                    cx,
-                ),
+                frames: field(if family == ModelFamily::H3 { 120 } else { 121 }, w, cx),
                 seconds: field(5, w, cx),
                 steps: field(
-                    if ltx_selected {
-                        crate::ltx::DEFAULT_STEPS
-                    } else {
-                        r.steps
+                    match family {
+                        ModelFamily::H3 => r.steps,
+                        ModelFamily::LtxVideo => crate::ltx::DEFAULT_STEPS,
+                        ModelFamily::Wan22 => crate::wan::DEFAULT_STEPS,
+                        ModelFamily::HunyuanVideo15 => crate::hunyuan::DEFAULT_STEPS,
                     },
                     w,
                     cx,

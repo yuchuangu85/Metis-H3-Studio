@@ -140,19 +140,36 @@ impl GenerationForm {
             });
         }
         let mut options = self.workflow.clone();
-        if self.family == ModelFamily::LtxVideo {
-            options.ltx_negative_prompt = self.ltx_negative.read(cx).value().trim().to_owned();
-            if options.ltx_pipeline != crate::model::LtxPipeline::TwoStage {
+        match self.family {
+            ModelFamily::LtxVideo => {
+                options.negative_prompt = self.ltx_negative.read(cx).value().trim().to_owned();
+                if options.ltx_pipeline != crate::model::LtxPipeline::TwoStage {
+                    options.ltx_refine_audio = false;
+                }
+                if options.ltx_pipeline == crate::model::LtxPipeline::Distilled {
+                    options.negative_prompt.clear();
+                }
+            }
+            ModelFamily::Wan22 | ModelFamily::HunyuanVideo15 => {
+                options.negative_prompt = self.ltx_negative.read(cx).value().trim().to_owned();
+                options.ltx_pipeline = crate::model::LtxPipeline::OneStage;
+                options.ltx_low_ram = false;
                 options.ltx_refine_audio = false;
+                options.attention = crate::model::AttentionMode::Auto;
+                options.attention_int8 = false;
+                options.sampler = crate::model::SamplerMode::Euler;
+                options.draft_steps = 0;
+                options.sol_turbo = false;
+                options.pih3_dwd = false;
+                options.fasth3_v2 = false;
+                options.joint_window = false;
             }
-            if options.ltx_pipeline == crate::model::LtxPipeline::Distilled {
-                options.ltx_negative_prompt.clear();
+            ModelFamily::H3 => {
+                options.ltx_pipeline = crate::model::LtxPipeline::OneStage;
+                options.ltx_low_ram = false;
+                options.ltx_refine_audio = false;
+                options.negative_prompt.clear();
             }
-        } else {
-            options.ltx_pipeline = crate::model::LtxPipeline::OneStage;
-            options.ltx_low_ram = false;
-            options.ltx_refine_audio = false;
-            options.ltx_negative_prompt.clear();
         }
         if !self.supports_duration() {
             options.duration_seconds = None;
@@ -194,8 +211,17 @@ impl GenerationForm {
         {
             options.pih3_dwd = false;
         }
+        if self.mode != Mode::TextVideo
+            || self.fast
+            || options.pih3_dwd
+            || self.family != ModelFamily::H3
+        {
+            options.fasth3_v2 = false;
+        }
         let steps = if options.pih3_dwd {
             4
+        } else if options.fasth3_v2 {
+            8
         } else if self.supports_fast() {
             self.step_select
                 .read(cx)
@@ -226,6 +252,12 @@ impl GenerationForm {
                 options.attention = crate::model::AttentionMode::Auto;
             }
         }
+        if options.fasth3_v2 {
+            options.draft_steps = 0;
+            options.sampler = crate::model::SamplerMode::Euler;
+            options.sol_turbo = false;
+            options.attention = crate::model::AttentionMode::Auto;
+        }
         if self.fast
             || !self.family.supports_draft_steps(self.mode)
             || !self.refs.is_empty()
@@ -236,7 +268,7 @@ impl GenerationForm {
         } else if options.draft_steps >= steps {
             options.draft_steps = steps - 1;
         }
-        let pih3_dwd = options.pih3_dwd;
+        let no_lora = options.pih3_dwd || options.fasth3_v2;
         Ok(Request {
             mode: self.mode,
             family: self.family,
@@ -260,19 +292,23 @@ impl GenerationForm {
                 .parse()
                 .map_err(|_| tr!("state.seed"))?,
             first: if fl { self.first.clone() } else { None },
-            last: if fl { self.last.clone() } else { None },
+            last: if fl && self.family.supports_last_frame(self.mode) {
+                self.last.clone()
+            } else {
+                None
+            },
             references: if self.mode.max_references() > 0 {
                 self.refs.clone()
             } else {
                 vec![]
             },
             fast: self.fast && self.supports_fast(),
-            lora: if pih3_dwd {
+            lora: if no_lora {
                 None
             } else {
                 effective_lora(self.family, self.mode, self.fast, self.lora.clone())
             },
-            lora_enabled: !pih3_dwd && self.lora_enabled,
+            lora_enabled: !no_lora && self.lora_enabled,
         })
     }
 }
@@ -296,7 +332,7 @@ impl Studio {
     }
 
     fn matching_resolution_preset(&self, width: u32, height: u32, timed: bool) -> CanvasPreset {
-        let presets = Self::resolution_presets(self.form.mode);
+        let presets = Self::resolution_presets(self.form.family, self.form.mode);
         if let Some(exact) = presets
             .iter()
             .copied()
@@ -337,6 +373,7 @@ impl Studio {
         }
         let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let (width, height) = crate::timed::aspect_fit_for_image(img_w, img_h, timed);
+        let (width, height) = self.form.family.clamp_resolution(width, height);
         self.set_canvas_size(width, height, w, cx);
         let preset = self.matching_resolution_preset(width, height, timed);
         self.form.resolution_select.update(cx, |state, cx| {
@@ -372,11 +409,14 @@ impl Studio {
                     let valid = if timed {
                         crate::timed::sizes_for_output(cur_w, matched_h).is_some()
                     } else {
-                        cur_w.is_multiple_of(32) && matched_h.is_multiple_of(32)
+                        cur_w.is_multiple_of(32)
+                            && matched_h.is_multiple_of(32)
+                            && self.form.family.allows_resolution(cur_w, matched_h)
                     };
                     if commit && !valid {
                         cur_w = aligned_custom_canvas(cur_w, cur_w).0;
                         matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                        (cur_w, matched_h) = self.form.family.clamp_resolution(cur_w, matched_h);
                         self.set_canvas_size(cur_w, matched_h, w, cx);
                     } else {
                         self.form.syncing_size = true;
@@ -398,11 +438,14 @@ impl Studio {
                 let valid = if timed {
                     crate::timed::sizes_for_output(matched_w, cur_h).is_some()
                 } else {
-                    matched_w.is_multiple_of(32) && cur_h.is_multiple_of(32)
+                    matched_w.is_multiple_of(32)
+                        && cur_h.is_multiple_of(32)
+                        && self.form.family.allows_resolution(matched_w, cur_h)
                 };
                 if commit && !valid {
                     cur_h = aligned_custom_canvas(cur_h, cur_h).1;
                     matched_w = crate::timed::aspect_match_width(img_w, img_h, cur_h, timed);
+                    (matched_w, cur_h) = self.form.family.clamp_resolution(matched_w, cur_h);
                     self.set_canvas_size(matched_w, cur_h, w, cx);
                 } else {
                     self.form.syncing_size = true;
@@ -421,6 +464,11 @@ impl Studio {
         }
 
         if let (Some(cur_w), Some(cur_h)) = (w_val, h_val) {
+            let (mut cur_w, mut cur_h) = (cur_w, cur_h);
+            if commit && !self.form.family.allows_resolution(cur_w, cur_h) {
+                (cur_w, cur_h) = self.form.family.clamp_resolution(cur_w, cur_h);
+                self.set_canvas_size(cur_w, cur_h, w, cx);
+            }
             let preset = self.matching_resolution_preset(cur_w, cur_h, timed);
             self.form.resolution_select.update(cx, |state, cx| {
                 state.set_selected_value(&preset, w, cx);
@@ -442,6 +490,7 @@ impl Studio {
             if let Some(res) = preset.resolution {
                 let (width, height) =
                     crate::timed::aspect_fit_for_preset(img_w, img_h, res.short_side, timed);
+                let (width, height) = self.form.family.clamp_resolution(width, height);
                 self.set_canvas_size(width, height, w, cx);
                 let aligned_preset =
                     CanvasPreset::standard(Resolution::new(res.short_side, img_h > img_w));
@@ -456,6 +505,7 @@ impl Studio {
                 if let Some(cur_w) = width {
                     let cur_w = aligned_custom_canvas(cur_w, cur_w).0;
                     let matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                    let (cur_w, matched_h) = self.form.family.clamp_resolution(cur_w, matched_h);
                     self.set_canvas_size(cur_w, matched_h, w, cx);
                 }
                 self.form.resolution_select.update(cx, |state, cx| {
@@ -470,6 +520,7 @@ impl Studio {
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             if let (Some(width), Some(height)) = (width, height) {
                 let (width, height) = aligned_custom_canvas(width, height);
+                let (width, height) = self.form.family.clamp_resolution(width, height);
                 self.set_canvas_size(width, height, w, cx);
             }
             self.form.resolution_select.update(cx, |state, cx| {
@@ -478,7 +529,10 @@ impl Studio {
             cx.notify();
             return;
         }
-        let (width, height) = preset.size(timed);
+        let (width, height) = self
+            .form
+            .family
+            .clamp_resolution(preset.size(timed).0, preset.size(timed).1);
         self.set_canvas_size(width, height, w, cx);
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_selected_value(&preset, w, cx);
@@ -489,9 +543,12 @@ impl Studio {
     pub(in crate::ui) fn refresh_recipe(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.models.refresh_patch = false;
         self.models.fast_patch = backend::file(&self.settings.models.join(backend::FAST));
+        self.models.fasth3_v2_model = backend::file(&self.settings.models.join(backend::FAST_V2));
         self.models.pih3_dwd_patch = backend::file(&self.settings.models.join(backend::PIH3_DWD));
         let recipe = if self.form.workflow.pih3_dwd {
             "pih3_dwd"
+        } else if self.form.workflow.fasth3_v2 {
+            "fasth3_v2"
         } else if self.form.fast {
             "fasth3"
         } else {
@@ -499,7 +556,11 @@ impl Studio {
         };
         self.form.recipe_select.update(cx, |state, cx| {
             state.set_items(
-                Self::recipe_options(self.models.fast_patch, self.models.pih3_dwd_patch),
+                Self::recipe_options(
+                    self.models.fast_patch,
+                    self.models.pih3_dwd_patch,
+                    self.models.fasth3_v2_model && self.form.mode == Mode::TextVideo,
+                ),
                 w,
                 cx,
             );
@@ -552,7 +613,11 @@ impl Studio {
             .selected_value()
             .copied();
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(self.form.mode), w, cx);
+            state.set_items(
+                Self::resolution_options(self.form.family, self.form.mode),
+                w,
+                cx,
+            );
             if let Some(resolution) = resolution {
                 state.set_selected_value(&resolution, w, cx);
             }
@@ -650,16 +715,37 @@ impl Studio {
         if !matches!(m, Mode::TextVideo | Mode::FirstLast) || keep_fast {
             self.form.workflow.pih3_dwd = false;
         }
+        if m != Mode::TextVideo || keep_fast || self.form.workflow.pih3_dwd {
+            self.form.workflow.fasth3_v2 = false;
+        }
         let dwd_active = self.form.workflow.pih3_dwd;
-        let steps = if dwd_active { 4 } else { steps };
+        let v2_active = self.form.workflow.fasth3_v2;
+        let steps = if dwd_active {
+            4
+        } else if v2_active {
+            8
+        } else {
+            steps
+        };
         self.form.steps = field(steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {
             state.set_items(Self::step_options(keep_fast || dwd_active), w, cx);
             state.set_selected_value(&steps.to_string(), w, cx);
         });
         self.form.recipe_select.update(cx, |state, cx| {
+            state.set_items(
+                Self::recipe_options(
+                    self.models.fast_patch,
+                    self.models.pih3_dwd_patch,
+                    self.models.fasth3_v2_model && m == Mode::TextVideo,
+                ),
+                w,
+                cx,
+            );
             let value = if dwd_active {
                 "pih3_dwd"
+            } else if v2_active {
+                "fasth3_v2"
             } else if keep_fast {
                 "fasth3"
             } else {
@@ -670,11 +756,12 @@ impl Studio {
         self.form.post_select.update(cx, |state, cx| {
             state.set_selected_value(&None, w, cx);
         });
-        self.form.lora = if !dwd_active && self.form.family.supports_lora(m, keep_fast) {
-            downloaded_lora(&self.settings.models)
-        } else {
-            None
-        };
+        self.form.lora =
+            if !dwd_active && !v2_active && self.form.family.supports_lora(m, keep_fast) {
+                downloaded_lora(&self.settings.models)
+            } else {
+                None
+            };
         // Auto-selected LoRAs stay off until the user ticks the checkbox.
         self.form.lora_enabled = false;
         self.form.refs.clear();
@@ -695,7 +782,8 @@ impl Studio {
         self.form.mode_select.update(cx, |state, cx| {
             state.set_selected_value(&m, w, cx);
         });
-        let presets = Self::resolution_presets(m);
+        let family = self.form.family;
+        let presets = Self::resolution_presets(family, m);
         let selected = if let Some((_, resolution)) = timed_target {
             CanvasPreset::standard(resolution)
         } else if previous_preset.is_custom() {
@@ -716,7 +804,7 @@ impl Studio {
             CanvasPreset::standard(Resolution::default())
         };
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(m), w, cx);
+            state.set_items(Self::resolution_options(family, m), w, cx);
             state.set_selected_value(&selected, w, cx);
         });
         let timed_seconds = if let Some((seconds, _)) = timed_target {
@@ -750,6 +838,9 @@ impl Studio {
             self.form.frames = field(seconds * 24, w, cx);
         }
         if m == Mode::FirstLast {
+            if self.form.family == ModelFamily::Wan22 {
+                self.form.last = None;
+            }
             if let Some(first) = self.form.first.clone() {
                 self.sync_first_frame_resolution(&first, w, cx);
                 return;
@@ -828,16 +919,20 @@ impl Studio {
             self.form.first_frame_size = None;
             self.form.refs.clear();
         }
+        if family == ModelFamily::Wan22 && self.form.mode == Mode::FirstLast {
+            self.form.last = None;
+        }
         let mode = self.form.mode;
         self.form.mode_select.update(cx, |state, cx| {
             state.set_items(Self::mode_options(family), w, cx);
             state.set_selected_value(&mode, w, cx);
         });
 
-        let steps = if family == ModelFamily::LtxVideo {
-            crate::ltx::DEFAULT_STEPS
-        } else {
-            self.form.mode.recipe_steps(false)
+        let steps = match family {
+            ModelFamily::LtxVideo => crate::ltx::DEFAULT_STEPS,
+            ModelFamily::Wan22 => crate::wan::DEFAULT_STEPS,
+            ModelFamily::HunyuanVideo15 => crate::hunyuan::DEFAULT_STEPS,
+            ModelFamily::H3 => self.form.mode.recipe_steps(false),
         };
         self.form.steps = field(steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {
@@ -884,6 +979,8 @@ impl Studio {
             (ModelFamily::LtxVideo, false) => crate::ltx::snap_frames(frames),
             (ModelFamily::H3, true) => snap_h3_frames(keep_seconds.saturating_mul(24)),
             (ModelFamily::H3, false) => snap_h3_frames(frames),
+            (ModelFamily::Wan22, _) => crate::wan::snap_frames(frames),
+            (ModelFamily::HunyuanVideo15, _) => crate::hunyuan::snap_frames(frames),
         };
         self.form.frames = field(next_frames, w, cx);
 
@@ -900,35 +997,78 @@ impl Studio {
         } else {
             preset.size(keep_timed)
         };
+        let (next_width, next_height) = family.clamp_resolution(next_width, next_height);
         self.set_canvas_size(next_width, next_height, w, cx);
         let next_preset = self.matching_resolution_preset(next_width, next_height, keep_timed);
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(self.form.mode), w, cx);
+            state.set_items(Self::resolution_options(family, self.form.mode), w, cx);
             state.set_selected_value(&next_preset, w, cx);
         });
         if keep_timed {
             self.form.seconds = field(keep_seconds, w, cx);
         }
         self.models.download_review = None;
-        if family == ModelFamily::LtxVideo {
-            self.workspace.setup_section = SetupSection::LtxVideo;
-            let mut missing = Vec::new();
-            if !backend::executable(&self.settings.ltx.engine) {
-                missing.push(tr!("ltx.engine_label"));
+        match family {
+            ModelFamily::LtxVideo => {
+                self.workspace.setup_section = SetupSection::LtxVideo;
+                let mut missing = Vec::new();
+                if !backend::executable(&self.settings.ltx.engine) {
+                    missing.push(tr!("ltx.engine_label"));
+                }
+                let pack_ok = self.settings.ltx.model.is_dir()
+                    && crate::ltx::REQUIRED_WEIGHTS
+                        .iter()
+                        .all(|name| backend::file(&self.settings.ltx.model.join(name)));
+                if !pack_ok {
+                    missing.push(tr!("ltx.checklist_pack_title"));
+                }
+                if !missing.is_empty() {
+                    let items = missing.join(tr!("common.list_separator"));
+                    self.notify_warning(tr!("ltx.switch_missing", @items = items));
+                }
             }
-            let pack_ok = self.settings.ltx.model.is_dir()
-                && crate::ltx::REQUIRED_WEIGHTS
-                    .iter()
-                    .all(|name| backend::file(&self.settings.ltx.model.join(name)));
-            if !pack_ok {
-                missing.push(tr!("ltx.checklist_pack_title"));
+            ModelFamily::Wan22 => {
+                self.workspace.setup_section = SetupSection::Wan22;
+                let mut missing = Vec::new();
+                if !backend::executable(&self.settings.wan.engine) {
+                    missing.push(tr!("wan.engine_label"));
+                }
+                let model_ok = self.settings.wan.model.is_dir()
+                    && crate::wan::REQUIRED_WEIGHTS
+                        .iter()
+                        .all(|name| backend::file(&self.settings.wan.model.join(name)));
+                if !model_ok {
+                    missing.push(tr!("wan.model_label"));
+                }
+                if !missing.is_empty() {
+                    let items = missing.join(tr!("common.list_separator"));
+                    self.notify_warning(tr!("wan.switch_missing", @items = items));
+                }
             }
-            if !missing.is_empty() {
-                let items = missing.join(tr!("common.list_separator"));
-                self.notify_warning(tr!("ltx.switch_missing", @items = items));
+            ModelFamily::HunyuanVideo15 => {
+                self.workspace.setup_section = SetupSection::HunyuanVideo;
+                let mut missing = Vec::new();
+                if !backend::executable(&self.settings.hunyuan.engine) {
+                    missing.push(tr!("hunyuan.engine_label"));
+                }
+                if !backend::file(&self.settings.hunyuan.runner) {
+                    missing.push(tr!("hunyuan.runner_label"));
+                }
+                let model_ok = self.settings.hunyuan.model.is_dir()
+                    && crate::hunyuan::REQUIRED_WEIGHTS
+                        .iter()
+                        .all(|name| backend::file(&self.settings.hunyuan.model.join(name)));
+                if !model_ok {
+                    missing.push(tr!("hunyuan.model_label"));
+                }
+                if !missing.is_empty() {
+                    let items = missing.join(tr!("common.list_separator"));
+                    self.notify_warning(tr!("hunyuan.switch_missing", @items = items));
+                }
             }
-        } else {
-            self.workspace.setup_section = SetupSection::MiniMaxH3;
+            ModelFamily::H3 => {
+                self.workspace.setup_section = SetupSection::MiniMaxH3;
+            }
         }
         cx.notify()
     }
@@ -971,7 +1111,11 @@ impl Studio {
         });
         let preset = CanvasPreset::standard(Resolution::new(720, false));
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(Mode::TextVideo), w, cx);
+            state.set_items(
+                Self::resolution_options(ModelFamily::H3, Mode::TextVideo),
+                w,
+                cx,
+            );
             state.set_selected_value(&preset, w, cx);
         });
         self.form.duration_select.update(cx, |state, cx| {
@@ -1133,11 +1277,13 @@ impl Studio {
         }
         self.form.window_frames = field(r.advanced.window, w, cx);
         self.form.overlap = field(r.advanced.overlap, w, cx);
-        self.form.ltx_negative = field(&r.advanced.ltx_negative_prompt, w, cx);
+        self.form.ltx_negative = field(&r.advanced.negative_prompt, w, cx);
         self.models.download_review = None;
         self.form.fast = r.fast;
         let recipe = if r.advanced.pih3_dwd {
             "pih3_dwd"
+        } else if r.advanced.fasth3_v2 {
+            "fasth3_v2"
         } else if r.fast {
             "fasth3"
         } else {
@@ -1160,7 +1306,7 @@ impl Studio {
         let timed = r.family.supports_duration(r.mode) && r.advanced.duration_seconds.is_some();
         let selected = self.matching_resolution_preset(r.width, r.height, timed);
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(r.mode), w, cx);
+            state.set_items(Self::resolution_options(r.family, r.mode), w, cx);
             state.set_selected_value(&selected, w, cx);
         });
         self.form.steps = field(r.steps, w, cx);
@@ -1176,7 +1322,11 @@ impl Studio {
         self.form.seed = field(r.seed, w, cx);
         self.form.frames = field(r.frames, w, cx);
         self.form.first = r.first.clone();
-        self.form.last = r.last.clone();
+        self.form.last = if r.family == ModelFamily::Wan22 {
+            None
+        } else {
+            r.last.clone()
+        };
         self.form.refs = if r.mode == Mode::RefModBake {
             backend::bake_sources(r)
                 .into_iter()

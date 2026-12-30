@@ -1,0 +1,213 @@
+[
+  {
+    "id": "hunyuanvideo15-480p-t2v-distilled",
+    "name": "HunyuanVideo 1.5 480p T2V Distilled (MLX BF16)",
+    "kind": "Pack",
+    "files": [
+      {
+        "path": "hunyuan/480p_t2v_distilled/guider/guider_config.json",
+        "bytes": 224,
+        "sha256": "8cc58a8bb048d0628d265dc4b7dbeed7dae7b9b2d60dbc63dab70c673d8e3300",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/guider/guider_config.json"
+      },
+      {
+        "path": "hunyuan/shared/model_index.json",
+        "bytes": 644,
+        "sha256": "e6573b14a5b008a680f5ff1606003bf8715f82adaf89674917950939578403bb",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/model_index.json"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/scheduler/scheduler_config.json",
+        "bytes": 487,
+        "sha256": "d116e24fb2de6b9a3e3e78fe16d19cb89e5b0bdca6a70e4cd56cc142bdb14970",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/scheduler/scheduler_config.json"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder/config.json",
+        "bytes": 1471,
+        "sha256": "6848bb40490cbc356d531c6ec405b6b12ee54d1367b609169db6c311a00aaa78",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder/config.json"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder/model-00001-of-00003.safetensors",
+        "bytes": 4877660152,
+        "sha256": "a1b9f95e60d6844963933dc20c11cf712d902441ef50d0926e5f2b3521a2f01d",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder/model-00001-of-00003.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder/model-00002-of-00003.safetensors",
+        "bytes": 4932750280,
+        "sha256": "ab32a0fe73edfa4af4eb0c7f17633c44704335d80755f9230200cf16fea42b7e",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder/model-00002-of-00003.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder/model-00003-of-00003.safetensors",
+        "bytes": 4330864528,
+        "sha256": "fe26b2e0da51f3c6522b46056b26603f0642f866a60eacec09ebe66a025cb7ee",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder/model-00003-of-00003.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder/model.safetensors.index.json",
+        "bytes": 25702,
+        "sha256": "3374ab25b3226ec4416e0f036c157d577b36329a2c45ba710f8843547ef8ba00",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder/model.safetensors.index.json"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder_2/config.json",
+        "bytes": 782,
+        "sha256": "093eb86b182657d3c6ab6c32e9c1373082c4ca3c4554e6ccc0dea28094ed8427",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder_2/config.json"
+      },
+      {
+        "path": "hunyuan/shared/text_encoder_2/model.safetensors",
+        "bytes": 877273128,
+        "sha256": "3f3b22f7926015b76022ca4842a3130d83c477d4ecee8a5275252650d96bf97a",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/text_encoder_2/model.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/added_tokens.json",
+        "bytes": 605,
+        "sha256": "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/added_tokens.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/chat_template.jinja",
+        "bytes": 1017,
+        "sha256": "a0bc6f6fc7a29a80017a433e8f03a1cc1236e838a944a2d034295a60c4f2fddb",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/chat_template.jinja"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/merges.txt",
+        "bytes": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/merges.txt"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/special_tokens_map.json",
+        "bytes": 613,
+        "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/special_tokens_map.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/tokenizer.json",
+        "bytes": 11421896,
+        "sha256": "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/tokenizer.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/tokenizer_config.json",
+        "bytes": 4713,
+        "sha256": "11d20a741a0eda1e7482d29b5d17553328922ed9e7391ec6f44d390215390f3d",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/tokenizer_config.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer/vocab.json",
+        "bytes": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer/vocab.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer_2/added_tokens.json",
+        "bytes": 29726,
+        "sha256": "6dbf3df426e1c529b1823b2a9b10b6cd72fab3b375b6d55cbf7608e89f081151",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer_2/added_tokens.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer_2/special_tokens_map.json",
+        "bytes": 167786,
+        "sha256": "aca482f95fc225629e1a4bf8d2e3784422f03def7d99210fe8101e839a92a00f",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer_2/special_tokens_map.json"
+      },
+      {
+        "path": "hunyuan/shared/tokenizer_2/tokenizer_config.json",
+        "bytes": 247408,
+        "sha256": "56adeaeff12e5819883501744cfc1bea3b6daa1f72d870c5558f0e4794c24c0f",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/tokenizer_2/tokenizer_config.json"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/config.json",
+        "bytes": 550,
+        "sha256": "0124be9f1c90d44c591a3b15e92b7a90d13fb3f4775315df4af25db616571af1",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/config.json"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00001-of-00007.safetensors",
+        "bytes": 4974650312,
+        "sha256": "c2c80120046e76337fa6fc4a4f1d1bda068c09a782f64f07c13cc12a2a121cc3",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00001-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00002-of-00007.safetensors",
+        "bytes": 4984921240,
+        "sha256": "73e7998bc66c96069fefe9c12ffb672f2441bd2cfa7a26f7ef342f00f01b3a3f",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00002-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00003-of-00007.safetensors",
+        "bytes": 4984921840,
+        "sha256": "fba0c1a348c364dd61dae0440efa24da92728808e819ea5e01134090778b9254",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00003-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00004-of-00007.safetensors",
+        "bytes": 4968109672,
+        "sha256": "ffd0ff87a04b14cef1fc9e2a1c96b677d2187743070f2418010fa6afc8364120",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00004-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00005-of-00007.safetensors",
+        "bytes": 4900967800,
+        "sha256": "63e2f20fc6cc8543319f6e4f63f37344bcdabf2563482e6aa7e14bff82b88bb7",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00005-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00006-of-00007.safetensors",
+        "bytes": 4934563168,
+        "sha256": "e8e2880a0dc14aa1e103e96d29c04cced6782fa599d35e2be3064c390fc68a6f",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00006-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model-00007-of-00007.safetensors",
+        "bytes": 3558508600,
+        "sha256": "4fc22ff8866122d7f1f6fe56733133c0aaecd2949ee67949d067c494b716eefd",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model-00007-of-00007.safetensors"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/transformer/diffusion_pytorch_model.safetensors.index.json",
+        "bytes": 187206,
+        "sha256": "728378184469168b5ffa9cb5ee7f0efaabad13fdc83d63105a8324c9f293e700",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/transformer/diffusion_pytorch_model.safetensors.index.json"
+      },
+      {
+        "path": "hunyuan/shared/vae/config.json",
+        "bytes": 427,
+        "sha256": "e80c0186b8b41b135d4b3937df727ad314e08719d1f36af06577439259b74243",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/vae/config.json"
+      },
+      {
+        "path": "hunyuan/shared/vae/diffusion_pytorch_model-00001-of-00002.safetensors",
+        "bytes": 4929270112,
+        "sha256": "59574f24717e0306bd1c0af33fc5006c42625f615cda08f57246cc14d7f82571",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/vae/diffusion_pytorch_model-00001-of-00002.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/vae/diffusion_pytorch_model-00002-of-00002.safetensors",
+        "bytes": 113292844,
+        "sha256": "7258d3080448036656835e8cf1bfa78e5e4d33b2c56fab6deab844dd2a5fdcc6",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/vae/diffusion_pytorch_model-00002-of-00002.safetensors"
+      },
+      {
+        "path": "hunyuan/shared/vae/diffusion_pytorch_model.safetensors.index.json",
+        "bytes": 23187,
+        "sha256": "fdf1ba922364183eb76f24139fb911c0f0e0678222c7b7402a7896846e20ceaf",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/vae/diffusion_pytorch_model.safetensors.index.json"
+      },
+      {
+        "path": "hunyuan/480p_t2v_distilled/model_index.json",
+        "bytes": 644,
+        "sha256": "e6573b14a5b008a680f5ff1606003bf8715f82adaf89674917950939578403bb",
+        "url": "https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled/resolve/1abb14f06518f37448dcf3a6917dd086dd7045c7/model_index.json"
+      }
+    ]
+  }
+]

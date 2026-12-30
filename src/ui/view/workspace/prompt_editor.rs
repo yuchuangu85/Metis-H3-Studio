@@ -55,10 +55,7 @@ impl Studio {
         );
 
         let panel_w = (window_width - 48.).clamp(720., 960.);
-        let family_label = match ctx.family {
-            ModelFamily::H3 => tr!("family.h3"),
-            ModelFamily::LtxVideo => tr!("family.ltx_video"),
-        };
+        let family_label = ctx.family.name();
         let duration_badge = if let Some(seconds) = ctx.duration_seconds {
             tr!("ui.seconds", @sec = seconds)
         } else if ctx.mode == Mode::Image {
@@ -133,7 +130,10 @@ impl Studio {
                                             )
                                             .child(badge(
                                                 cx,
-                                                format!("{family_label} · {}", ctx.mode.name()),
+                                                format!(
+                                                    "{family_label} · {}",
+                                                    ctx.family.mode_label(ctx.mode)
+                                                ),
                                             ))
                                             .child(badge(cx, duration_badge)),
                                     )
@@ -531,7 +531,7 @@ impl Studio {
                     )
                     .child(btn(
                         "tpl-bind-mode",
-                        tr!("ui.prompt_editor_bind_mode", @mode = ctx.mode.name()),
+                        tr!("ui.prompt_editor_bind_mode", @mode = ctx.family.mode_label(ctx.mode)),
                         bind_current,
                         cx,
                         |u, _, cx| {

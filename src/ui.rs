@@ -40,6 +40,8 @@ enum SetupSection {
     Paths,
     MiniMaxH3,
     LtxVideo,
+    Wan22,
+    HunyuanVideo,
     Upscale,
 }
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +52,11 @@ enum Slot {
     LtxEngine,
     LtxModel,
     LtxTextEncoder,
+    WanEngine,
+    WanModel,
+    HunyuanEngine,
+    HunyuanRunner,
+    HunyuanModel,
     First,
     Last,
     References,

@@ -49,7 +49,7 @@
 
 ### 更早的 Apple silicon（M1 系列）
 
-支持范围覆盖 Apple M1、M1 Pro / Max / Ultra 和后续 Apple silicon（arm64），系统仍需 macOS 26 或更新。mmh3 的 Metal 入口要求 `macOS 26 + supportsFamily(.apple7)`；Apple 的 `apple7` 对应 A14 / M1 系列 GPU，Metal 4 也覆盖 M1 及以后。M1 不含 M5 才有的 GPU Neural Accelerators：`supports_tensor_ops()` 的 fragment 探测决定默认走 MPP INT8/FP16，还是回退到 MPS FP16 / FP32；MLX 的 NAX 同样只在满足条件的 GPU 上启用，M1 使用普通 Metal kernel。两者都是性能路径，不是启动门槛。
+支持范围覆盖 Apple M1、M1 Pro / Max / Ultra 和后续 Apple silicon（arm64），系统仍需 macOS 26 或更新。mmh3 的 Metal 入口要求 `macOS 26 + supportsFamily(.apple7)`；Apple 的 `apple7` 对应 A14 / M1 系列 GPU，Metal 4 也覆盖 M1 及以后。M1 不含 M5 才有的 GPU Neural Accelerators：`supports_tensor_ops()` 的 fragment 探测决定默认走 MPP INT8/FP16，还是回退到 MPS FP16 / FP32；MLX 的 NAX 同样只在满足条件的 GPU 上启用，M1 使用普通 Metal kernel。两者都是性能路径，不是启动门槛。神经隐空间超分权重（`--latent-upscaler`）只支持带 GPU 矩阵单元的 M5 及更新芯片，M1–M4 会跳过并回退为双线性草稿上采样；H3 完整权重约 48GB，M1 机器内存较小时引擎会按层流式加载，速度会明显变慢。
 
 内存按可用工作集自适应：默认 DiT 约 20.97 GB、文本编码器约 27.14 GB。64 GB 更利于整模型加载；空间不足时 mmh3 保留放得下的层，其余层在运行时从磁盘读取（上游文档记录了 24 GB Mac 的例子）。32 GB 能运行，但可能明显更慢，4K 与长窗口还会受联合去噪上限约束。`--doctor` 会显示当前芯片与统一内存。
 

@@ -216,7 +216,13 @@ impl Studio {
     pub(in crate::ui) fn choose(&mut self, slot: Slot, w: &mut Window, cx: &mut Context<Self>) {
         let dir = matches!(
             slot,
-            Slot::Models | Slot::Outputs | Slot::Weights | Slot::LtxModel | Slot::LtxTextEncoder
+            Slot::Models
+                | Slot::Outputs
+                | Slot::Weights
+                | Slot::LtxModel
+                | Slot::LtxTextEncoder
+                | Slot::WanModel
+                | Slot::HunyuanModel
         );
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files: !dir,
@@ -236,6 +242,11 @@ impl Studio {
                             Slot::LtxEngine => s.ltx.engine = p,
                             Slot::LtxModel => s.ltx.model = p,
                             Slot::LtxTextEncoder => s.ltx.text_encoder = p,
+                            Slot::WanEngine => s.wan.engine = p,
+                            Slot::WanModel => s.wan.model = p,
+                            Slot::HunyuanEngine => s.hunyuan.engine = p,
+                            Slot::HunyuanRunner => s.hunyuan.runner = p,
+                            Slot::HunyuanModel => s.hunyuan.model = p,
                             Slot::Models => {
                                 s.models = p;
                                 u.models.refresh_patch = true;
@@ -270,6 +281,11 @@ impl Studio {
                                 | Slot::LtxEngine
                                 | Slot::LtxModel
                                 | Slot::LtxTextEncoder
+                                | Slot::WanEngine
+                                | Slot::WanModel
+                                | Slot::HunyuanEngine
+                                | Slot::HunyuanRunner
+                                | Slot::HunyuanModel
                         ) {
                             u.models.download_review = None;
                             u.models.verify_result = None;

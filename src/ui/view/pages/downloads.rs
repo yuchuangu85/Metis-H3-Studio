@@ -28,6 +28,12 @@ pub(super) enum ModelDeleteTarget {
         id: String,
         name: String,
     },
+    WanModel {
+        name: String,
+    },
+    HunyuanModel {
+        name: String,
+    },
 }
 
 impl ModelDeleteTarget {
@@ -35,7 +41,7 @@ impl ModelDeleteTarget {
         match self {
             Self::Weight { required, .. } | Self::Pih3Dwd { required, .. } => *required,
             Self::LtxModel { kind, .. } => *kind == crate::download::LtxModelKind::Pack,
-            Self::LtxFile { .. } => true,
+            Self::LtxFile { .. } | Self::WanModel { .. } | Self::HunyuanModel { .. } => true,
             Self::MlxModel { .. } | Self::Lora { .. } => false,
         }
     }
@@ -47,7 +53,9 @@ impl ModelDeleteTarget {
             | Self::LtxModel { name, .. }
             | Self::LtxFile { name }
             | Self::MlxModel { name, .. }
-            | Self::Lora { name, .. } => name,
+            | Self::Lora { name, .. }
+            | Self::WanModel { name }
+            | Self::HunyuanModel { name } => name,
         }
     }
 }
@@ -97,6 +105,8 @@ impl Studio {
         match &target {
             ModelDeleteTarget::Weight { path, .. } => relatives.push((*path).to_owned()),
             ModelDeleteTarget::Pih3Dwd { .. } => relatives.push(backend::PIH3_DWD.to_owned()),
+            ModelDeleteTarget::WanModel { .. } => relatives.push("wan22".to_owned()),
+            ModelDeleteTarget::HunyuanModel { .. } => relatives.push("hunyuan".to_owned()),
             ModelDeleteTarget::LtxModel { id, .. } => relatives.push(format!("ltx/{id}")),
             ModelDeleteTarget::LtxFile { name: file } => {
                 if !crate::ltx::REQUIRED_WEIGHTS.contains(&file.as_str())
@@ -187,6 +197,20 @@ impl Studio {
             ModelDeleteTarget::Weight { .. }
             | ModelDeleteTarget::Pih3Dwd { .. }
             | ModelDeleteTarget::LtxFile { .. } => {}
+            ModelDeleteTarget::WanModel { .. } => {
+                let dir = self.settings.models.join("wan22");
+                if self.settings.wan.model == dir {
+                    self.settings.wan.model = PathBuf::new();
+                    self.persist_settings(cx);
+                }
+            }
+            ModelDeleteTarget::HunyuanModel { .. } => {
+                let dir = self.settings.models.join("hunyuan");
+                if self.settings.hunyuan.model == dir {
+                    self.settings.hunyuan.model = PathBuf::new();
+                    self.persist_settings(cx);
+                }
+            }
             ModelDeleteTarget::LtxModel { id, kind, .. } => {
                 let dir = self.settings.models.join("ltx").join(id);
                 let mut changed = false;
@@ -236,6 +260,60 @@ impl Studio {
 }
 
 impl Studio {
+    /// Download the pinned Wan or HunyuanVideo pack into its fixed model directory.
+    pub(super) fn download_external_model(
+        &mut self,
+        family: crate::model::ModelFamily,
+        cx: &mut Context<Self>,
+    ) {
+        let (models, root, dir_name) = match family {
+            crate::model::ModelFamily::Wan22 => (
+                crate::download::wan_models(),
+                self.settings.models.clone(),
+                "wan22",
+            ),
+            crate::model::ModelFamily::HunyuanVideo15 => (
+                crate::download::hunyuan_models(),
+                self.settings.models.clone(),
+                "hunyuan",
+            ),
+            _ => return,
+        };
+        let Some(model) = models.into_iter().next() else {
+            return;
+        };
+        let target = root.join(dir_name);
+        match crate::download::plan_ltx_model(&self.settings.models, &model) {
+            Ok(v) if v.is_empty() => {
+                self.apply_external_model_path(family, target.clone(), cx);
+                self.notify_notice(tr!("ui.download_ready"));
+            }
+            Ok(v) => {
+                self.models.download_review = None;
+                match self.models.downloads.start(self.settings.models.clone(), v) {
+                    Ok(()) => self.apply_external_model_path(family, target, cx),
+                    Err(e) => self.notify_error(e),
+                }
+            }
+            Err(e) => self.notify_error(e),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn apply_external_model_path(
+        &mut self,
+        family: crate::model::ModelFamily,
+        dir: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        match family {
+            crate::model::ModelFamily::Wan22 => self.settings.wan.model = dir,
+            crate::model::ModelFamily::HunyuanVideo15 => self.settings.hunyuan.model = dir,
+            _ => return,
+        }
+        self.persist_settings(cx);
+    }
+
     pub(super) fn download_lora(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(model) = crate::download::lora_models()
             .into_iter()

@@ -56,10 +56,7 @@ impl Studio {
                 .into_iter()
                 .map(|family| FamilyChoice {
                     value: family,
-                    title: match family {
-                        ModelFamily::H3 => tr!("family.h3").into(),
-                        ModelFamily::LtxVideo => tr!("family.ltx_video").into(),
-                    },
+                    title: family.name().into(),
                     disabled: false,
                 })
                 .collect::<Vec<_>>(),
@@ -101,22 +98,26 @@ impl Studio {
         )
     }
 
-    pub(super) fn resolution_presets(mode: Mode) -> Vec<CanvasPreset> {
+    pub(super) fn resolution_presets(family: ModelFamily, mode: Mode) -> Vec<CanvasPreset> {
         let mut presets = if mode == Mode::ViggleSwap {
             viggle_presets()
         } else {
             crate::timed::RESOLUTIONS
                 .into_iter()
                 .map(CanvasPreset::standard)
+                .filter(|preset| family.allows_resolution(preset.canvas.0, preset.canvas.1))
                 .collect()
         };
         presets.push(CanvasPreset::custom());
         presets
     }
 
-    pub(super) fn resolution_options(mode: Mode) -> SearchableVec<ResolutionChoice> {
+    pub(super) fn resolution_options(
+        family: ModelFamily,
+        mode: Mode,
+    ) -> SearchableVec<ResolutionChoice> {
         SearchableVec::new(
-            Self::resolution_presets(mode)
+            Self::resolution_presets(family, mode)
                 .into_iter()
                 .map(|preset| ResolutionChoice {
                     title: match preset.resolution {
@@ -141,6 +142,7 @@ impl Studio {
     pub(super) fn recipe_options(
         patch_present: bool,
         pih3_dwd_present: bool,
+        fasth3_v2_enabled: bool,
     ) -> SearchableVec<RecipeChoice> {
         SearchableVec::new(vec![
             RecipeChoice {
@@ -152,6 +154,11 @@ impl Studio {
                 value: "fasth3",
                 title: tr!("ui.fast_recipe").into(),
                 disabled: !patch_present,
+            },
+            RecipeChoice {
+                value: "fasth3_v2",
+                title: tr!("ui.fasth3_v2_recipe").into(),
+                disabled: !fasth3_v2_enabled,
             },
             RecipeChoice {
                 value: "pih3_dwd",
@@ -220,7 +227,7 @@ impl Studio {
                     .filter(move |mode| family.supports_mode(*mode))
                     .map(move |mode| ModeChoice {
                         value: mode,
-                        title: format!("{group} · {}", mode.name()).into(),
+                        title: format!("{group} · {}", family.mode_label(mode)).into(),
                         disabled: false,
                     })
             })

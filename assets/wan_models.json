@@ -1,0 +1,57 @@
+[
+  {
+    "id": "wan22-ti2v-5b-mlx-ultra-q8",
+    "name": "Wan 2.2 TI2V-5B MLX-Ultra Q8",
+    "kind": "Pack",
+    "files": [
+      {
+        "path": "wan22/config.json",
+        "bytes": 11379,
+        "sha256": "7beb9958771126fa9b19aa3186fd5cd76dd052eb93989519953854efb69bad9f",
+        "url": "https://huggingface.co/ronovatr/Wan2.2-TI2V-5B-MLX-Ultra/resolve/536f5b4cb113d4bdc88262427bcc1090f64524c3/q8-ultra/config.json"
+      },
+      {
+        "path": "wan22/model.safetensors",
+        "bytes": 5848931711,
+        "sha256": "958557e78b33aecb7cb3f848087eedd5e0b11d3e45d6b207b77512d8a90d694a",
+        "url": "https://huggingface.co/ronovatr/Wan2.2-TI2V-5B-MLX-Ultra/resolve/536f5b4cb113d4bdc88262427bcc1090f64524c3/q8-ultra/model.safetensors"
+      },
+      {
+        "path": "wan22/t5_encoder.safetensors",
+        "bytes": 6391301833,
+        "sha256": "0bc194c721e78da7d81eea8ce46b8b1cb703ed61324357b46b4316fe30c9bdea",
+        "url": "https://huggingface.co/ronovatr/Wan2.2-TI2V-5B-MLX-Ultra/resolve/536f5b4cb113d4bdc88262427bcc1090f64524c3/t5/t5_encoder_q8max.safetensors"
+      },
+      {
+        "path": "wan22/vae.safetensors",
+        "bytes": 2818778952,
+        "sha256": "a2d3602f692144facc3d58c56db30820c4400e67d4bb821feff3ea8347629804",
+        "url": "https://huggingface.co/ronovatr/Wan2.2-TI2V-5B-MLX-Ultra/resolve/536f5b4cb113d4bdc88262427bcc1090f64524c3/vae/vae.safetensors"
+      },
+      {
+        "path": "wan22/tokenizer/tokenizer.json",
+        "bytes": 16853013,
+        "sha256": "af904105ce1071b1202bba0059a841f4a7b85b48b6ec179c4948e3483476e0dd",
+        "url": "https://huggingface.co/google/umt5-xxl/resolve/66cb9e7e85526fe440a945569e42c72fb6cbc0ad/tokenizer.json"
+      },
+      {
+        "path": "wan22/tokenizer/tokenizer_config.json",
+        "bytes": 6841,
+        "sha256": "616015e2b6c26f9a98ae3171634518d440a46260ebc1115c2596792d33827bdc",
+        "url": "https://huggingface.co/google/umt5-xxl/resolve/66cb9e7e85526fe440a945569e42c72fb6cbc0ad/tokenizer_config.json"
+      },
+      {
+        "path": "wan22/tokenizer/special_tokens_map.json",
+        "bytes": 6623,
+        "sha256": "14ef492a69e59396e918521a5f8394af1acf9f8dddd47273693b2b42570dfd12",
+        "url": "https://huggingface.co/google/umt5-xxl/resolve/66cb9e7e85526fe440a945569e42c72fb6cbc0ad/special_tokens_map.json"
+      },
+      {
+        "path": "wan22/tokenizer/spiece.model",
+        "bytes": 4548313,
+        "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458",
+        "url": "https://huggingface.co/google/umt5-xxl/resolve/66cb9e7e85526fe440a945569e42c72fb6cbc0ad/spiece.model"
+      }
+    ]
+  }
+]

@@ -7,8 +7,11 @@ use crate::{
 };
 
 pub(crate) fn validate(r: &Request) -> Result<(), String> {
-    if r.family == crate::model::ModelFamily::LtxVideo {
-        return crate::ltx::validate(r);
+    match r.family {
+        crate::model::ModelFamily::LtxVideo => return crate::ltx::validate(r),
+        crate::model::ModelFamily::Wan22 => return crate::wan::validate(r),
+        crate::model::ModelFamily::HunyuanVideo15 => return crate::hunyuan::validate(r),
+        crate::model::ModelFamily::H3 => {}
     }
     let timed = r.advanced.duration_seconds.is_some();
     if timed {
@@ -134,6 +137,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         && (!matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
             || !matches!(r.steps, 2 | 4)
             || r.fast
+            || r.advanced.fasth3_v2
             || (r.lora_enabled && r.lora.is_some())
             || !r.advanced.extra_loras.is_empty()
             || r.advanced.draft_steps > 0
@@ -143,6 +147,25 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
             || r.advanced.joint_window
             || r.advanced.duration_seconds.is_some_and(|s| s > 5)
             || (!timed && r.frames > 124))
+    {
+        return Err(tr!("backend.27").into());
+    }
+    if r.advanced.fasth3_v2
+        && (r.mode != Mode::TextVideo
+            || r.steps != 8
+            || r.fast
+            || r.advanced.pih3_dwd
+            || r.first.is_some()
+            || r.last.is_some()
+            || !r.references.is_empty()
+            || r.advanced.source.is_some()
+            || r.advanced.mask.is_some()
+            || (r.lora_enabled && r.lora.is_some())
+            || !r.advanced.extra_loras.is_empty()
+            || r.advanced.draft_steps > 0
+            || r.advanced.sampler == crate::model::SamplerMode::Renoise
+            || r.advanced.attention != crate::model::AttentionMode::Auto
+            || r.advanced.sol_turbo)
     {
         return Err(tr!("backend.27").into());
     }
@@ -495,6 +518,44 @@ mod tests {
         viggle.advanced.sampler = crate::model::SamplerMode::Euler;
         viggle.advanced.attention = crate::model::AttentionMode::Veda;
         assert_eq!(validate(&viggle).unwrap_err(), tr!("backend.43"));
+    }
+
+    #[test]
+    fn fasth3_v2_enforces_t2va_eight_step_constraints() {
+        let mut r = Request {
+            prompt: "test".into(),
+            ..Default::default()
+        };
+        r.mode = Mode::TextVideo;
+        r.steps = 8;
+        r.fast = false;
+        r.advanced.fasth3_v2 = true;
+        assert!(validate(&r).is_ok());
+
+        let mut wrong_mode = r.clone();
+        wrong_mode.mode = Mode::FirstLast;
+        wrong_mode.first = Some(std::env::current_exe().unwrap());
+        assert!(validate(&wrong_mode).is_err());
+
+        let mut wrong_steps = r.clone();
+        wrong_steps.steps = 20;
+        assert!(validate(&wrong_steps).is_err());
+
+        let mut with_fast = r.clone();
+        with_fast.fast = true;
+        assert!(validate(&with_fast).is_err());
+
+        let mut with_dwd = r.clone();
+        with_dwd.advanced.pih3_dwd = true;
+        assert!(validate(&with_dwd).is_err());
+
+        let mut with_veda = r.clone();
+        with_veda.advanced.attention = crate::model::AttentionMode::Veda;
+        assert!(validate(&with_veda).is_err());
+
+        let mut with_renoise = r.clone();
+        with_renoise.advanced.sampler = crate::model::SamplerMode::Renoise;
+        assert!(validate(&with_renoise).is_err());
     }
 
     #[test]

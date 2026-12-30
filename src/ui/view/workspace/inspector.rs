@@ -128,12 +128,9 @@ impl Studio {
                     .gap(px(4.))
                     .text_size(px(10.))
                     .text_color(theme.muted_foreground)
-                    .child(match self.form.family {
-                        ModelFamily::H3 => tr!("family.h3"),
-                        ModelFamily::LtxVideo => tr!("family.ltx_video"),
-                    })
+                    .child(self.form.family.name())
                     .child("·")
-                    .child(self.form.mode.name()),
+                    .child(self.form.family.mode_label(self.form.mode)),
             )
     }
 
@@ -289,6 +286,15 @@ impl Studio {
             .justify_between()
             .gap(px(6.))
             .child(inspector_label(cx, tr!("ui.landscape_resolution")))
+            .child(
+                div()
+                    .text_size(px(9.))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!(
+                        "ui.max_resolution",
+                        @value = self.form.family.resolution_hint()
+                    )),
+            )
             .when_some(first_frame_hint, |row, (img_w, img_h)| {
                 row.child(div().text_size(px(9.5)).text_color(theme.link).child(tr!(
                     "ui.first_frame_aspect_hint",
@@ -430,6 +436,24 @@ impl Studio {
                     .child(tr!("ltx.hint")),
             );
         }
+        if self.form.family == ModelFamily::Wan22 {
+            section = section.child(
+                div()
+                    .pt(px(2.))
+                    .text_size(px(9.5))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("wan.hint")),
+            );
+        }
+        if self.form.family == ModelFamily::HunyuanVideo15 {
+            section = section.child(
+                div()
+                    .pt(px(2.))
+                    .text_size(px(9.5))
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("hunyuan.hint")),
+            );
+        }
         section
     }
 
@@ -505,7 +529,10 @@ impl Studio {
                         },
                     )),
             );
-            if self.form.mode == Mode::TextVideo && !self.form.fast && !self.form.workflow.pih3_dwd
+            if self.form.mode == Mode::TextVideo
+                && !self.form.fast
+                && !self.form.workflow.pih3_dwd
+                && !self.form.workflow.fasth3_v2
             {
                 let turbo = self.form.workflow.sol_turbo;
                 section = section.child(btn(
@@ -571,7 +598,9 @@ impl Studio {
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let show_lora = self.form.supports_lora() && !self.form.workflow.pih3_dwd;
+        let show_lora = self.form.supports_lora()
+            && !self.form.workflow.pih3_dwd
+            && !self.form.workflow.fasth3_v2;
         let mut content = div().flex().flex_col().gap(px(6.));
         if show_lora {
             if let Some(lora) = self.form.lora.clone() {
@@ -717,7 +746,8 @@ impl Studio {
             content = content.child(label(cx, tr!("ui.lora_unsupported")));
         }
         let dwd_active = self.form.workflow.pih3_dwd;
-        if self.form.family.supports_attention_tuning(self.form.mode) {
+        let v2_active = self.form.workflow.fasth3_v2;
+        if self.form.family.supports_attention_tuning(self.form.mode) && !v2_active {
             let sol_enabled = self.form.workflow.attention == crate::model::AttentionMode::Sol;
             let veda_enabled = self.form.workflow.attention == crate::model::AttentionMode::Veda;
             let veda_present = backend::file(&self.settings.models.join(backend::VEDA));
@@ -1046,11 +1076,21 @@ impl Studio {
             if pipeline != crate::model::LtxPipeline::Distilled {
                 ltx = ltx.child(inspector_field(
                     cx,
-                    tr!("ui.ltx_negative_prompt"),
+                    tr!("ui.negative_prompt"),
                     inspector_input(&self.form.ltx_negative),
                 ));
             }
             content = content.child(ltx);
+        }
+        if matches!(
+            self.form.family,
+            ModelFamily::Wan22 | ModelFamily::HunyuanVideo15
+        ) {
+            content = content.child(inspector_field(
+                cx,
+                tr!("ui.ltx_negative_prompt"),
+                inspector_input(&self.form.ltx_negative),
+            ));
         }
         let open = self.workspace.inspector_advanced_open;
         let mut active_tags: Vec<&str> = Vec::new();
@@ -1116,7 +1156,7 @@ impl Studio {
         let seconds = self.form.seconds.read(cx).value();
         let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let spec = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
-            self.form.mode.name().to_owned()
+            self.form.family.mode_label(self.form.mode).to_owned()
         } else if self.form.mode == Mode::Image {
             format!("{width} × {height} · {}", tr!("ui.still"))
         } else if timed {

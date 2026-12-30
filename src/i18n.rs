@@ -160,6 +160,35 @@ impl crate::model::Mode {
     }
 }
 
+impl crate::model::ModelFamily {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::H3 => tr!("family.h3"),
+            Self::LtxVideo => tr!("family.ltx_video"),
+            Self::Wan22 => tr!("family.wan22"),
+            Self::HunyuanVideo15 => tr!("family.hunyuan_video"),
+        }
+    }
+
+    /// Short numeric resolution limit shown beside the output size controls.
+    pub fn resolution_hint(self) -> &'static str {
+        match self {
+            Self::H3 | Self::LtxVideo => "4K · 8192 px",
+            Self::Wan22 => "1280×704",
+            Self::HunyuanVideo15 => "480p · 864×480",
+        }
+    }
+
+    /// UI label for a mode; Wan 2.2's FirstLast mode is first-frame I2V only.
+    pub fn mode_label(self, mode: crate::model::Mode) -> &'static str {
+        if self == Self::Wan22 && mode == crate::model::Mode::FirstLast {
+            tr!("mode.first_frame")
+        } else {
+            mode.name()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{catalogs, index, interpolate};

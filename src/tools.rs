@@ -28,6 +28,12 @@ impl Hardware {
         (self.memory_bytes + (1 << 29)) >> 30
     }
 
+    /// Apple's Metal tensor operations / GPU Neural Accelerators (matrix units)
+    /// start with M5-class chips. M1-M4 use the engine's MPS/FP32 fallback.
+    pub fn supports_tensor_ops(&self) -> bool {
+        chip_generation(&self.chip).is_some_and(|generation| generation >= 5)
+    }
+
     pub fn label(&self) -> String {
         format!("{} · {} GB unified memory", self.chip, self.memory_gb())
     }
@@ -63,6 +69,12 @@ pub fn hardware() -> Option<&'static Hardware> {
             Some(Hardware { chip, memory_bytes })
         })
         .as_ref()
+}
+
+fn chip_generation(chip: &str) -> Option<u32> {
+    let rest = chip.strip_prefix("Apple M")?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 pub(crate) fn input<'a>(
     p: Option<&'a Path>,
@@ -397,6 +409,32 @@ pub fn remux_audio(
 #[cfg(test)]
 mod tests {
     use super::video_bitrate;
+
+    #[test]
+    fn tensor_ops_are_limited_to_m5_and_later_chips() {
+        use super::chip_generation;
+        assert_eq!(chip_generation("Apple M1"), Some(1));
+        assert_eq!(chip_generation("Apple M1 Pro"), Some(1));
+        assert_eq!(chip_generation("Apple M2 Ultra"), Some(2));
+        assert_eq!(chip_generation("Apple M4"), Some(4));
+        assert_eq!(chip_generation("Apple M5 Pro"), Some(5));
+        assert_eq!(chip_generation("Apple M6"), Some(6));
+        assert_eq!(chip_generation("Unknown"), None);
+        assert!(
+            !super::Hardware {
+                chip: "Apple M1 Pro".into(),
+                memory_bytes: 32 << 30,
+            }
+            .supports_tensor_ops()
+        );
+        assert!(
+            super::Hardware {
+                chip: "Apple M5 Pro".into(),
+                memory_bytes: 64 << 30,
+            }
+            .supports_tensor_ops()
+        );
+    }
 
     #[test]
     fn video_bitrate_scales_with_resolution() {

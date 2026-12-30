@@ -192,7 +192,11 @@ impl Studio {
                         .text_size(px(10.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
-                        .child(format!("{:02} · {}", i + 1, shot.mode.name())),
+                        .child(format!(
+                            "{:02} · {}",
+                            i + 1,
+                            shot.family.mode_label(shot.mode)
+                        )),
                 )
                 .child(
                     div()
