@@ -835,5 +835,6 @@
   "ui.prompt_editor_validate": "時間形式を検証",
   "ui.prompt_editor_confirm_clear": "クリアを確認",
   "ui.prompt_editor_clear_title": "プロンプトをクリアしますか？",
-  "ui.prompt_editor_clear_desc": "編集欄の内容をすべて消去します。「プロンプトに適用」を押すまで元の入力には反映されません。"
+  "ui.prompt_editor_clear_desc": "編集欄の内容をすべて消去します。「プロンプトに適用」を押すまで元の入力には反映されません。",
+  "ui.first_frame_aspect_hint": "先頭 {w}×{h} · 比率維持"
 }

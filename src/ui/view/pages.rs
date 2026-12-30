@@ -353,7 +353,7 @@ impl Studio {
                 name,
                 false,
                 cx,
-                move |u, _, cx| u.choose(slot, cx),
+                move |u, w, cx| u.choose(slot, w, cx),
             ))
             .child(
                 div()
@@ -1234,7 +1234,7 @@ impl Studio {
                 tr!("state.choose"),
                 false,
                 cx,
-                move |u, _, cx| u.choose(slot, cx),
+                move |u, w, cx| u.choose(slot, w, cx),
             ))
     }
 

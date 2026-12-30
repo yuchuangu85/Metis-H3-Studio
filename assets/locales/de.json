@@ -835,5 +835,6 @@
   "ui.prompt_editor_validate": "Zeit prüfen",
   "ui.prompt_editor_confirm_clear": "Leeren bestätigen",
   "ui.prompt_editor_clear_title": "Prompt wirklich leeren?",
-  "ui.prompt_editor_clear_desc": "Alle Inhalte im Editor werden gelöscht. Das Hauptfeld bleibt unverändert, bis Sie auf „Übernehmen“ klicken."
+  "ui.prompt_editor_clear_desc": "Alle Inhalte im Editor werden gelöscht. Das Hauptfeld bleibt unverändert, bis Sie auf „Übernehmen“ klicken.",
+  "ui.first_frame_aspect_hint": "Start {w}×{h} · Seitenverh."
 }

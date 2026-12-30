@@ -64,6 +64,118 @@ pub fn resolution(width: u32, height: u32) -> Option<Resolution> {
     })
 }
 
+fn round_grid_32(value: f64) -> u32 {
+    ((value / 32.0).round() as u32 * 32).clamp(32, 8192)
+}
+
+fn aspect_fit_grid(img_w: u32, img_h: u32, target_short: u32) -> Size {
+    let img_w = img_w.max(1);
+    let img_h = img_h.max(1);
+    let portrait = img_h > img_w;
+    let src_short = img_w.min(img_h) as f64;
+    let src_long = img_w.max(img_h) as f64;
+    let ratio = src_long / src_short;
+
+    // Cap target short side so the matching long side fits within 8192 px.
+    let max_short = (8192.0 / ratio).floor().max(32.0) as u32;
+    let desired_short = target_short.clamp(32, max_short);
+    let base_short = round_grid_32(f64::from(desired_short)).min(round_grid_32(f64::from(max_short)));
+
+    let mut candidates = [
+        base_short.saturating_sub(32).max(32),
+        base_short.clamp(32, 8192),
+        base_short.saturating_add(32).min(8192),
+    ];
+    candidates.sort_unstable();
+
+    let mut best = (base_short, round_grid_32(f64::from(base_short) * ratio));
+    let mut best_score = f64::INFINITY;
+    for s in candidates {
+        let ideal_long = f64::from(s) * ratio;
+        if ideal_long > 8192.0 + 16.0 {
+            continue;
+        }
+        let low = ((ideal_long / 32.0).floor() as u32 * 32).clamp(s, 8192);
+        let high = ((ideal_long / 32.0).ceil() as u32 * 32).clamp(s, 8192);
+        for l in [low, high] {
+            let aspect_err = ((f64::from(l) / f64::from(s)) - ratio).abs() / ratio;
+            let size_err = (f64::from(s) - f64::from(desired_short)).abs()
+                / f64::from(desired_short.max(1));
+            let score = aspect_err * 10.0 + size_err;
+            if score < best_score {
+                best_score = score;
+                best = (s, l);
+            }
+        }
+    }
+    let (short, long) = best;
+    if portrait {
+        (short, long)
+    } else {
+        (long, short)
+    }
+}
+
+/// Resolve an engine-valid output size that matches an imported image's own
+/// resolution and aspect ratio (for First/Last Frame mode).
+pub fn aspect_fit_for_image(img_w: u32, img_h: u32, timed: bool) -> Size {
+    let img_w = img_w.max(1);
+    let img_h = img_h.max(1);
+    if timed && resolution(img_w, img_h).is_some() {
+        return (img_w, img_h);
+    }
+    if (32..=8192).contains(&img_w)
+        && (32..=8192).contains(&img_h)
+        && img_w.is_multiple_of(32)
+        && img_h.is_multiple_of(32)
+    {
+        return (img_w, img_h);
+    }
+    aspect_fit_grid(img_w, img_h, img_w.min(img_h))
+}
+
+/// Scale an imported image's aspect ratio to a chosen resolution preset tier
+/// (`short_side` e.g. 480, 720, 1080, 2160) without distorting the image.
+pub fn aspect_fit_for_preset(img_w: u32, img_h: u32, short_side: u32, timed: bool) -> Size {
+    let img_w = img_w.max(1);
+    let img_h = img_h.max(1);
+    let portrait = img_h > img_w;
+    let src_ratio = f64::from(img_w.max(img_h)) / f64::from(img_w.min(img_h));
+    if timed
+        && let Ok((_, (out_w, out_h))) = Resolution::new(short_side, portrait).sizes()
+    {
+        let preset_ratio = f64::from(out_w.max(out_h)) / f64::from(out_w.min(out_h));
+        if ((preset_ratio - src_ratio).abs() / src_ratio) < 0.015 {
+            return (out_w, out_h);
+        }
+    }
+    aspect_fit_grid(img_w, img_h, short_side)
+}
+
+/// Compute an aspect-preserving height for a manually edited width.
+pub fn aspect_match_height(img_w: u32, img_h: u32, width: u32, timed: bool) -> u32 {
+    let img_w = img_w.max(1);
+    let img_h = img_h.max(1);
+    let ideal = f64::from(width) * f64::from(img_h) / f64::from(img_w);
+    let rounded = ideal.round().clamp(32.0, 8192.0) as u32;
+    if timed && resolution(width, rounded).is_some() {
+        return rounded;
+    }
+    round_grid_32(ideal)
+}
+
+/// Compute an aspect-preserving width for a manually edited height.
+pub fn aspect_match_width(img_w: u32, img_h: u32, height: u32, timed: bool) -> u32 {
+    let img_w = img_w.max(1);
+    let img_h = img_h.max(1);
+    let ideal = f64::from(height) * f64::from(img_w) / f64::from(img_h);
+    let rounded = ideal.round().clamp(32.0, 8192.0) as u32;
+    if timed && resolution(rounded, height).is_some() {
+        return rounded;
+    }
+    round_grid_32(ideal)
+}
+
 /// Resolve the engine canvas and delivery size for a timed request. Preset
 /// delivery sizes keep their slight crop margin; a custom size must already be
 /// on the 32 px engine grid and is used unchanged for both.
@@ -344,6 +456,37 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn first_frame_aspect_helpers_preserve_ratio_and_stay_valid() {
+        // Standard 16:9 / 9:16 images match exact timed delivery presets.
+        assert_eq!(aspect_fit_for_image(1920, 1080, true), (1920, 1080));
+        assert_eq!(aspect_fit_for_image(1080, 1920, true), (1080, 1920));
+        assert_eq!(aspect_fit_for_preset(1920, 1080, 720, true), (1280, 720));
+        assert_eq!(aspect_fit_for_preset(1080, 1920, 480, true), (480, 854));
+
+        // 3:4 portrait, 4:3 landscape, 2:3 portrait, and 1:1 square stay undistorted on the 32 px grid.
+        assert_eq!(aspect_fit_for_image(1024, 1536, true), (1024, 1536));
+        assert_eq!(aspect_fit_for_preset(3000, 4000, 480, true), (480, 640));
+        assert_eq!(aspect_fit_for_preset(3000, 4000, 720, true), (768, 1024));
+        assert_eq!(aspect_fit_for_preset(1000, 1500, 720, true), (704, 1056));
+        assert_eq!(aspect_fit_for_preset(1000, 1500, 1080, true), (1088, 1632));
+        let sq = aspect_fit_for_preset(1024, 1024, 720, true);
+        assert_eq!(sq.0, sq.1);
+        assert!(sizes_for_output(sq.0, sq.1).is_some());
+
+        // Ultra-wide images stay within 8192 px while preserving ratio.
+        let (uw, uh) = aspect_fit_for_preset(4000, 1000, 2160, true);
+        assert!(uw <= 8192 && uh <= 8192 && sizes_for_output(uw, uh).is_some());
+        let uw_ratio = f64::from(uw) / f64::from(uh);
+        assert!((uw_ratio - 4.0).abs() < 0.1, "{uw}x{uh}");
+
+        // Manual dimension editing matches aspect ratio.
+        assert_eq!(aspect_match_height(1920, 1080, 1280, true), 720);
+        assert_eq!(aspect_match_width(1920, 1080, 720, true), 1280);
+        assert_eq!(aspect_match_height(1000, 1500, 704, true), 1056);
+        assert_eq!(aspect_match_width(1000, 1500, 1056, true), 704);
     }
 
     #[test]

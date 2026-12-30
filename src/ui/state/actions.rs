@@ -201,7 +201,7 @@ impl Studio {
         cx.notify()
     }
 
-    pub(in crate::ui) fn choose(&mut self, slot: Slot, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn choose(&mut self, slot: Slot, w: &mut Window, cx: &mut Context<Self>) {
         let dir = matches!(
             slot,
             Slot::Models | Slot::Outputs | Slot::Weights | Slot::LtxModel | Slot::LtxTextEncoder
@@ -212,9 +212,9 @@ impl Studio {
             multiple: matches!(slot, Slot::References | Slot::Modules),
             prompt: Some(tr!("state.choose").into()),
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |this, cx| {
             let result = pick.await;
-            let _ = this.update(cx, |u, cx| {
+            let _ = this.update_in(cx, |u, w, cx| {
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
                         let p = paths[0].clone();
@@ -239,7 +239,10 @@ impl Studio {
                                 .extra_modules
                                 .extend(paths.into_iter().map(|p| (p, 100))),
                             Slot::Weights => u.form.workflow.weights = Some(p),
-                            Slot::First => u.form.first = Some(p),
+                            Slot::First => {
+                                u.form.first = Some(p.clone());
+                                u.sync_first_frame_resolution(&p, w, cx);
+                            }
                             Slot::Last => u.form.last = Some(p),
                             Slot::References => u.form.refs.extend(paths),
                             Slot::Lora => {
@@ -290,11 +293,17 @@ impl Studio {
         .detach();
     }
 
-    pub(in crate::ui) fn drop_media(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+    pub(in crate::ui) fn drop_media(
+        &mut self,
+        paths: &[PathBuf],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.form.mode {
             Mode::FirstLast | Mode::LongClip => {
                 if let Some(p) = paths.first() {
-                    self.form.first = Some(p.clone())
+                    self.form.first = Some(p.clone());
+                    self.sync_first_frame_resolution(p, w, cx);
                 }
                 if let Some(p) = paths.get(1) {
                     self.form.last = Some(p.clone())
@@ -486,7 +495,8 @@ impl Studio {
     ) {
         self.mode(Mode::FirstLast, w, cx);
         if first {
-            self.form.first = Some(path);
+            self.form.first = Some(path.clone());
+            self.sync_first_frame_resolution(&path, w, cx);
         } else {
             self.form.last = Some(path);
         }

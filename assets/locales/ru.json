@@ -835,5 +835,6 @@
   "ui.prompt_editor_validate": "Проверить время",
   "ui.prompt_editor_confirm_clear": "Подтвердить очистку",
   "ui.prompt_editor_clear_title": "Очистить текст промпта?",
-  "ui.prompt_editor_clear_desc": "Весь текст в редакторе будет удалён. Основное поле не изменится, пока вы не нажмёте «Применить»."
+  "ui.prompt_editor_clear_desc": "Весь текст в редакторе будет удалён. Основное поле не изменится, пока вы не нажмёте «Применить».",
+  "ui.first_frame_aspect_hint": "Кадр 1: {w}×{h} · пропорции"
 }

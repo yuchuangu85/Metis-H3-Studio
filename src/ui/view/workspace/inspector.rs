@@ -98,7 +98,9 @@ impl Studio {
             .py(px(9.))
             .border_b_1()
             .border_color(theme.border)
-            .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| u.drop_media(drag.paths(), cx)))
+            .on_drop(
+                cx.listener(|u, drag: &ExternalPaths, w, cx| u.drop_media(drag.paths(), w, cx)),
+            )
             .child(
                 row()
                     .items_center()
@@ -151,7 +153,9 @@ impl Studio {
             .py(px(9.))
             .border_b_1()
             .border_color(theme.border)
-            .on_drop(cx.listener(|u, drag: &ExternalPaths, _, cx| u.drop_media(drag.paths(), cx)))
+            .on_drop(
+                cx.listener(|u, drag: &ExternalPaths, w, cx| u.drop_media(drag.paths(), w, cx)),
+            )
             .child(inspector_head(cx, tr!("studio.input")))
             .child(content)
     }
@@ -237,12 +241,59 @@ impl Studio {
             .ok();
         let custom_duration = self.form.custom_duration
             || selected.is_some_and(|seconds| !crate::timed::DURATIONS.contains(&seconds));
-        let custom_resolution = self
-            .form
-            .resolution_select
-            .read(cx)
-            .selected_value()
-            .is_some_and(|preset| preset.is_custom());
+        let first_frame_hint = (self.form.mode == Mode::FirstLast)
+            .then_some(self.form.first_frame_size)
+            .flatten();
+        let resolution_header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
+            .child(inspector_label(cx, tr!("ui.landscape_resolution")))
+            .when_some(first_frame_hint, |row, (img_w, img_h)| {
+                row.child(
+                    div()
+                        .text_size(px(9.5))
+                        .text_color(theme.link)
+                        .child(tr!(
+                            "ui.first_frame_aspect_hint",
+                            @w = img_w,
+                            @h = img_h
+                        )),
+                )
+            });
+        let resolution_row = div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .w_full()
+            .child(resolution_header)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .w_full()
+                    .child(div().flex_1().min_w(px(108.)).child(inspector_select(
+                        Select::new(&self.form.resolution_select).id("resolution-select"),
+                        cx,
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .flex_shrink_0()
+                            .child(div().w(px(64.)).child(inspector_input(&self.form.width)))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(theme.muted_foreground)
+                                    .child("×"),
+                            )
+                            .child(div().w(px(64.)).child(inspector_input(&self.form.height))),
+                    ),
+            );
         let mut fields: Vec<AnyElement> = Vec::new();
         if timed {
             fields.push(
@@ -256,27 +307,6 @@ impl Studio {
                 )
                 .into_any_element(),
             );
-            fields.push(
-                inspector_field(
-                    cx,
-                    tr!("ui.landscape_resolution"),
-                    inspector_select(
-                        Select::new(&self.form.resolution_select).id("resolution-select"),
-                        cx,
-                    ),
-                )
-                .into_any_element(),
-            );
-            if custom_resolution {
-                fields.push(
-                    inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
-                        .into_any_element(),
-                );
-                fields.push(
-                    inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
-                        .into_any_element(),
-                );
-            }
             if custom_duration {
                 let unit = tr!("ui.seconds", @sec = "").trim().to_owned();
                 fields.push(
@@ -293,34 +323,11 @@ impl Studio {
                     .into_any_element(),
                 );
             }
-        } else {
+        } else if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
             fields.push(
-                inspector_field(
-                    cx,
-                    tr!("ui.landscape_resolution"),
-                    inspector_select(
-                        Select::new(&self.form.resolution_select).id("resolution-select"),
-                        cx,
-                    ),
-                )
-                .into_any_element(),
+                inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
+                    .into_any_element(),
             );
-            if custom_resolution {
-                fields.push(
-                    inspector_field(cx, tr!("ui.width"), inspector_input(&self.form.width))
-                        .into_any_element(),
-                );
-                fields.push(
-                    inspector_field(cx, tr!("ui.height"), inspector_input(&self.form.height))
-                        .into_any_element(),
-                );
-            }
-            if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
-                fields.push(
-                    inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
-                        .into_any_element(),
-                );
-            }
         }
         if self.form.mode != Mode::ViggleSwap {
             if self.form.supports_fast() {
@@ -359,12 +366,13 @@ impl Studio {
         let mut section = div()
             .flex()
             .flex_col()
-            .gap(px(5.))
+            .gap(px(6.))
             .px(px(12.))
             .py(px(9.))
             .border_b_1()
             .border_color(theme.border)
             .child(inspector_head(cx, tr!("ui.inspector_canvas")))
+            .child(resolution_row)
             .child(grid);
         if self.form.supports_duration() {
             section = if timed {
@@ -536,7 +544,7 @@ impl Studio {
                             .id(format!("pick-{:?}", Slot::Lora))
                             .cursor_pointer()
                             .hover(move |s| s.bg(theme.button_secondary_hover))
-                            .on_click(cx.listener(|u, _, _, cx| u.choose(Slot::Lora, cx))),
+                            .on_click(cx.listener(|u, _, w, cx| u.choose(Slot::Lora, w, cx))),
                     )
                     .child(
                         Checkbox::new("lora-enabled")
@@ -616,7 +624,7 @@ impl Studio {
                             tr!("ui.choose_lora"),
                             false,
                             cx,
-                            |u, _, cx| u.choose(Slot::Lora, cx),
+                            |u, w, cx| u.choose(Slot::Lora, w, cx),
                         )),
                 );
             }

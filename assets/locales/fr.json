@@ -835,5 +835,6 @@
   "ui.prompt_editor_validate": "Vérifier le temps",
   "ui.prompt_editor_confirm_clear": "Confirmer",
   "ui.prompt_editor_clear_title": "Effacer le prompt ?",
-  "ui.prompt_editor_clear_desc": "Tout le texte de l'éditeur sera supprimé. Le champ principal reste inchangé tant que vous ne cliquez pas sur « Appliquer »."
+  "ui.prompt_editor_clear_desc": "Tout le texte de l'éditeur sera supprimé. Le champ principal reste inchangé tant que vous ne cliquez pas sur « Appliquer ».",
+  "ui.first_frame_aspect_hint": "Début {w}×{h} · ratio"
 }

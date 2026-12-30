@@ -42,6 +42,8 @@ fn effective_lora(
 
 pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) custom_duration: bool,
+    pub(in crate::ui) first_frame_size: Option<(u32, u32)>,
+    pub(in crate::ui) syncing_size: bool,
     pub(in crate::ui) mode: Mode,
     pub(in crate::ui) family: ModelFamily,
     pub(in crate::ui) workflow: crate::model::Options,
@@ -148,29 +150,10 @@ impl GenerationForm {
             options.duration_seconds = Some(seconds);
         }
         let duration = options.duration_seconds;
-        let (width, height) = if duration.is_some() {
-            let preset = self
-                .resolution_select
-                .read(cx)
-                .selected_value()
-                .copied()
-                .unwrap_or_else(|| CanvasPreset::standard(Resolution::default()));
-            if preset.is_custom() {
-                (
-                    number(&self.width, tr!("state.width"))?,
-                    number(&self.height, tr!("state.height"))?,
-                )
-            } else {
-                let resolution = preset.resolution.unwrap_or_default();
-                let (_, output) = resolution.sizes()?;
-                output
-            }
-        } else {
-            (
-                number(&self.width, tr!("state.width"))?,
-                number(&self.height, tr!("state.height"))?,
-            )
-        };
+        let (width, height) = (
+            number(&self.width, tr!("state.width"))?,
+            number(&self.height, tr!("state.height"))?,
+        );
         if self.mode == Mode::ViggleSwap {
             options.pins = self.pins.read(cx).value().trim().to_owned();
         }
@@ -239,19 +222,199 @@ impl GenerationForm {
 }
 
 impl Studio {
+    pub(in crate::ui) fn set_canvas_size(
+        &mut self,
+        width: u32,
+        height: u32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.form.syncing_size = true;
+        self.form.width.update(cx, |state, cx| {
+            state.set_value(width.to_string(), w, cx);
+        });
+        self.form.height.update(cx, |state, cx| {
+            state.set_value(height.to_string(), w, cx);
+        });
+        self.form.syncing_size = false;
+    }
+
+    fn matching_resolution_preset(&self, width: u32, height: u32, timed: bool) -> CanvasPreset {
+        let presets = Self::resolution_presets(self.form.mode);
+        if let Some(exact) = presets
+            .iter()
+            .copied()
+            .find(|preset| !preset.is_custom() && preset.size(timed) == (width, height))
+        {
+            return exact;
+        }
+        if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            let portrait = img_h > img_w;
+            if let Some(matched) = presets.iter().copied().find(|preset| {
+                preset.resolution.is_some_and(|res| {
+                    res.portrait == portrait
+                        && crate::timed::aspect_fit_for_preset(img_w, img_h, res.short_side, timed)
+                            == (width, height)
+                })
+            }) {
+                return matched;
+            }
+        }
+        CanvasPreset::custom()
+    }
+
+    pub(in crate::ui) fn sync_first_frame_resolution(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok((img_w, img_h)) = crate::media::image_dimensions(path) else {
+            self.form.first_frame_size = None;
+            return;
+        };
+        self.form.first_frame_size = Some((img_w, img_h));
+        if self.form.mode != Mode::FirstLast {
+            return;
+        }
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        let (width, height) = crate::timed::aspect_fit_for_image(img_w, img_h, timed);
+        self.set_canvas_size(width, height, w, cx);
+        let preset = self.matching_resolution_preset(width, height, timed);
+        self.form.resolution_select.update(cx, |state, cx| {
+            state.set_selected_value(&preset, w, cx);
+        });
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn on_canvas_dimension_edited(
+        &mut self,
+        edited_width: bool,
+        commit: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.form.syncing_size {
+            return;
+        }
+        let parse = |f: &Entity<InputState>| f.read(cx).value().trim().parse::<u32>().ok();
+        let w_val = parse(&self.form.width);
+        let h_val = parse(&self.form.height);
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
+
+        if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            if edited_width {
+                if let Some(mut cur_w) = w_val
+                    && (32..=8192).contains(&cur_w)
+                {
+                    let mut matched_h =
+                        crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                    let valid = if timed {
+                        crate::timed::sizes_for_output(cur_w, matched_h).is_some()
+                    } else {
+                        cur_w.is_multiple_of(32) && matched_h.is_multiple_of(32)
+                    };
+                    if commit && !valid {
+                        cur_w = aligned_custom_canvas(cur_w, cur_w).0;
+                        matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                        self.set_canvas_size(cur_w, matched_h, w, cx);
+                    } else {
+                        self.form.syncing_size = true;
+                        self.form.height.update(cx, |state, cx| {
+                            state.set_value(matched_h.to_string(), w, cx);
+                        });
+                        self.form.syncing_size = false;
+                    }
+                    let preset = self.matching_resolution_preset(cur_w, matched_h, timed);
+                    self.form.resolution_select.update(cx, |state, cx| {
+                        state.set_selected_value(&preset, w, cx);
+                    });
+                    cx.notify();
+                }
+            } else if let Some(mut cur_h) = h_val
+                && (32..=8192).contains(&cur_h)
+            {
+                let mut matched_w = crate::timed::aspect_match_width(img_w, img_h, cur_h, timed);
+                let valid = if timed {
+                    crate::timed::sizes_for_output(matched_w, cur_h).is_some()
+                } else {
+                    matched_w.is_multiple_of(32) && cur_h.is_multiple_of(32)
+                };
+                if commit && !valid {
+                    cur_h = aligned_custom_canvas(cur_h, cur_h).1;
+                    matched_w = crate::timed::aspect_match_width(img_w, img_h, cur_h, timed);
+                    self.set_canvas_size(matched_w, cur_h, w, cx);
+                } else {
+                    self.form.syncing_size = true;
+                    self.form.width.update(cx, |state, cx| {
+                        state.set_value(matched_w.to_string(), w, cx);
+                    });
+                    self.form.syncing_size = false;
+                }
+                let preset = self.matching_resolution_preset(matched_w, cur_h, timed);
+                self.form.resolution_select.update(cx, |state, cx| {
+                    state.set_selected_value(&preset, w, cx);
+                });
+                cx.notify();
+            }
+            return;
+        }
+
+        if let (Some(cur_w), Some(cur_h)) = (w_val, h_val) {
+            let preset = self.matching_resolution_preset(cur_w, cur_h, timed);
+            self.form.resolution_select.update(cx, |state, cx| {
+                state.set_selected_value(&preset, w, cx);
+            });
+            cx.notify();
+        }
+    }
+
     pub(in crate::ui) fn apply_resolution(
         &mut self,
         preset: CanvasPreset,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            if let Some(res) = preset.resolution {
+                let (width, height) =
+                    crate::timed::aspect_fit_for_preset(img_w, img_h, res.short_side, timed);
+                self.set_canvas_size(width, height, w, cx);
+                let aligned_preset =
+                    CanvasPreset::standard(Resolution::new(res.short_side, img_h > img_w));
+                self.form.resolution_select.update(cx, |state, cx| {
+                    state.set_selected_value(&aligned_preset, w, cx);
+                });
+                cx.notify();
+                return;
+            }
+            if preset.is_custom() {
+                let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
+                if let Some(cur_w) = width {
+                    let cur_w = aligned_custom_canvas(cur_w, cur_w).0;
+                    let matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                    self.set_canvas_size(cur_w, matched_h, w, cx);
+                }
+                self.form.resolution_select.update(cx, |state, cx| {
+                    state.set_selected_value(&preset, w, cx);
+                });
+                cx.notify();
+                return;
+            }
+        }
         if preset.is_custom() {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             if let (Some(width), Some(height)) = (width, height) {
                 let (width, height) = aligned_custom_canvas(width, height);
-                self.form.width = field(width, w, cx);
-                self.form.height = field(height, w, cx);
+                self.set_canvas_size(width, height, w, cx);
             }
             self.form.resolution_select.update(cx, |state, cx| {
                 state.set_selected_value(&preset, w, cx);
@@ -259,10 +422,8 @@ impl Studio {
             cx.notify();
             return;
         }
-        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let (width, height) = preset.size(timed);
-        self.form.width = field(width, w, cx);
-        self.form.height = field(height, w, cx);
+        self.set_canvas_size(width, height, w, cx);
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_selected_value(&preset, w, cx);
         });
@@ -396,8 +557,7 @@ impl Studio {
             } else if let Some((width, height, frames)) =
                 manual_canvas_for_timed(seconds, previous_resolution)
             {
-                self.form.width = field(width, w, cx);
-                self.form.height = field(height, w, cx);
+                self.set_canvas_size(width, height, w, cx);
                 self.form.frames = field(frames, w, cx);
             }
         }
@@ -510,11 +670,19 @@ impl Studio {
             });
             self.form.frames = field(seconds * 24, w, cx);
         }
+        if m == Mode::FirstLast {
+            if let Some(first) = self.form.first.clone() {
+                self.sync_first_frame_resolution(&first, w, cx);
+                return;
+            }
+            self.form.first_frame_size = None;
+        } else {
+            self.form.first_frame_size = None;
+        }
         if !selected.is_custom() {
             let timed = self.form.workflow.duration_seconds.is_some();
             let (width, height) = selected.size(timed);
-            self.form.width = field(width, w, cx);
-            self.form.height = field(height, w, cx);
+            self.set_canvas_size(width, height, w, cx);
         }
         cx.notify()
     }
@@ -578,6 +746,7 @@ impl Studio {
             self.form.mode = Mode::TextVideo;
             self.form.first = None;
             self.form.last = None;
+            self.form.first_frame_size = None;
             self.form.refs.clear();
         }
         let mode = self.form.mode;
@@ -639,18 +808,24 @@ impl Studio {
         };
         self.form.frames = field(next_frames, w, cx);
 
-        // A timed H3 request stores delivery dimensions (e.g. 854x480).
-        // LTX needs the 32-px canvas (864x480), so use the preset canvas for both.
-        let (next_width, next_height) = if preset.is_custom() {
+        let (next_width, next_height) = if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            if let Some(res) = preset.resolution {
+                crate::timed::aspect_fit_for_preset(img_w, img_h, res.short_side, keep_timed)
+            } else {
+                crate::timed::aspect_fit_for_image(img_w, img_h, keep_timed)
+            }
+        } else if preset.is_custom() {
             aligned_custom_canvas(width, height)
         } else {
-            preset.canvas
+            preset.size(keep_timed)
         };
-        self.form.width = field(next_width, w, cx);
-        self.form.height = field(next_height, w, cx);
+        self.set_canvas_size(next_width, next_height, w, cx);
+        let next_preset = self.matching_resolution_preset(next_width, next_height, keep_timed);
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_items(Self::resolution_options(self.form.mode), w, cx);
-            state.set_selected_value(&preset, w, cx);
+            state.set_selected_value(&next_preset, w, cx);
         });
         if keep_timed {
             self.form.seconds = field(keep_seconds, w, cx);
@@ -678,11 +853,11 @@ impl Studio {
         self.form.lora_enabled = false;
         self.form.first = None;
         self.form.last = None;
+        self.form.first_frame_size = None;
         self.form.refs.clear();
         self.form.seconds = field(5, w, cx);
         self.form.frames = field(120, w, cx);
-        self.form.width = field(1280, w, cx);
-        self.form.height = field(720, w, cx);
+        self.set_canvas_size(1280, 720, w, cx);
         self.form.seed = field(42, w, cx);
         self.form.steps = field(20, w, cx);
         self.form.step_select.update(cx, |state, cx| {
@@ -737,8 +912,21 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Ok((_, (width, height))) = resolution.sizes() else {
-            return;
+        let (width, height, selected_preset) = if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            let (width, height) =
+                crate::timed::aspect_fit_for_preset(img_w, img_h, resolution.short_side, true);
+            (
+                width,
+                height,
+                CanvasPreset::standard(Resolution::new(resolution.short_side, img_h > img_w)),
+            )
+        } else {
+            let Ok((_, (width, height))) = resolution.sizes() else {
+                return;
+            };
+            (width, height, CanvasPreset::standard(resolution))
         };
         self.form.workflow.duration_seconds = Some(seconds);
         self.form.custom_duration = false;
@@ -746,10 +934,9 @@ impl Studio {
         self.form.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&seconds.to_string(), w, cx);
         });
-        self.form.width = field(width, w, cx);
-        self.form.height = field(height, w, cx);
+        self.set_canvas_size(width, height, w, cx);
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_selected_value(&CanvasPreset::standard(resolution), w, cx);
+            state.set_selected_value(&selected_preset, w, cx);
         });
         self.form.frames = field(seconds * 24, w, cx);
     }
@@ -775,18 +962,25 @@ impl Studio {
             .min(1025);
         self.form.workflow.duration_seconds = None;
         self.form.workflow.sol_turbo = false;
-        if preset.is_custom() {
+        if self.form.mode == Mode::FirstLast
+            && let Some((img_w, img_h)) = self.form.first_frame_size
+        {
+            let (width, height) = if let Some(res) = preset.resolution {
+                crate::timed::aspect_fit_for_preset(img_w, img_h, res.short_side, false)
+            } else {
+                crate::timed::aspect_fit_for_image(img_w, img_h, false)
+            };
+            self.set_canvas_size(width, height, w, cx);
+        } else if preset.is_custom() {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             if let (Some(width), Some(height)) = (width, height) {
                 let (width, height) = aligned_custom_canvas(width, height);
-                self.form.width = field(width, w, cx);
-                self.form.height = field(height, w, cx);
+                self.set_canvas_size(width, height, w, cx);
             }
         } else {
             let canvas = preset.canvas;
-            self.form.width = field(canvas.0, w, cx);
-            self.form.height = field(canvas.1, w, cx);
+            self.set_canvas_size(canvas.0, canvas.1, w, cx);
         }
         self.form.frames = field(frames, w, cx);
     }
@@ -848,15 +1042,16 @@ impl Studio {
         self.form.lora = effective_lora(r.family, r.mode, r.fast, r.lora.clone());
         self.form.lora_enabled = r.lora_enabled;
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
-        self.form.width = field(r.width, w, cx);
-        self.form.height = field(r.height, w, cx);
-        let presets = Self::resolution_presets(r.mode);
+        self.form.first_frame_size = if r.mode == Mode::FirstLast {
+            r.first
+                .as_deref()
+                .and_then(|path| crate::media::image_dimensions(path).ok())
+        } else {
+            None
+        };
+        self.set_canvas_size(r.width, r.height, w, cx);
         let timed = r.family.supports_duration(r.mode) && r.advanced.duration_seconds.is_some();
-        let selected = presets
-            .iter()
-            .copied()
-            .find(|preset| !preset.is_custom() && preset.size(timed) == (r.width, r.height))
-            .unwrap_or_else(CanvasPreset::custom);
+        let selected = self.matching_resolution_preset(r.width, r.height, timed);
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_items(Self::resolution_options(r.mode), w, cx);
             state.set_selected_value(&selected, w, cx);

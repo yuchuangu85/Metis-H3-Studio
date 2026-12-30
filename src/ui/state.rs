@@ -387,6 +387,30 @@ impl Studio {
                 }
             },
         );
+        let width = field(if ltx_selected { 864 } else { 1280 }, w, cx);
+        let height = field(if ltx_selected { 480 } else { 720 }, w, cx);
+        let width_subscription = cx.subscribe_in(
+            &width,
+            w,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.on_canvas_dimension_edited(true, false, window, cx),
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.on_canvas_dimension_edited(true, true, window, cx)
+                }
+                InputEvent::Focus => {}
+            },
+        );
+        let height_subscription = cx.subscribe_in(
+            &height,
+            w,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.on_canvas_dimension_edited(false, false, window, cx),
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.on_canvas_dimension_edited(false, true, window, cx)
+                }
+                InputEvent::Focus => {}
+            },
+        );
         // Pre-select a downloaded LoRA but leave it disabled until the user
         // ticks the enable checkbox.
         let initial_lora = if ltx_selected {
@@ -418,6 +442,8 @@ impl Studio {
             preview: PreviewState::default(),
             form: GenerationForm {
                 custom_duration: false,
+                first_frame_size: None,
+                syncing_size: false,
                 mode: r.mode,
                 family,
                 workflow: crate::model::Options {
@@ -428,8 +454,8 @@ impl Studio {
                 overlap: field(r.advanced.overlap, w, cx),
                 pins: field("", w, cx),
                 prompt: prompt(String::new(), w, cx),
-                width: field(if ltx_selected { 864 } else { 1280 }, w, cx),
-                height: field(if ltx_selected { 480 } else { 720 }, w, cx),
+                width,
+                height,
                 frames: field(
                     if ltx_selected {
                         crate::ltx::frames_for_seconds(5)
@@ -471,6 +497,8 @@ impl Studio {
                     resolution_subscription,
                     recipe_subscription,
                     post_subscription,
+                    width_subscription,
+                    height_subscription,
                 ],
             },
         }

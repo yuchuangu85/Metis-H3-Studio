@@ -5,7 +5,7 @@ use crate::{
     timed::Resolution,
 };
 use gpui_kit::component::TitleBar;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode, ScrollbarStyles, ScrollbarThumbStyle};
 use gpui_kit::component::searchable_list::SearchableListItem;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};

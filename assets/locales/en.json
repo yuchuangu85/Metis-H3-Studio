@@ -835,5 +835,6 @@
   "ui.prompt_editor_validate": "Check timing",
   "ui.prompt_editor_confirm_clear": "Confirm clear",
   "ui.prompt_editor_clear_title": "Clear prompt text?",
-  "ui.prompt_editor_clear_desc": "This removes all text in the editor. Your main prompt stays unchanged until you click Apply."
+  "ui.prompt_editor_clear_desc": "This removes all text in the editor. Your main prompt stays unchanged until you click Apply.",
+  "ui.first_frame_aspect_hint": "First {w}×{h} · lock ratio"
 }

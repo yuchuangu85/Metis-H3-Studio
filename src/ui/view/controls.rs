@@ -35,6 +35,7 @@ impl Studio {
                     |u, _, cx| {
                         u.form.first = None;
                         u.form.last = None;
+                        u.form.first_frame_size = None;
                         cx.notify()
                     },
                 ));
@@ -191,7 +192,7 @@ impl Studio {
                     tr!("ui.add_modules"),
                     false,
                     cx,
-                    |u, _, cx| u.choose(Slot::Modules, cx),
+                    |u, w, cx| u.choose(Slot::Modules, w, cx),
                 ));
                 for (i, (p, level)) in self.form.workflow.extra_modules.iter().enumerate() {
                     let mut r = row().child(inspector_label(cx, p.display().to_string()));
@@ -504,8 +505,8 @@ impl Studio {
             prompt = prompt.child(
                 row()
                     .items_start()
-                    .child(btn("add-ref", tr!("ui.add_refs"), false, cx, |u, _, cx| {
-                        u.choose(Slot::References, cx)
+                    .child(btn("add-ref", tr!("ui.add_refs"), false, cx, |u, w, cx| {
+                        u.choose(Slot::References, w, cx)
                     }))
                     .child(
                         label(
