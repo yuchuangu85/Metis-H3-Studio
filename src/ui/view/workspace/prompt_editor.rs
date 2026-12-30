@@ -334,8 +334,8 @@ impl Studio {
             );
         } else {
             for (index, template) in templates.iter().enumerate() {
-                let selected = self.prompt_editor.selected_id.as_deref()
-                    == Some(template.id.as_str());
+                let selected =
+                    self.prompt_editor.selected_id.as_deref() == Some(template.id.as_str());
                 let tpl = template.clone();
                 let delete_id = template.id.clone();
                 let is_custom = template.custom;
@@ -354,11 +354,7 @@ impl Studio {
                         .rounded(px(6.))
                         .cursor_pointer()
                         .border_1()
-                        .border_color(if selected {
-                            theme.link
-                        } else {
-                            theme.border
-                        })
+                        .border_color(if selected { theme.link } else { theme.border })
                         .bg(if selected {
                             theme.link.opacity(0.10)
                         } else {
@@ -527,14 +523,11 @@ impl Studio {
                     .items_center()
                     .gap(px(6.))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                Input::new(&self.prompt_editor.new_title)
-                                    .small()
-                                    .text_size(px(10.5)),
-                            ),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.prompt_editor.new_title)
+                                .small()
+                                .text_size(px(10.5)),
+                        ),
                     )
                     .child(btn(
                         "tpl-bind-mode",
@@ -685,15 +678,11 @@ impl Studio {
         }
 
         pane.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(
-                    Textarea::new(&self.prompt_editor.text)
-                        .h(gpui_kit::relative(1.))
-                        .text_size(px(11.5)),
-                ),
+            div().flex_1().min_h_0().overflow_hidden().child(
+                Textarea::new(&self.prompt_editor.text)
+                    .h(gpui_kit::relative(1.))
+                    .text_size(px(11.5)),
+            ),
         )
         .child(self.prompt_editor_validation_box(check, cx))
     }
@@ -771,8 +760,7 @@ impl Studio {
                 message,
                 ..
             } => {
-                let can_sync = (5..=300).contains(&script_seconds)
-                    && self.form.supports_duration();
+                let can_sync = (5..=300).contains(&script_seconds) && self.form.supports_duration();
                 let mut body = div()
                     .flex()
                     .flex_col()

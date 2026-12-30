@@ -79,7 +79,8 @@ fn aspect_fit_grid(img_w: u32, img_h: u32, target_short: u32) -> Size {
     // Cap target short side so the matching long side fits within 8192 px.
     let max_short = (8192.0 / ratio).floor().max(32.0) as u32;
     let desired_short = target_short.clamp(32, max_short);
-    let base_short = round_grid_32(f64::from(desired_short)).min(round_grid_32(f64::from(max_short)));
+    let base_short =
+        round_grid_32(f64::from(desired_short)).min(round_grid_32(f64::from(max_short)));
 
     let mut candidates = [
         base_short.saturating_sub(32).max(32),
@@ -99,8 +100,8 @@ fn aspect_fit_grid(img_w: u32, img_h: u32, target_short: u32) -> Size {
         let high = ((ideal_long / 32.0).ceil() as u32 * 32).clamp(s, 8192);
         for l in [low, high] {
             let aspect_err = ((f64::from(l) / f64::from(s)) - ratio).abs() / ratio;
-            let size_err = (f64::from(s) - f64::from(desired_short)).abs()
-                / f64::from(desired_short.max(1));
+            let size_err =
+                (f64::from(s) - f64::from(desired_short)).abs() / f64::from(desired_short.max(1));
             let score = aspect_err * 10.0 + size_err;
             if score < best_score {
                 best_score = score;
@@ -141,9 +142,7 @@ pub fn aspect_fit_for_preset(img_w: u32, img_h: u32, short_side: u32, timed: boo
     let img_h = img_h.max(1);
     let portrait = img_h > img_w;
     let src_ratio = f64::from(img_w.max(img_h)) / f64::from(img_w.min(img_h));
-    if timed
-        && let Ok((_, (out_w, out_h))) = Resolution::new(short_side, portrait).sizes()
-    {
+    if timed && let Ok((_, (out_w, out_h))) = Resolution::new(short_side, portrait).sizes() {
         let preset_ratio = f64::from(out_w.max(out_h)) / f64::from(out_w.min(out_h));
         if ((preset_ratio - src_ratio).abs() / src_ratio) < 0.015 {
             return (out_w, out_h);
@@ -375,7 +374,10 @@ mod tests {
         assert!(DURATIONS.windows(2).all(|w| w[0] < w[1]));
         for seconds in DURATIONS {
             assert!(grid_frames(seconds).is_ok(), "{seconds}s");
-            assert!(internal(&timed_request(seconds, 480, "puppet")).is_ok(), "{seconds}s");
+            assert!(
+                internal(&timed_request(seconds, 480, "puppet")).is_ok(),
+                "{seconds}s"
+            );
         }
     }
 

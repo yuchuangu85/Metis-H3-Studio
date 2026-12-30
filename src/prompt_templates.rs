@@ -701,7 +701,11 @@ mod tests {
                 let shots = crate::timeline::shots(&req).unwrap();
                 assert_eq!(shots.last().unwrap().end, seconds);
                 if family == ModelFamily::LtxVideo {
-                    assert!(shots.iter().all(|s| s.end - s.start <= crate::ltx::MAX_SECONDS));
+                    assert!(
+                        shots
+                            .iter()
+                            .all(|s| s.end - s.start <= crate::ltx::MAX_SECONDS)
+                    );
                 }
             }
         }
@@ -824,7 +828,8 @@ mod tests {
         let loaded = load(&dir);
         assert_eq!(loaded, list);
 
-        let scoped = templates_for_context(PromptContext::default(), &loaded, TemplateScope::Custom);
+        let scoped =
+            templates_for_context(PromptContext::default(), &loaded, TemplateScope::Custom);
         assert_eq!(scoped.len(), 1);
         assert_eq!(scoped[0].id, added.id);
 

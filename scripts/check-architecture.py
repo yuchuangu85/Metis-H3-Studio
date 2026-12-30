@@ -9,7 +9,7 @@ LAYERS = (
     "backend changes config engine_session i18n json media model storage tools video",
     "facefix longclip ltx refmod repaint timed timeline upscale",
     "runtime validation",
-    "board download production queue",
+    "board download production prompt_templates queue",
     "ui",
 )
 LEVEL = {name: level for level, names in enumerate(LAYERS) for name in names.split()}

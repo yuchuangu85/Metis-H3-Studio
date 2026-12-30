@@ -289,16 +289,11 @@ impl Studio {
             .gap(px(6.))
             .child(inspector_label(cx, tr!("ui.landscape_resolution")))
             .when_some(first_frame_hint, |row, (img_w, img_h)| {
-                row.child(
-                    div()
-                        .text_size(px(9.5))
-                        .text_color(theme.link)
-                        .child(tr!(
-                            "ui.first_frame_aspect_hint",
-                            @w = img_w,
-                            @h = img_h
-                        )),
-                )
+                row.child(div().text_size(px(9.5)).text_color(theme.link).child(tr!(
+                    "ui.first_frame_aspect_hint",
+                    @w = img_w,
+                    @h = img_h
+                )))
             });
         let resolution_row = div()
             .flex()

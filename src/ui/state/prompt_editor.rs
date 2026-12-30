@@ -34,8 +34,7 @@ impl PromptEditorState {
     pub(super) fn new(state_dir: &Path, w: &mut Window, cx: &mut Context<Studio>) -> Self {
         let text = editor_textarea(tr!("common.prompt_placeholder"), w, cx);
         let new_title = cx.new(|cx| {
-            InputState::new(w, cx)
-                .placeholder(tr!("ui.prompt_editor_template_title_placeholder"))
+            InputState::new(w, cx).placeholder(tr!("ui.prompt_editor_template_title_placeholder"))
         });
         let observe_text = cx.observe(&text, |_, _, cx| cx.notify());
         Self {
@@ -164,11 +163,7 @@ impl Studio {
         cx.notify();
     }
 
-    pub(in crate::ui) fn insert_next_time_range(
-        &mut self,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::ui) fn insert_next_time_range(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut ctx = self.prompt_context(cx);
         if ctx.duration_seconds.is_none() && self.form.supports_duration() {
             let seconds = (ctx.frames / 24).clamp(5, 300);
@@ -203,8 +198,7 @@ impl Studio {
         self.prompt_editor.form_error = None;
         self.prompt_editor.new_for_current_mode = true;
         self.prompt_editor.new_title = cx.new(|cx| {
-            InputState::new(w, cx)
-                .placeholder(tr!("ui.prompt_editor_template_title_placeholder"))
+            InputState::new(w, cx).placeholder(tr!("ui.prompt_editor_template_title_placeholder"))
         });
         let focus = self.prompt_editor.new_title.read(cx).focus_handle(cx);
         w.focus(&focus, cx);
@@ -244,7 +238,11 @@ impl Studio {
         cx.notify();
     }
 
-    pub(in crate::ui) fn delete_custom_prompt_template(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn delete_custom_prompt_template(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let mut updated = self.prompt_editor.custom_templates.clone();
         if !prompt_templates::delete_custom(&mut updated, id) {
             return;

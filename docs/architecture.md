@@ -53,6 +53,7 @@
   - `tests.rs`：队列单元测试。
 - `main.rs` 只保留 CLI 入口和启动装配。
 - `production.rs`、`download.rs` 是独立的后台运维功能。
+- `prompt_templates.rs` 负责按模式生成提示词模板、自定义模板持久化以及时间段格式校验。
 
 ### 表现层
 
