@@ -4,6 +4,16 @@
 「引擎与模型」对应页面通过固定 revision + SHA-256 下载，支持「路径配置 → 国内下载镜像」
 （hf-mirror.com），也可手动指定本地已有目录。
 
+运行器可以用一条命令安装并自动写入设置（只装 Python 环境与代码，不下载模型）：
+
+```bash
+./scripts/setup-mlx-runners.sh all   # 或 wan / hunyuan
+```
+
+脚本把仓库与 venv 放在 `~/.metis-h3-studio/runners/`，并把解释器、运行器与模型目录写入
+`settings.json`；模型仍需在 Wan 2.2 / HunyuanVideo 页面点击下载（或手动指定本地目录）。
+已打开的 Studio 需重启后读取新路径。
+
 ## Wan 2.2（MLX-Ultra Q8）
 
 - 权重：`ronovatr/Wan2.2-TI2V-5B-MLX-Ultra` 的 `q8-ultra` DiT、`t5/t5_encoder_q8max.safetensors`、
