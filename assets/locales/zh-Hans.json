@@ -836,5 +836,8 @@
   "ui.prompt_editor_confirm_clear": "确认清空",
   "ui.prompt_editor_clear_title": "确认清空提示词？",
   "ui.prompt_editor_clear_desc": "将清空当前编辑框中的所有内容；未点击「应用到提示词」前不会影响主面板已有内容。",
-  "ui.first_frame_aspect_hint": "首帧 {w}×{h} · 锁比例"
+  "ui.first_frame_aspect_hint": "首帧 {w}×{h} · 锁比例",
+  "ui.inspector_output": "输出规格",
+  "ui.inspector_sampling": "采样与预设",
+  "ui.draft_short": "草稿"
 }

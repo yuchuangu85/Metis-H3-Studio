@@ -836,5 +836,8 @@
   "ui.prompt_editor_confirm_clear": "지우기 확인",
   "ui.prompt_editor_clear_title": "프롬프트를 비우시겠습니까?",
   "ui.prompt_editor_clear_desc": "편집창의 모든 내용이 지워집니다. '프롬프트에 적용'을 누르기 전에는 기본 입력에 반영되지 않습니다.",
-  "ui.first_frame_aspect_hint": "첫 프레임 {w}×{h} · 비율 유지"
+  "ui.first_frame_aspect_hint": "첫 프레임 {w}×{h} · 비율 유지",
+  "ui.inspector_output": "출력 사양",
+  "ui.inspector_sampling": "샘플링 및 프리셋",
+  "ui.draft_short": "드래프트"
 }

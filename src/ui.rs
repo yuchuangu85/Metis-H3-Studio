@@ -231,6 +231,7 @@ gpui_kit::assets::icon_assets!(
         Box,
         Check,
         ChevronDown,
+        ChevronRight,
         ChevronUp,
         CircleCheck,
         CircleQuestionMark,

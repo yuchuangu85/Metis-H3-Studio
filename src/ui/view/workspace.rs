@@ -578,6 +578,54 @@ fn inspector_head(cx: &Context<Studio>, title: impl Into<SharedString>) -> Div {
         .child(title.into())
 }
 
+fn inspector_collapsible_head(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    summary: impl Into<SharedString>,
+    open: bool,
+    cx: &Context<Studio>,
+    on_toggle: impl Fn(&mut Studio, &mut Window, &mut Context<Studio>) + 'static,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let icon = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    div()
+        .id(id)
+        .h(px(22.))
+        .px(px(2.))
+        .mx(px(-2.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(theme.button_secondary.opacity(0.6)))
+        .on_click(cx.listener(move |u, _, w, cx| on_toggle(u, w, cx)))
+        .child(glyph(icon, 12., theme.muted_foreground))
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if open {
+                    theme.button_secondary_foreground
+                } else {
+                    theme.muted_foreground
+                })
+                .child(title.into()),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(theme.muted_foreground)
+                .truncate()
+                .child(summary.into()),
+        )
+}
+
 fn inspector_field(
     cx: &Context<Studio>,
     label: impl Into<SharedString>,

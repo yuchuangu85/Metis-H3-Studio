@@ -80,7 +80,9 @@ impl Studio {
             body = body.child(self.inspector_generation(cx));
         }
         if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake) {
-            body = body.child(self.inspector_canvas(cx));
+            body = body
+                .child(self.inspector_output(cx))
+                .child(self.inspector_sampling(cx));
         }
         if self.show_advanced_section() {
             body = body.child(self.inspector_advanced(cx));
@@ -228,17 +230,53 @@ impl Studio {
             .child(rows)
     }
 
-    fn inspector_canvas(&self, cx: &Context<Self>) -> Div {
+    fn inspector_output(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
+        let open = self.workspace.inspector_output_open;
         let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
-        let selected = self
-            .form
-            .seconds
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u32>()
-            .ok();
+        let width = self.form.width.read(cx).value();
+        let height = self.form.height.read(cx).value();
+        let seconds_text = self.form.seconds.read(cx).value();
+        let frames_text = self.form.frames.read(cx).value();
+        let summary = if self.form.mode == Mode::Image {
+            format!("{width}×{height} · {}", tr!("ui.still"))
+        } else if timed {
+            format!(
+                "{width}×{height} · {}",
+                tr!("ui.seconds", @sec = seconds_text.as_ref())
+            )
+        } else {
+            format!(
+                "{width}×{height} · {}",
+                tr!("ui.frames_unit", @n = frames_text.as_ref())
+            )
+        };
+
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(12.))
+            .py(px(9.))
+            .border_b_1()
+            .border_color(theme.border)
+            .child(inspector_collapsible_head(
+                "inspector-output-toggle",
+                tr!("ui.inspector_output"),
+                summary,
+                open,
+                cx,
+                |u, _, cx| {
+                    u.workspace.inspector_output_open = !u.workspace.inspector_output_open;
+                    cx.notify();
+                },
+            ));
+
+        if !open {
+            return section;
+        }
+
+        let selected = seconds_text.trim().parse::<u32>().ok();
         let custom_duration = self.form.custom_duration
             || selected.is_some_and(|seconds| !crate::timed::DURATIONS.contains(&seconds));
         let first_frame_hint = (self.form.mode == Mode::FirstLast)
@@ -294,9 +332,11 @@ impl Studio {
                             .child(div().w(px(64.)).child(inspector_input(&self.form.height))),
                     ),
             );
-        let mut fields: Vec<AnyElement> = Vec::new();
+        section = section.child(resolution_row);
+
+        let mut timing_fields: Vec<AnyElement> = Vec::new();
         if timed {
-            fields.push(
+            timing_fields.push(
                 inspector_field(
                     cx,
                     tr!("ui.duration"),
@@ -309,7 +349,7 @@ impl Studio {
             );
             if custom_duration {
                 let unit = tr!("ui.seconds", @sec = "").trim().to_owned();
-                fields.push(
+                timing_fields.push(
                     inspector_field(
                         cx,
                         tr!("ui.custom_seconds"),
@@ -324,59 +364,24 @@ impl Studio {
                 );
             }
         } else if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
-            fields.push(
+            timing_fields.push(
                 inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
                     .into_any_element(),
             );
         }
-        if self.form.mode != Mode::ViggleSwap {
-            if self.form.supports_fast() {
-                fields.push(
-                    inspector_field(
-                        cx,
-                        tr!("ui.sampling_steps"),
-                        inspector_select(
-                            Select::new(&self.form.step_select).id("steps-select"),
-                            cx,
-                        ),
-                    )
-                    .into_any_element(),
-                );
-            } else {
-                fields.push(
-                    inspector_field(
-                        cx,
-                        tr!("ui.sampling_steps"),
-                        inspector_input(&self.form.steps),
-                    )
-                    .into_any_element(),
-                );
-            }
+        if !timing_fields.is_empty() {
+            section = section.child(
+                div()
+                    .grid()
+                    .grid_cols(2)
+                    .gap(px(10.))
+                    .w_full()
+                    .children(timing_fields),
+            );
         }
-        fields.push(
-            inspector_field(cx, tr!("ui.seed"), inspector_input(&self.form.seed))
-                .into_any_element(),
-        );
-        let grid = div()
-            .grid()
-            .grid_cols(2)
-            .gap(px(10.))
-            .w_full()
-            .children(fields);
-        let mut section = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(12.))
-            .py(px(9.))
-            .border_b_1()
-            .border_color(theme.border)
-            .child(inspector_head(cx, tr!("ui.inspector_canvas")))
-            .child(resolution_row)
-            .child(grid);
         if self.form.supports_duration() {
             section = if timed {
-                section.child(div().pt(px(4.)).child(btn(
+                section.child(div().pt(px(2.)).child(btn(
                     "manual-canvas",
                     tr!("ui.native_grid"),
                     false,
@@ -387,7 +392,7 @@ impl Studio {
                     },
                 )))
             } else {
-                section.child(div().pt(px(4.)).child(btn(
+                section.child(div().pt(px(2.)).child(btn(
                     "timed-canvas",
                     tr!("ui.preset_grid"),
                     false,
@@ -423,16 +428,62 @@ impl Studio {
         if self.form.family == ModelFamily::LtxVideo {
             section = section.child(
                 div()
-                    .pt(px(4.))
+                    .pt(px(2.))
                     .text_size(px(9.5))
                     .text_color(theme.muted_foreground)
                     .child(tr!("ltx.hint")),
             );
         }
+        section
+    }
+
+    fn inspector_sampling(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let open = self.workspace.inspector_sampling_open;
+        let seed_text = self.form.seed.read(cx).value();
+        let steps_value = if self.form.mode == Mode::ViggleSwap {
+            None
+        } else if self.form.supports_fast() {
+            self.form
+                .step_select
+                .read(cx)
+                .selected_value()
+                .and_then(|value| value.parse::<u32>().ok())
+        } else {
+            self.form.steps.read(cx).value().trim().parse::<u32>().ok()
+        };
+        let summary = match steps_value {
+            Some(steps) => format!("{} · #{seed_text}", tr!("ui.steps_count", @n = steps)),
+            None => format!("#{seed_text}"),
+        };
+
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(12.))
+            .py(px(9.))
+            .border_b_1()
+            .border_color(theme.border)
+            .child(inspector_collapsible_head(
+                "inspector-sampling-toggle",
+                tr!("ui.inspector_sampling"),
+                summary,
+                open,
+                cx,
+                |u, _, cx| {
+                    u.workspace.inspector_sampling_open = !u.workspace.inspector_sampling_open;
+                    cx.notify();
+                },
+            ));
+
+        if !open {
+            return section;
+        }
+
         if self.form.family == ModelFamily::H3 {
             section = section.child(
                 div()
-                    .pt(px(4.))
                     .grid()
                     .grid_cols(2)
                     .gap(px(6.))
@@ -477,7 +528,44 @@ impl Studio {
                 }
             }
         }
-        section
+
+        let mut fields: Vec<AnyElement> = Vec::new();
+        if self.form.mode != Mode::ViggleSwap {
+            if self.form.supports_fast() {
+                fields.push(
+                    inspector_field(
+                        cx,
+                        tr!("ui.sampling_steps"),
+                        inspector_select(
+                            Select::new(&self.form.step_select).id("steps-select"),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            } else {
+                fields.push(
+                    inspector_field(
+                        cx,
+                        tr!("ui.sampling_steps"),
+                        inspector_input(&self.form.steps),
+                    )
+                    .into_any_element(),
+                );
+            }
+        }
+        fields.push(
+            inspector_field(cx, tr!("ui.seed"), inspector_input(&self.form.seed))
+                .into_any_element(),
+        );
+        section.child(
+            div()
+                .grid()
+                .grid_cols(2)
+                .gap(px(10.))
+                .w_full()
+                .children(fields),
+        )
     }
 
     fn show_advanced_section(&self) -> bool {
@@ -726,34 +814,48 @@ impl Studio {
             }
             content = content.child(accel);
         }
+        let open = self.workspace.inspector_advanced_open;
+        let mut active_tags: Vec<&str> = Vec::new();
+        if show_lora && self.form.lora_enabled && self.form.lora.is_some() {
+            active_tags.push("LoRA");
+        }
+        if self.form.family.supports_attention_tuning(self.form.mode) {
+            if !self.form.fast && self.form.workflow.attention == crate::model::AttentionMode::Sol {
+                active_tags.push("Sol");
+            }
+            if self.form.workflow.attention_int8 {
+                active_tags.push("INT8");
+            }
+            if !self.form.fast
+                && self.form.family.supports_draft_steps(self.form.mode)
+                && self.form.workflow.draft_steps > 0
+            {
+                active_tags.push(tr!("ui.draft_short"));
+            }
+        }
+        let summary = if active_tags.is_empty() {
+            tr!("ui.inspector_advanced_meta").to_owned()
+        } else {
+            active_tags.join(" · ")
+        };
         div()
             .flex()
             .flex_col()
             .gap(px(5.))
             .px(px(12.))
             .py(px(9.))
-            .child(
-                div()
-                    .h(px(24.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.button_secondary_foreground)
-                            .child(tr!("ui.inspector_advanced")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(theme.muted_foreground)
-                            .child(tr!("ui.inspector_advanced_meta")),
-                    ),
-            )
-            .child(content)
+            .child(inspector_collapsible_head(
+                "inspector-advanced-toggle",
+                tr!("ui.inspector_advanced"),
+                summary,
+                open,
+                cx,
+                |u, _, cx| {
+                    u.workspace.inspector_advanced_open = !u.workspace.inspector_advanced_open;
+                    cx.notify();
+                },
+            ))
+            .when(open, |section| section.child(content))
     }
 
     fn inspector_footer(&self, cx: &Context<Self>) -> Div {

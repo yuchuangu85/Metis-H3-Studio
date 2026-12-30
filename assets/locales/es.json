@@ -836,5 +836,8 @@
   "ui.prompt_editor_confirm_clear": "Confirmar limpieza",
   "ui.prompt_editor_clear_title": "¿Vaciar el prompt?",
   "ui.prompt_editor_clear_desc": "Se borrará todo el contenido del editor. El campo principal no cambiará hasta pulsar «Aplicar al prompt».",
-  "ui.first_frame_aspect_hint": "Inicio {w}×{h} · proporción"
+  "ui.first_frame_aspect_hint": "Inicio {w}×{h} · proporción",
+  "ui.inspector_output": "Formato de salida",
+  "ui.inspector_sampling": "Muestreo y ajustes",
+  "ui.draft_short": "Borrador"
 }
