@@ -65,6 +65,7 @@ pub(super) struct JobViewState {
 
 pub(super) struct ModelManagerState {
     pub(super) fast_patch: bool,
+    pub(super) pih3_dwd_patch: bool,
     pub(super) refresh_patch: bool,
     pub(super) verifying_weights: bool,
     pub(super) verify_result: Option<String>,
@@ -289,9 +290,10 @@ impl Studio {
             )
         });
         let fast_patch = backend::file(&settings.models.join(backend::FAST));
+        let pih3_dwd_patch = backend::file(&settings.models.join(backend::PIH3_DWD));
         let recipe_select = cx.new(|cx| {
             SelectState::new(
-                Self::recipe_options(fast_patch),
+                Self::recipe_options(fast_patch, pih3_dwd_patch),
                 Some(gpui_kit::component::IndexPath::new(0)),
                 w,
                 cx,
@@ -378,14 +380,51 @@ impl Studio {
             |this, _, event: &SelectEvent<SearchableVec<RecipeChoice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     this.form.workflow.sol_turbo = false;
+                    let use_dwd = this.form.supports_fast()
+                        && matches!(this.form.mode, Mode::TextVideo | Mode::FirstLast)
+                        && *value == "pih3_dwd";
+                    this.form.workflow.pih3_dwd = use_dwd;
                     this.form.fast = this.form.supports_fast() && *value == "fasth3";
-                    let steps = this.form.mode.recipe_steps(this.form.fast);
+                    let steps = if use_dwd {
+                        4
+                    } else {
+                        this.form.mode.recipe_steps(this.form.fast)
+                    };
                     this.form.step_select.update(cx, |state, cx| {
-                        state.set_items(Self::step_options(this.form.fast), window, cx);
+                        state.set_items(Self::step_options(this.form.fast || use_dwd), window, cx);
                         state.set_selected_value(&steps.to_string(), window, cx);
                     });
                     this.form.steps = field(steps, window, cx);
-                    if this.form.fast {
+                    if use_dwd {
+                        this.form.workflow.draft_steps = 0;
+                        this.form.workflow.sampler = crate::model::SamplerMode::Euler;
+                        this.form.workflow.joint_window = false;
+                        if this.form.workflow.attention == crate::model::AttentionMode::Veda {
+                            this.form.workflow.attention = crate::model::AttentionMode::Auto;
+                        }
+                        if this.form.workflow.duration_seconds.is_some_and(|s| s > 5) {
+                            this.form.workflow.duration_seconds = Some(5);
+                            this.form.custom_duration = false;
+                            this.form.seconds = field(5, window, cx);
+                            this.form.duration_select.update(cx, |state, cx| {
+                                state.set_selected_value(&"5".to_owned(), window, cx);
+                            });
+                        }
+                        if this.form.workflow.duration_seconds.is_none()
+                            && this
+                                .form
+                                .frames
+                                .read(cx)
+                                .value()
+                                .trim()
+                                .parse::<u32>()
+                                .is_ok_and(|f| f > 124)
+                        {
+                            this.form.frames = field(124, window, cx);
+                        }
+                        this.form.lora = None;
+                        this.form.lora_enabled = false;
+                    } else if this.form.fast {
                         this.form.lora = None;
                         this.form.lora_enabled = false;
                     } else if this.form.lora.is_none() {
@@ -460,6 +499,7 @@ impl Studio {
             jobs: JobViewState::default(),
             models: ModelManagerState {
                 fast_patch,
+                pih3_dwd_patch,
                 refresh_patch: false,
                 downloads,
                 download_review: None,

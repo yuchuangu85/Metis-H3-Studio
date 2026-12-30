@@ -71,13 +71,15 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         }
     }
     if r.mode == Mode::ViggleSwap
-        && (r.steps != r.mode.default_steps()
-            || r.fast
-            || (r.lora_enabled && r.lora.is_some())
-            || r.advanced.sampler == crate::model::SamplerMode::Renoise
-            || r.advanced.attention == crate::model::AttentionMode::Veda)
+        && (r.steps != r.mode.default_steps() || r.fast || (r.lora_enabled && r.lora.is_some()))
     {
         return Err(tr!("backend.22").into());
+    }
+    if r.mode == Mode::ViggleSwap
+        && (r.advanced.sampler == crate::model::SamplerMode::Renoise
+            || r.advanced.attention == crate::model::AttentionMode::Veda)
+    {
+        return Err(tr!("backend.43").into());
     }
     if r.mode.workflow() {
         check_workflow(r)?;
@@ -124,6 +126,22 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         return Err(tr!("backend.27").into());
     }
     if r.advanced.attention == crate::model::AttentionMode::Veda && r.fast {
+        return Err(tr!("backend.44").into());
+    }
+    if r.advanced.pih3_dwd
+        && (!matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
+            || !matches!(r.steps, 2 | 4)
+            || r.fast
+            || (r.lora_enabled && r.lora.is_some())
+            || !r.advanced.extra_loras.is_empty()
+            || r.advanced.draft_steps > 0
+            || r.advanced.sampler == crate::model::SamplerMode::Renoise
+            || r.advanced.attention == crate::model::AttentionMode::Veda
+            || r.advanced.sol_turbo
+            || r.advanced.joint_window
+            || r.advanced.duration_seconds.is_some_and(|s| s > 5)
+            || (!timed && r.frames > 124))
+    {
         return Err(tr!("backend.27").into());
     }
     if r.advanced.outpaint && r.mode != Mode::Repaint {
@@ -456,7 +474,7 @@ mod tests {
 
         r.fast = true;
         r.steps = Mode::FAST_STEPS;
-        assert!(validate(&r).is_err());
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.44"));
 
         r.fast = false;
         r.steps = Mode::TextVideo.default_steps();
@@ -471,9 +489,49 @@ mod tests {
             ..Default::default()
         };
         viggle.advanced.sampler = crate::model::SamplerMode::Renoise;
-        assert!(validate(&viggle).is_err());
+        assert_eq!(validate(&viggle).unwrap_err(), tr!("backend.43"));
         viggle.advanced.sampler = crate::model::SamplerMode::Euler;
         viggle.advanced.attention = crate::model::AttentionMode::Veda;
-        assert!(validate(&viggle).is_err());
+        assert_eq!(validate(&viggle).unwrap_err(), tr!("backend.43"));
+    }
+
+    #[test]
+    fn pih3_dwd_enforces_short_single_window_fl2va_euler_constraints() {
+        let mut r = Request {
+            prompt: "a rainy street".into(),
+            steps: 4,
+            frames: 124,
+            ..Default::default()
+        };
+        r.advanced.pih3_dwd = true;
+        assert!(validate(&r).is_ok());
+
+        r.steps = 2;
+        assert!(validate(&r).is_ok());
+        r.steps = 8;
+        assert!(validate(&r).is_err());
+        r.steps = 4;
+
+        r.frames = 141;
+        assert!(validate(&r).is_err());
+        r.frames = 124;
+
+        r.advanced.duration_seconds = Some(8);
+        assert!(validate(&r).is_err());
+        r.advanced.duration_seconds = Some(5);
+        r.frames = 120;
+        r.width = 1280;
+        r.height = 720;
+        assert!(validate(&r).is_ok());
+
+        r.advanced.sampler = crate::model::SamplerMode::Renoise;
+        assert!(validate(&r).is_err());
+        r.advanced.sampler = crate::model::SamplerMode::Euler;
+        r.advanced.attention = crate::model::AttentionMode::Veda;
+        assert!(validate(&r).is_err());
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        assert!(validate(&r).is_ok());
+        r.mode = Mode::Reference;
+        assert!(validate(&r).is_err());
     }
 }

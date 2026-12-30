@@ -765,6 +765,8 @@
   "audio.exporting": "Empaquetando video y exportando audio…",
   "audio.exported": "Video con audio actualizado exportado: {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap usa seis pasos Euler fijos y no admite Renoise ni Veda-Sparse.",
+  "backend.44": "FastH3 usa su receta VSA de cuatro pasos y no puede combinarse con la atención Veda-Sparse.",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Codificador de texto Gemma 3 12B IT 4 bits",
   "ltx.checklist_encoder_desc": "Opcional (~8,1 GB) para uso sin conexión. Déjalo vacío para usar el modelo predeterminado de Hugging Face.",
   "ltx.switch_missing": "Se cambió a LTX-Video. Configura en Motor y modelos → LTX-Video: {items}",
+  "ltx.pack_unknown": "No se puede identificar si el directorio del modelo LTX seleccionado es Q4 u Q8. Elige un paquete completo o descarga un paquete de modelo completo.",
   "guide.modelroles.latent_upscaler": "Reescalador latente neuronal (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "Recomendado: reescalador latente neuronal 3D 2x para --draft-steps (~0,69 GB, Apache-2.0). Sustituye la interpolación bilineal con solo ~2–3 s extra.",
   "guide.modelroles.veda": "Predictor Veda-Sparse",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Atención Veda-Sparse",
   "ui.sampler_renoise": "Muestreador Renoise (DMD)",
   "ui.veda_missing": "Falta el predictor Veda",
-  "ui.veda_canvas_hint": "Veda está entrenado para texto a vídeo 16:9. Recomendado en 16:9 y ≥896×512; lienzos más pequeños o distintos pueden mostrar uniones."
+  "ui.veda_canvas_hint": "Veda está entrenado para texto a vídeo 16:9. Recomendado en 16:9 y ≥896×512; lienzos más pequeños o distintos pueden mostrar uniones.",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD (4 pasos, sin VAE)",
+  "ui.pih3_dwd_title": "Parche pi-H3 1.5 DWD (4 pasos, sin VAE)",
+  "ui.pih3_dwd_desc": "Parche INT8 ConvRot pre-cuantizado sin VAE (decodificación ~14× más rápida con DWD Pixel Refiner). Solo T2VA / primer-último fotograma ≤5 s (FL2VA, Euler, 4 pasos).",
+  "ui.pih3_dwd_needs_convert": "Convertir localmente",
+  "ui.pih3_dwd_copy_cmd": "Copiar comando"
 }

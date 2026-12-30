@@ -765,6 +765,8 @@
   "audio.exporting": "영상 재인코딩 없이 오디오를 내보내는 중…",
   "audio.exported": "오디오가 적용된 영상을 내보냈습니다: {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap은 고정된 Euler 6단계를 사용하며 Renoise와 Veda-Sparse를 지원하지 않습니다.",
+  "backend.44": "FastH3는 4단계 VSA 레시피를 사용하므로 Veda-Sparse 어텐션과 함께 사용할 수 없습니다.",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 텍스트 인코더",
   "ltx.checklist_encoder_desc": "선택 사항(~8.1 GB, 오프라인용). 비워 두면 첫 실행 시 ltx-2-mlx가 Hugging Face에서 내려받습니다.",
   "ltx.switch_missing": "LTX-Video로 전환했습니다. 엔진 및 모델 → LTX-Video에서 준비하세요: {items}",
+  "ltx.pack_unknown": "선택한 LTX 모델 디렉터리가 Q4인지 Q8인지 판별할 수 없습니다. 완전한 팩을 선택하거나 전체 모델 팩을 다운로드하세요.",
   "guide.modelroles.latent_upscaler": "신경망 잠재 업스케일러 (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "권장: --draft-steps용 3D 신경망 2× 잠재 업스케일러(약 0.69 GB, Apache-2.0). 약 2–3초 추가로 이중선형 보간을 자동 대체합니다.",
   "guide.modelroles.veda": "Veda-Sparse 어텐션 예측기",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Veda-Sparse 희소 어텐션",
   "ui.sampler_renoise": "Renoise 샘플러 (DMD)",
   "ui.veda_missing": "Veda 예측기 가중치 없음",
-  "ui.veda_canvas_hint": "Veda는 16:9 텍스트→비디오용으로 학습되었습니다. 16:9 및 ≥896×512에서 권장하며, 작은 해상도나 비-16:9에서는 타일 경계가 보일 수 있습니다."
+  "ui.veda_canvas_hint": "Veda는 16:9 텍스트→비디오용으로 학습되었습니다. 16:9 및 ≥896×512에서 권장하며, 작은 해상도나 비-16:9에서는 타일 경계가 보일 수 있습니다.",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD (4단계, VAE 없음)",
+  "ui.pih3_dwd_title": "pi-H3 1.5 DWD 패치 (4단계, VAE 없음)",
+  "ui.pih3_dwd_desc": "사전 양자화 INT8 ConvRot VAE 미사용 패치(DWD Pixel Refiner로 디코딩 ~14× 빠름). ≤5초 단일 창 T2VA / 첫·마지막 프레임 전용(FL2VA, Euler, 4단계).",
+  "ui.pih3_dwd_needs_convert": "로컬 변환 필요",
+  "ui.pih3_dwd_copy_cmd": "명령 복사"
 }

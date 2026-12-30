@@ -765,6 +765,8 @@
   "audio.exporting": "正在封装视频并重新编码音轨…",
   "audio.exported": "已导出音视频文件：{0}",
   "backend.42": "当前 mmh3 引擎不支持 {flag}，请重新构建或更新引擎。",
+  "backend.43": "Viggle Swap 使用固定 Euler 六步，不接受 Renoise 或 Veda-Sparse",
+  "backend.44": "FastH3 使用固定 4 步 VSA 配方，不能与 Veda-Sparse 注意力同时使用",
   "ltx.duration_max": "LTX-Video 单个镜头最多支持 42 秒（约 1025 帧），请缩短时长或拆成时间轴镜头。",
   "compare.off": "单画面",
   "mask.preparing": "正在准备蒙版编辑器…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 文本编码器",
   "ltx.checklist_encoder_desc": "可选（~8.1 GB）。下载后可完全离线运行；留空则首次运行时由 ltx-2-mlx 从 Hugging Face 拉取。",
   "ltx.switch_missing": "已切换到 LTX-Video，请先在「引擎与模型 → LTX-Video」准备：{items}",
+  "ltx.pack_unknown": "无法识别所选 LTX 模型目录是 Q4 还是 Q8。请选择完整的模型包，或下载完整模型包。",
   "guide.modelroles.latent_upscaler": "神经隐空间超分 (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "推荐安装：用于两阶段草稿超分采样（--draft-steps）的 3D 神经隐空间 2× 上采样器，约 0.69 GB（Apache-2.0）。下载后自动启用，画质更稳且仅增加约 2–3 秒。",
   "guide.modelroles.veda": "Veda-Sparse 稀疏注意力预测器",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Veda-Sparse 稀疏注意力",
   "ui.sampler_renoise": "Renoise 采样器 (DMD)",
   "ui.veda_missing": "缺少 Veda 预测器权重",
-  "ui.veda_canvas_hint": "Veda 预测器基于 16:9 文生视频训练，建议仅用于 16:9 且 ≥896×512 的文生视频；小尺寸或非 16:9 画布可能出现拼缝伪影。"
+  "ui.veda_canvas_hint": "Veda 预测器基于 16:9 文生视频训练，建议仅用于 16:9 且 ≥896×512 的文生视频；小尺寸或非 16:9 画布可能出现拼缝伪影。",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD（4 步免 VAE）",
+  "ui.pih3_dwd_title": "pi-H3 1.5 DWD 加速补丁（4 步免 VAE）",
+  "ui.pih3_dwd_desc": "预量化 INT8 ConvRot 免 VAE 解码补丁（DWD Pixel Refiner 解码快 ~14×，无伪字幕）。仅支持 ≤5 秒单窗文生视频 / 首尾帧（FL2VA、Euler、4 步）。",
+  "ui.pih3_dwd_needs_convert": "需本地转换",
+  "ui.pih3_dwd_copy_cmd": "复制转换命令"
 }

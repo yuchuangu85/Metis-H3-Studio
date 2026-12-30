@@ -505,7 +505,8 @@ impl Studio {
                         },
                     )),
             );
-            if self.form.mode == Mode::TextVideo && !self.form.fast {
+            if self.form.mode == Mode::TextVideo && !self.form.fast && !self.form.workflow.pih3_dwd
+            {
                 let turbo = self.form.workflow.sol_turbo;
                 section = section.child(btn(
                     "turbo-preset",
@@ -570,7 +571,7 @@ impl Studio {
 
     fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let show_lora = self.form.supports_lora();
+        let show_lora = self.form.supports_lora() && !self.form.workflow.pih3_dwd;
         let mut content = div().flex().flex_col().gap(px(6.));
         if show_lora {
             if let Some(lora) = self.form.lora.clone() {
@@ -715,6 +716,7 @@ impl Studio {
         } else {
             content = content.child(label(cx, tr!("ui.lora_unsupported")));
         }
+        let dwd_active = self.form.workflow.pih3_dwd;
         if self.form.family.supports_attention_tuning(self.form.mode) {
             let sol_enabled = self.form.workflow.attention == crate::model::AttentionMode::Sol;
             let veda_enabled = self.form.workflow.attention == crate::model::AttentionMode::Veda;
@@ -751,7 +753,7 @@ impl Studio {
                                 })),
                         ),
                 );
-                if self.form.mode != Mode::ViggleSwap {
+                if self.form.mode != Mode::ViggleSwap && !dwd_active {
                     accel = accel.child(
                         div()
                             .flex()
@@ -868,7 +870,7 @@ impl Studio {
                             })),
                     ),
             );
-            if self.form.mode != Mode::ViggleSwap {
+            if self.form.mode != Mode::ViggleSwap && !dwd_active {
                 accel = accel.child(
                     div()
                         .flex()
@@ -896,7 +898,10 @@ impl Studio {
                         ),
                 );
             }
-            if self.form.family.supports_draft_steps(self.form.mode) && !self.form.fast {
+            if self.form.family.supports_draft_steps(self.form.mode)
+                && !self.form.fast
+                && !dwd_active
+            {
                 accel = accel.child(
                     div()
                         .flex()
@@ -937,7 +942,10 @@ impl Studio {
         }
         let open = self.workspace.inspector_advanced_open;
         let mut active_tags: Vec<&str> = Vec::new();
-        if show_lora && self.form.lora_enabled && self.form.lora.is_some() {
+        if dwd_active {
+            active_tags.push("pi-H3 DWD");
+        }
+        if show_lora && !dwd_active && self.form.lora_enabled && self.form.lora.is_some() {
             active_tags.push("LoRA");
         }
         if self.form.family.supports_attention_tuning(self.form.mode) {

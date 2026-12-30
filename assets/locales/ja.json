@@ -765,6 +765,8 @@
   "audio.exporting": "映像を無劣化で再結合し、音声を書き出しています…",
   "audio.exported": "音声付き動画を書き出しました: {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap は固定の Euler 6 ステップを使用し、Renoise と Veda-Sparse は使用できません。",
+  "backend.44": "FastH3 は 4 ステップ VSA レシピを使用するため、Veda-Sparse アテンションと併用できません。",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit テキストエンコーダー",
   "ltx.checklist_encoder_desc": "任意（約 8.1 GB）。オフライン実行用。空欄時は初回実行に ltx-2-mlx が Hugging Face から取得します。",
   "ltx.switch_missing": "LTX-Video に切り替えました。「エンジンとモデル → LTX-Video」で準備してください：{items}",
+  "ltx.pack_unknown": "選択した LTX モデルディレクトリが Q4 か Q8 かを判別できません。完全なパックを選択するか、フルパックをダウンロードしてください。",
   "guide.modelroles.latent_upscaler": "ニューラル潜在アップスケーラー (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "推奨：--draft-steps 用の 3D ニューラル 2× 潜在アップスケーラー（約 0.69 GB・Apache-2.0）。約 2–3 秒の追加でバイリニア補間を自動置換します。",
   "guide.modelroles.veda": "Veda-Sparse アテンション予測器",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Veda-Sparse スパースアテンション",
   "ui.sampler_renoise": "Renoise サンプラー (DMD)",
   "ui.veda_missing": "Veda 予測器の重みがありません",
-  "ui.veda_canvas_hint": "Veda は 16:9 テキスト動画生成向けです。16:9 かつ ≥896×512 を推奨します（小さいサイズや非 16:9 ではタイル境界が出る場合があります）。"
+  "ui.veda_canvas_hint": "Veda は 16:9 テキスト動画生成向けです。16:9 かつ ≥896×512 を推奨します（小さいサイズや非 16:9 ではタイル境界が出る場合があります）。",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD（4 ステップ・VAE なし）",
+  "ui.pih3_dwd_title": "pi-H3 1.5 DWD パッチ（4 ステップ・VAE なし）",
+  "ui.pih3_dwd_desc": "事前量子化 INT8 ConvRot・VAE 不要パッチ（DWD Pixel Refiner でデコード ~14× 高速、疑似字幕なし）。≤5 秒の単一ウィンドウ T2VA / 先頭・末尾フレームのみ（FL2VA・Euler・4 ステップ）。",
+  "ui.pih3_dwd_needs_convert": "ローカル変換が必要",
+  "ui.pih3_dwd_copy_cmd": "コマンドをコピー"
 }

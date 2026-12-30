@@ -1490,7 +1490,125 @@ impl Studio {
             .child(summary)
             .child(self.download_panel(cx))
             .child(self.weight_inventory_panel(&inventory, found, &required, cx))
+            .child(self.pih3_dwd_panel(cx))
             .child(self.lora_inventory_panel(cx))
+    }
+
+    fn pih3_dwd_panel(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let path = self.settings.models.join(backend::PIH3_DWD);
+        let size = path
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file() && m.len() > 0)
+            .map(|m| m.len());
+        let present = size.is_some();
+        let color = if present {
+            theme.success
+        } else {
+            theme.warning
+        };
+        let details = match size {
+            Some(bytes) => format!("{:.2} GB · {}", bytes as f64 / 1e9, backend::PIH3_DWD),
+            None => backend::PIH3_DWD.to_owned(),
+        };
+        let convert_cmd = format!(
+            "uv run tools/models/pih3_patch.py --adapter pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors --base {} --out {}",
+            self.settings.models.join(backend::FL).display(),
+            path.display()
+        );
+        settings_panel(cx).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(14.))
+                .py(px(12.))
+                .child(
+                    div()
+                        .size(px(26.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .bg(color.opacity(0.12))
+                        .child(glyph(
+                            if present {
+                                IconName::CircleCheck
+                            } else {
+                                IconName::TriangleAlert
+                            },
+                            13.,
+                            color,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.foreground)
+                                        .child(tr!("ui.pih3_dwd_title")),
+                                )
+                                .child(optional_badge(cx, tr!("ui.optional_weight")))
+                                .child(badge(cx, tr!("ui.recommended"))),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .child(details),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .text_color(theme.muted_foreground)
+                                .child(tr!("ui.pih3_dwd_desc")),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if present {
+                            theme.success
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .flex_shrink_0()
+                        .child(if present {
+                            tr!("main.15")
+                        } else {
+                            tr!("ui.pih3_dwd_needs_convert")
+                        }),
+                )
+                .when(!present, |p| {
+                    p.child(btn(
+                        "copy-pih3-dwd-cmd",
+                        tr!("ui.pih3_dwd_copy_cmd"),
+                        false,
+                        cx,
+                        move |u, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(convert_cmd.clone()));
+                            u.notify_notice(tr!("ui.copied"));
+                            cx.notify();
+                        },
+                    ))
+                }),
+        )
     }
 
     fn setup_ltx_page(&self, cx: &Context<Self>) -> Div {

@@ -138,7 +138,10 @@ impl Studio {
         )
     }
 
-    pub(super) fn recipe_options(patch_present: bool) -> SearchableVec<RecipeChoice> {
+    pub(super) fn recipe_options(
+        patch_present: bool,
+        pih3_dwd_present: bool,
+    ) -> SearchableVec<RecipeChoice> {
         SearchableVec::new(vec![
             RecipeChoice {
                 value: "base",
@@ -149,6 +152,11 @@ impl Studio {
                 value: "fasth3",
                 title: tr!("ui.fast_recipe").into(),
                 disabled: !patch_present,
+            },
+            RecipeChoice {
+                value: "pih3_dwd",
+                title: tr!("ui.pih3_dwd_recipe").into(),
+                disabled: !pih3_dwd_present,
             },
         ])
     }

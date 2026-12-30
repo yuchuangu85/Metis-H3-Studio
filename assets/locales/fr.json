@@ -765,6 +765,8 @@
   "audio.exporting": "Multiplexage sans perte et export audio…",
   "audio.exported": "Vidéo exportée avec le nouvel audio : {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap utilise six étapes Euler fixes et n'accepte ni Renoise ni Veda-Sparse.",
+  "backend.44": "FastH3 utilise sa recette VSA en quatre étapes et ne peut pas être combiné avec l'attention Veda-Sparse.",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Encodeur de texte Gemma 3 12B IT 4 bits",
   "ltx.checklist_encoder_desc": "Optionnel (~8,1 Go) pour un usage hors ligne. Laissez vide pour que ltx-2-mlx utilise le défaut Hugging Face.",
   "ltx.switch_missing": "Basculé vers LTX-Video. À configurer dans Moteur et modèles → LTX-Video : {items}",
+  "ltx.pack_unknown": "Impossible d'identifier si le dossier de modèle LTX sélectionné est Q4 ou Q8. Choisissez un pack complet ou téléchargez un pack de modèle complet.",
   "guide.modelroles.latent_upscaler": "Upscaler latent neuronal (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "Recommandé : upscaler latent neuronal 3D 2x pour --draft-steps (~0,69 Go, Apache-2.0). Remplace automatiquement le bilinéaire pour ~2–3 s de surcoût.",
   "guide.modelroles.veda": "Prédicteur Veda-Sparse",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Attention Veda-Sparse",
   "ui.sampler_renoise": "Échantillonneur Renoise (DMD)",
   "ui.veda_missing": "Prédicteur Veda manquant",
-  "ui.veda_canvas_hint": "Veda est entraîné pour le texte-vidéo 16:9. Recommandé en 16:9 et ≥896×512 ; les formats plus petits ou différents peuvent créer des raccords visibles."
+  "ui.veda_canvas_hint": "Veda est entraîné pour le texte-vidéo 16:9. Recommandé en 16:9 et ≥896×512 ; les formats plus petits ou différents peuvent créer des raccords visibles.",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD (4 étapes, sans VAE)",
+  "ui.pih3_dwd_title": "Patch pi-H3 1.5 DWD (4 étapes, sans VAE)",
+  "ui.pih3_dwd_desc": "Patch INT8 ConvRot pré-quantifié sans VAE (décodage ~14× plus rapide via DWD Pixel Refiner). Limité à T2VA / première-dernière image ≤5 s (FL2VA, Euler, 4 étapes).",
+  "ui.pih3_dwd_needs_convert": "Conversion locale",
+  "ui.pih3_dwd_copy_cmd": "Copier la commande"
 }

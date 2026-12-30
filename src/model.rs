@@ -186,6 +186,9 @@ pub struct Options {
     /// with generated pixels instead of cover-cropping the source.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outpaint: bool,
+    /// Use the converted pi-H3 1.5 4-step DWD patch (`--schedule pih3 --dwd ...`, no Video VAE).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pih3_dwd: bool,
 }
 
 impl Default for Options {
@@ -223,6 +226,7 @@ impl Default for Options {
             lora_scale: None,
             extra_loras: vec![],
             outpaint: false,
+            pih3_dwd: false,
         }
     }
 }
@@ -338,5 +342,22 @@ mod tests {
         let loaded: Request = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.advanced.attention, AttentionMode::Veda);
         assert_eq!(loaded.advanced.sampler, SamplerMode::Renoise);
+    }
+
+    #[test]
+    fn pih3_dwd_defaults_off_and_round_trips() {
+        let r = Request::default();
+        let saved = serde_json::to_value(&r).unwrap();
+        assert!(saved["advanced"].get("pih3_dwd").is_none());
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert!(!loaded.advanced.pih3_dwd);
+
+        let mut dwd = r;
+        dwd.steps = 4;
+        dwd.advanced.pih3_dwd = true;
+        let saved = serde_json::to_value(&dwd).unwrap();
+        assert_eq!(saved["advanced"]["pih3_dwd"], true);
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert!(loaded.advanced.pih3_dwd);
     }
 }

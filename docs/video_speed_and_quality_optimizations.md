@@ -121,20 +121,22 @@
 - **Renoise（`--sampler renoise`）**：**保持为高级可选**，暂不设为默认；后续配合少步 DMD 蒸馏权重时再做专项 A/B 对比。
 
 ### P1：免 VAE 解码与三段式精修管线调研
-- [ ] **评估 `Lakonik/pi-H3`（优先 `1.5`）+ `--dwd` / `--patch`（`--schedule pih3 --steps 2|4`）**
-  - 现状：`mmh3` 已在 Metal 侧同时内置两条路径——**DWD 免 VAE 版**（`--schedule pih3 --steps 2|4 --dwd ...`，用内置 8 层 2048 维滑动窗口 Transformer Pixel Refiner 直接解码，跳过 ~61 s 的 Video VAE）与 **标准 VAE 版**（`--schedule pih3 --steps 2|4 --patch ...`），均可与 `--attention sol`、`--sparse-start 0`、`--attention-precision int8-fp16` 组合。
-  - 硬约束与前提：
-    - 仅支持 **Euler** 采样器与 **2 / 4 步**；`--dwd` 内部已作为 `--patch` 注入，与 FastH3 等其他 `--patch` 互斥。
-    - **不支持** Ref2VA、VSA、draft-steps、多窗联合去噪（joint window）、逐窗 latent 锁定/接力及 Viggle，即 `--dwd` 目前仅适用于单机本地、**≤5 秒（≤124 帧）单窗短片**的 T2VA / FL2VA。
-    - `--dwd` 不能直接加载 Hugging Face 原始权重，需先经上游 `mmh3` 的 `tools/models/pih3_patch.py` 转为包含 `dwd_norm_out` 与 `dwd_pixel_refiner.*` 的单文件补丁；Studio 侧也尚未透传 `--sparse-start`（若不显式设 `0`，2/4 步场景下 Sol 稀疏收益会受限）。
-  - 调研目标：
-    - 同步 A/B 对比 `pih3 1.5 --dwd`（免 VAE）与 `pih3 1.5 --patch`（走 VAE）在 720p T2VA / FL2VA 上的微纹理、动态连贯度、音画同步、FL2VA 首尾帧漂移/闪烁以及潜在高对比度/色偏伪影，区分差异来自 4 步蒸馏还是 DWD Refiner；
-    - 量化跳过 Video VAE 后扣除 DWD Refiner 自身耗时的净提速收益，以及 4 步全程开 Sol（`--sparse-start 0`）对画质的影响；
-    - 若决定接入，需明确转换后补丁的获取/本地转换方案与 MiniMax H3 社区许可的再分发边界。
+- [x] **接入 `Lakonik/pi-H3 1.5` + `--dwd`（`--schedule pih3 --steps 4` 免 VAE 加速配方）**
+  - 已完成 `896×512`、39 帧、`seed 42` 同提示词实测对照（Apple M5 Pro 64 GB，INT8-FP16）：
+
+| 方案 | 步数 | 总耗时 | 单步耗时 | 解码耗时 | `blur`（越小越锐） | 音轨响度 | 画面观察 |
+| --- | :---: | ---: | --- | ---: | ---: | ---: | --- |
+| **`pi-H3 1.5 DWD`（免 VAE）** | **4** | **45.78 s** | **6.6–8.0 s** | **1.2 s（DWD）** | 9.02 | **-12.5 LUFS** | **全场最快**，解码快 **14×**，预量化 INT8 零 adapter 开销，无伪字幕 |
+| `TaoMate-H3`（LoRA） | 3 | 88.08 s | 15.1–19.8 s | 14.9 s（VAE） | **7.86** | -23.5 LUFS | 画质最锐利自然、无伪字幕；未合并 Rank-128 LoRA 开销较大 |
+| `FastH3 V1`（4 步补丁） | 4 | 90.30 s | 10.2–17.0 s | 12.1 s（VAE） | 7.54 | -15.7 LUFS | 底部居中出现典型伪字幕伪影 |
+| `pi-H3 1.5 VAE`（标准版） | 4 | 95.12 s | 13.6–17.2 s | 17.0 s（VAE） | 8.48 | **-12.5 LUFS** | 与 DWD 版构图几乎一致，慢 **2.08×** |
+
+  - 集成方式：在「配方」菜单新增 **`pi-H3 1.5 DWD（4 步免 VAE）`**（读取 `models/patches/pi_h3_1_5_4step_dwd_patch.safetensors`）；自动约束为 FL2VA（文生视频 / 首尾帧）、Euler、4 步、≤5 秒单窗、无 LoRA / 无 Veda / 无草稿采样，并在「引擎与模型 → MiniMax H3」展示就绪状态与本地转换命令。
+  - 注意：因原始权重需先用上游 `tools/models/pih3_patch.py` 转换（macOS 需跳过 `os.posix_fadvise`），不纳入 `assets/checkpoints.json` 自动下载。
 - [ ] **调研三段式「少步草稿 + 神经隐空间超分 + 3~4 步全分精修」**
   - 参考社区 `Open-H3-Regenerate` / H3 Super Acceleration 思路，结合 `LBH-123-AI` 神经隐空间超分与少步蒸馏草稿，评估能否将 5 秒 720p/1080p 高质量出片稳定压入 4~7 分钟区间。
-- [ ] **评估 `TaoLiveAIGC/TaoMate-H3`（`--schedule taomate`）**
-  - `mmh3` 已内置 3 步 `taomate` 调度；纯 3 步在大动态场景易损画质，仅作为极速试片或后段轻权重精修备选，不作为高质量默认配方。
+- [ ] **评估 `TaoLiveAIGC/TaoMate-H3`（`--schedule taomate`）离线合并**
+  - `896×512` 3 步实测画质锐利无伪字幕（`blur 7.86`，`-23.5 LUFS`），但未合并 Rank-128 LoRA adapter 开销过大（88.08 s）；后续可调研离线合并为 INT8 ConvRot 再接入。
 
 ### P2：中长期引擎补丁与架构方向
 - [ ] **为 `mmh3-metal` 调研时间步缓存（优先 `MagCache`，其次 `TeaCache`）**

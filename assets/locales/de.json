@@ -765,6 +765,8 @@
   "audio.exporting": "Video wird verlustfrei gemuxt und Audio exportiert…",
   "audio.exported": "Video mit neuem Audio exportiert: {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap nutzt feste sechs Euler-Schritte und unterstützt weder Renoise noch Veda-Sparse.",
+  "backend.44": "FastH3 verwendet sein vierstufiges VSA-Rezept und lässt sich nicht mit Veda-Sparse-Attention kombinieren.",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit Textencoder",
   "ltx.checklist_encoder_desc": "Optional (~8,1 GB) für Offline-Betrieb. Leer lassen, damit ltx-2-mlx den Hugging-Face-Standard beim ersten Start lädt.",
   "ltx.switch_missing": "Zu LTX-Video gewechselt. Bitte unter Engine & Modelle → LTX-Video einrichten: {items}",
+  "ltx.pack_unknown": "Das ausgewählte LTX-Modellverzeichnis kann nicht als Q4 oder Q8 identifiziert werden. Wählen Sie ein vollständiges Paket oder laden Sie ein volles Modellpaket herunter.",
   "guide.modelroles.latent_upscaler": "Neuronaler Latent-Upscaler (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "Empfohlen: Neuronaler 3D-2x-Latent-Upscaler für zweistufiges Draft-Sampling (--draft-steps), ~0,69 GB (Apache-2.0). Nur ~2–3 s Mehraufwand, automatisch aktiv.",
   "guide.modelroles.veda": "Veda-Sparse Attention-Prädiktor",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Veda-Sparse Attention",
   "ui.sampler_renoise": "Renoise-Sampler (DMD)",
   "ui.veda_missing": "Veda-Prädiktor fehlt",
-  "ui.veda_canvas_hint": "Veda wurde für 16:9 Text-zu-Video trainiert. Empfohlen ab 896×512 in 16:9; kleinere oder abweichende Formate können Kachelränder zeigen."
+  "ui.veda_canvas_hint": "Veda wurde für 16:9 Text-zu-Video trainiert. Empfohlen ab 896×512 in 16:9; kleinere oder abweichende Formate können Kachelränder zeigen.",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD (4 Schritte, ohne VAE)",
+  "ui.pih3_dwd_title": "pi-H3 1.5 DWD-Patch (4 Schritte, ohne VAE)",
+  "ui.pih3_dwd_desc": "Vorquantisierter INT8-ConvRot-Patch ohne VAE (~14× schnelleres Decoding mit DWD Pixel Refiner). Nur für T2VA / Erstes-Letztes-Bild bis 5 s (FL2VA, Euler, 4 Schritte).",
+  "ui.pih3_dwd_needs_convert": "Lokal konvertieren",
+  "ui.pih3_dwd_copy_cmd": "Befehl kopieren"
 }

@@ -19,6 +19,7 @@ pub const IV: &str = "vae/minimax_h3_image_vae_fp16.safetensors";
 pub const VV: &str = "vae/minimax_h3_video_vae_int8_convrot.safetensors";
 pub const FV: &str = "vae/minimax_h3_video_vae_fp16.safetensors";
 pub const FAST: &str = "patches/minimax_h3_fasth3_vsa_datafree_patch_rank64.safetensors";
+pub const PIH3_DWD: &str = "patches/pi_h3_1_5_4step_dwd_patch.safetensors";
 pub const LATENT_UPSCALER: &str =
     "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors";
 pub const VEDA: &str = "veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors";
@@ -146,6 +147,10 @@ pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
     ];
     if r.mode == Mode::Image {
         v.push(IV)
+    } else if r.advanced.pih3_dwd {
+        v.push(AV);
+        v.push(PIH3_DWD);
+        return v;
     } else {
         v.extend([
             AV,
@@ -302,34 +307,43 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
                 .arg((f64::from(r.advanced.keyframe_until) / 100.).to_string());
         }
     }
-    if r.mode != Mode::ViggleSwap && r.advanced.sampler == SamplerMode::Renoise {
-        c.args(["--sampler", "renoise"]);
-    }
-    if r.fast {
-        c.arg("--patch")
-            .arg(s.models.join(FAST))
-            .args(["--attention", "vsa"]);
-    } else if r.advanced.attention == AttentionMode::Sol {
-        c.args(["--attention", "sol"]);
-        // Repaint can also arrive as TextVideo with a conditioning canvas.
-        if r.advanced.sol_turbo
-            && r.mode == Mode::TextVideo
-            && r.advanced.source.is_none()
-            && r.advanced.mask.is_none()
-        {
-            c.args(["--sparse-tau", "1.7"]);
+    if r.advanced.pih3_dwd {
+        c.args(["--schedule", "pih3", "--sampler", "euler"])
+            .arg("--dwd")
+            .arg(s.models.join(PIH3_DWD));
+        if r.advanced.attention == AttentionMode::Sol {
+            c.args(["--attention", "sol", "--sparse-start", "0"]);
         }
-    } else if r.advanced.attention == AttentionMode::Veda {
-        c.args(["--attention", "veda"]);
-        let predictor = s.models.join(VEDA);
-        if file(&predictor) {
-            c.arg("--veda-predictor").arg(predictor);
+    } else {
+        if r.mode != Mode::ViggleSwap && r.advanced.sampler == SamplerMode::Renoise {
+            c.args(["--sampler", "renoise"]);
+        }
+        if r.fast {
+            c.arg("--patch")
+                .arg(s.models.join(FAST))
+                .args(["--attention", "vsa"]);
+        } else if r.advanced.attention == AttentionMode::Sol {
+            c.args(["--attention", "sol"]);
+            // Repaint can also arrive as TextVideo with a conditioning canvas.
+            if r.advanced.sol_turbo
+                && r.mode == Mode::TextVideo
+                && r.advanced.source.is_none()
+                && r.advanced.mask.is_none()
+            {
+                c.args(["--sparse-tau", "1.7"]);
+            }
+        } else if r.advanced.attention == AttentionMode::Veda {
+            c.args(["--attention", "veda"]);
+            let predictor = s.models.join(VEDA);
+            if file(&predictor) {
+                c.arg("--veda-predictor").arg(predictor);
+            }
         }
     }
     if r.advanced.attention_int8 {
         c.args(["--attention-precision", "int8-fp16"]);
     }
-    if r.advanced.draft_steps > 0 {
+    if !r.advanced.pih3_dwd && r.advanced.draft_steps > 0 {
         c.arg("--draft-steps")
             .arg(r.advanced.draft_steps.to_string());
         if let Some(upscaler) = latent_upscaler(&s.models) {
@@ -399,6 +413,46 @@ mod tests {
                 .any(|w| w[0] == "--latent-upscaler" && w[1] == upscaler.to_string_lossy())
         );
         assert!(components(&s, &r).contains(&VEDA));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn engine_command_for_pih3_dwd_skips_video_vae_and_passes_dwd() {
+        let root = std::env::temp_dir().join(format!("metis-dwd-cmd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dwd = root.join(PIH3_DWD);
+        fs::create_dir_all(dwd.parent().unwrap()).unwrap();
+        fs::write(&dwd, b"dwd").unwrap();
+        let s = Settings {
+            engine: PathBuf::from("/bin/echo"),
+            models: root.clone(),
+            ..Default::default()
+        };
+        let mut r = Request {
+            prompt: "test".into(),
+            steps: 4,
+            frames: 73,
+            ..Default::default()
+        };
+        r.advanced.pih3_dwd = true;
+        r.advanced.attention = AttentionMode::Sol;
+        r.advanced.draft_steps = 2;
+        let comps = components(&s, &r);
+        assert!(comps.contains(&PIH3_DWD));
+        assert!(!comps.contains(&VV) && !comps.contains(&FV));
+        let args: Vec<_> = engine_command(&s, &r, Path::new("out.mp4"))
+            .unwrap()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.windows(2).any(|w| w == ["--schedule", "pih3"]));
+        assert!(args.windows(2).any(|w| w == ["--sampler", "euler"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--dwd" && w[1] == dwd.to_string_lossy())
+        );
+        assert!(args.windows(2).any(|w| w == ["--sparse-start", "0"]));
+        assert!(!args.iter().any(|a| a == "--draft-steps"));
         fs::remove_dir_all(root).unwrap();
     }
 }

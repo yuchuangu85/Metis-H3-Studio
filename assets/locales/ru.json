@@ -765,6 +765,8 @@
   "audio.exporting": "Пересборка видео без перекодирования и экспорт звука…",
   "audio.exported": "Видео с обновлённым звуком сохранено: {0}",
   "backend.42": "Selected mmh3 engine does not support {flag}. Rebuild or update the engine.",
+  "backend.43": "Viggle Swap использует фиксированные шесть шагов Euler и не поддерживает Renoise и Veda-Sparse.",
+  "backend.44": "FastH3 использует четырёхшаговый рецепт VSA и несовместим с вниманием Veda-Sparse.",
   "ltx.duration_max": "LTX-Video supports at most 42 seconds per shot (about 1025 frames); shorten the duration or split it into timeline shots.",
   "compare.off": "Single",
   "mask.preparing": "Preparing mask editor…",
@@ -873,6 +875,7 @@
   "ltx.checklist_encoder_title": "Текстовый энкодер Gemma 3 12B IT 4-bit",
   "ltx.checklist_encoder_desc": "Опционально (~8,1 ГБ) для работы офлайн. Если оставить пустым, ltx-2-mlx загрузит модель с Hugging Face.",
   "ltx.switch_missing": "Переключено на LTX-Video. Настройте в разделе «Движок и модели → LTX-Video»: {items}",
+  "ltx.pack_unknown": "Не удалось определить, является ли выбранный каталог модели LTX версией Q4 или Q8. Выберите полный пакет или скачайте полный пакет модели.",
   "guide.modelroles.latent_upscaler": "Нейросетевой латентный апскейлер (3D Conv FP16)",
   "guide.modelroles.latent_upscaler_desc": "Рекомендуется: 3D-нейросетевой 2× латентный апскейлер для --draft-steps (~0,69 ГБ, Apache-2.0). Заменяет билинейную интерполяцию за ~2–3 с.",
   "guide.modelroles.veda": "Предиктор внимания Veda-Sparse",
@@ -880,5 +883,10 @@
   "ui.attention_veda": "Разреженное внимание Veda-Sparse",
   "ui.sampler_renoise": "Сэмплер Renoise (DMD)",
   "ui.veda_missing": "Отсутствует предиктор Veda",
-  "ui.veda_canvas_hint": "Veda обучен для текст→видео 16:9. Рекомендуется 16:9 и ≥896×512; на меньших или иных форматах возможны швы между тайлами."
+  "ui.veda_canvas_hint": "Veda обучен для текст→видео 16:9. Рекомендуется 16:9 и ≥896×512; на меньших или иных форматах возможны швы между тайлами.",
+  "ui.pih3_dwd_recipe": "pi-H3 1.5 DWD (4 шага, без VAE)",
+  "ui.pih3_dwd_title": "Патч pi-H3 1.5 DWD (4 шага, без VAE)",
+  "ui.pih3_dwd_desc": "Предквантованный патч INT8 ConvRot без VAE (декодирование ~14× быстрее через DWD Pixel Refiner). Только T2VA / первый-последний кадр ≤5 с (FL2VA, Euler, 4 шага).",
+  "ui.pih3_dwd_needs_convert": "Нужна конвертация",
+  "ui.pih3_dwd_copy_cmd": "Копировать команду"
 }

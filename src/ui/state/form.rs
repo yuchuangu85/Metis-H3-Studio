@@ -40,6 +40,18 @@ fn effective_lora(
     lora.filter(|_| family.supports_lora(mode, fast))
 }
 
+/// FastH3 owns its attention mode; a hidden Veda/Sol choice must not leak into the request.
+fn effective_attention(
+    fast: bool,
+    attention: crate::model::AttentionMode,
+) -> crate::model::AttentionMode {
+    if fast {
+        crate::model::AttentionMode::Auto
+    } else {
+        attention
+    }
+}
+
 pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) custom_duration: bool,
     pub(in crate::ui) first_frame_size: Option<(u32, u32)>,
@@ -161,7 +173,15 @@ impl GenerationForm {
             options.window = number(&self.window_frames, tr!("state.window"))?;
             options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
-        let steps = if self.supports_fast() {
+        if !matches!(self.mode, Mode::TextVideo | Mode::FirstLast)
+            || self.fast
+            || self.family != ModelFamily::H3
+        {
+            options.pih3_dwd = false;
+        }
+        let steps = if options.pih3_dwd {
+            4
+        } else if self.supports_fast() {
             self.step_select
                 .read(cx)
                 .selected_value()
@@ -175,6 +195,16 @@ impl GenerationForm {
             options.attention = crate::model::AttentionMode::Auto;
             options.attention_int8 = false;
             options.sampler = crate::model::SamplerMode::Euler;
+        }
+        options.attention = effective_attention(self.fast, options.attention);
+        if options.pih3_dwd {
+            options.draft_steps = 0;
+            options.sampler = crate::model::SamplerMode::Euler;
+            options.sol_turbo = false;
+            options.joint_window = false;
+            if options.attention == crate::model::AttentionMode::Veda {
+                options.attention = crate::model::AttentionMode::Auto;
+            }
         }
         if self.mode == Mode::ViggleSwap {
             options.attention = crate::model::AttentionMode::Auto;
@@ -190,6 +220,7 @@ impl GenerationForm {
         } else if options.draft_steps >= steps {
             options.draft_steps = steps - 1;
         }
+        let pih3_dwd = options.pih3_dwd;
         Ok(Request {
             mode: self.mode,
             family: self.family,
@@ -220,8 +251,12 @@ impl GenerationForm {
                 vec![]
             },
             fast: self.fast && self.supports_fast(),
-            lora: effective_lora(self.family, self.mode, self.fast, self.lora.clone()),
-            lora_enabled: self.lora_enabled,
+            lora: if pih3_dwd {
+                None
+            } else {
+                effective_lora(self.family, self.mode, self.fast, self.lora.clone())
+            },
+            lora_enabled: !pih3_dwd && self.lora_enabled,
         })
     }
 }
@@ -438,9 +473,20 @@ impl Studio {
     pub(in crate::ui) fn refresh_recipe(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.models.refresh_patch = false;
         self.models.fast_patch = backend::file(&self.settings.models.join(backend::FAST));
-        let recipe = if self.form.fast { "fasth3" } else { "base" };
+        self.models.pih3_dwd_patch = backend::file(&self.settings.models.join(backend::PIH3_DWD));
+        let recipe = if self.form.workflow.pih3_dwd {
+            "pih3_dwd"
+        } else if self.form.fast {
+            "fasth3"
+        } else {
+            "base"
+        };
         self.form.recipe_select.update(cx, |state, cx| {
-            state.set_items(Self::recipe_options(self.models.fast_patch), w, cx);
+            state.set_items(
+                Self::recipe_options(self.models.fast_patch, self.models.pih3_dwd_patch),
+                w,
+                cx,
+            );
             state.set_selected_value(&recipe, w, cx);
         });
     }
@@ -585,18 +631,30 @@ impl Studio {
             }
         });
         self.form.fast = keep_fast;
+        if !matches!(m, Mode::TextVideo | Mode::FirstLast) || keep_fast {
+            self.form.workflow.pih3_dwd = false;
+        }
+        let dwd_active = self.form.workflow.pih3_dwd;
+        let steps = if dwd_active { 4 } else { steps };
         self.form.steps = field(steps, w, cx);
         self.form.step_select.update(cx, |state, cx| {
-            state.set_items(Self::step_options(keep_fast), w, cx);
+            state.set_items(Self::step_options(keep_fast || dwd_active), w, cx);
             state.set_selected_value(&steps.to_string(), w, cx);
         });
         self.form.recipe_select.update(cx, |state, cx| {
-            state.set_selected_value(&if keep_fast { "fasth3" } else { "base" }, w, cx);
+            let value = if dwd_active {
+                "pih3_dwd"
+            } else if keep_fast {
+                "fasth3"
+            } else {
+                "base"
+            };
+            state.set_selected_value(&value, w, cx);
         });
         self.form.post_select.update(cx, |state, cx| {
             state.set_selected_value(&None, w, cx);
         });
-        self.form.lora = if self.form.family.supports_lora(m, keep_fast) {
+        self.form.lora = if !dwd_active && self.form.family.supports_lora(m, keep_fast) {
             downloaded_lora(&self.settings.models)
         } else {
             None
@@ -1061,8 +1119,15 @@ impl Studio {
         self.form.overlap = field(r.advanced.overlap, w, cx);
         self.models.download_review = None;
         self.form.fast = r.fast;
+        let recipe = if r.advanced.pih3_dwd {
+            "pih3_dwd"
+        } else if r.fast {
+            "fasth3"
+        } else {
+            "base"
+        };
         self.form.recipe_select.update(cx, |state, cx| {
-            state.set_selected_value(if r.fast { &"fasth3" } else { &"base" }, w, cx);
+            state.set_selected_value(&recipe, w, cx);
         });
         self.form.lora = effective_lora(r.family, r.mode, r.fast, r.lora.clone());
         self.form.lora_enabled = r.lora_enabled;
@@ -1117,6 +1182,24 @@ mod tests {
     };
     use crate::model::ModelFamily;
     use crate::timed::Resolution;
+
+    #[test]
+    fn fast_recipe_drops_a_previously_selected_attention_mode() {
+        use super::effective_attention;
+        use crate::model::AttentionMode;
+        assert_eq!(
+            effective_attention(true, AttentionMode::Veda),
+            AttentionMode::Auto
+        );
+        assert_eq!(
+            effective_attention(true, AttentionMode::Sol),
+            AttentionMode::Auto
+        );
+        assert_eq!(
+            effective_attention(false, AttentionMode::Veda),
+            AttentionMode::Veda
+        );
+    }
 
     #[test]
     fn timed_and_manual_canvas_settings_round_trip_for_the_same_canvas() {
