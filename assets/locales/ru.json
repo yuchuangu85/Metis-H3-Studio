@@ -750,7 +750,7 @@
   "compare.result": "Результат",
   "compare.side_by_side": "Рядом",
   "compare.split": "Шторка",
-  "ui.seed_batch_4": "×4 Пакет",
+  "ui.seed_batch_4": "4 сида",
   "audio.invalid_video": "Не удалось определить длительность видео для экспорта звука",
   "audio.remux_error": "Ошибка обработки аудио; проверьте форматы файлов",
   "audio.invalid_audio": "Выберите поддерживаемый аудиофайл (wav / flac / mp3 / aac / ogg / m4a)",

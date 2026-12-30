@@ -750,7 +750,7 @@
   "compare.result": "결과",
   "compare.side_by_side": "나란히",
   "compare.split": "분할",
-  "ui.seed_batch_4": "×4 배치",
+  "ui.seed_batch_4": "시드 4개",
   "audio.invalid_video": "영상 길이를 읽을 수 없어 오디오 내보내기를 중단했습니다",
   "audio.remux_error": "오디오 처리에 실패했습니다. 파일 형식을 확인하세요",
   "audio.invalid_audio": "지원하는 오디오 파일을 선택하세요 (wav / flac / mp3 / aac / ogg / m4a)",

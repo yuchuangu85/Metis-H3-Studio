@@ -750,7 +750,7 @@
   "compare.result": "成片",
   "compare.side_by_side": "并排",
   "compare.split": "卷帘",
-  "ui.seed_batch_4": "×4 抽卡",
+  "ui.seed_batch_4": "4 个种子",
   "audio.invalid_video": "无法读取视频时长，音轨导出中止",
   "audio.remux_error": "音轨处理失败，请检查音视频文件格式",
   "audio.invalid_audio": "请选择支持的音频文件（wav / flac / mp3 / aac / ogg / m4a）",

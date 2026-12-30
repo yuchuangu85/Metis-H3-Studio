@@ -750,7 +750,7 @@
   "compare.result": "Résultat",
   "compare.side_by_side": "Côte à côte",
   "compare.split": "Partagé",
-  "ui.seed_batch_4": "×4 Lot",
+  "ui.seed_batch_4": "4 graines",
   "audio.invalid_video": "Impossible de lire la durée de la vidéo pour exporter l'audio",
   "audio.remux_error": "Échec du traitement audio ; vérifiez les formats",
   "audio.invalid_audio": "Sélectionnez un fichier audio pris en charge (wav / flac / mp3 / aac / ogg / m4a)",

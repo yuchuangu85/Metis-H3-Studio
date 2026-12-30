@@ -750,7 +750,7 @@
   "compare.result": "成片",
   "compare.side_by_side": "並排",
   "compare.split": "捲簾",
-  "ui.seed_batch_4": "×4 抽卡",
+  "ui.seed_batch_4": "4 個種子",
   "audio.invalid_video": "無法讀取影片時長，音軌匯出中止",
   "audio.remux_error": "音軌處理失敗，請檢查影音檔案格式",
   "audio.invalid_audio": "請選擇支援的音訊檔案（wav / flac / mp3 / aac / ogg / m4a）",

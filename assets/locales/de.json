@@ -750,7 +750,7 @@
   "compare.result": "Ergebnis",
   "compare.side_by_side": "Nebeneinander",
   "compare.split": "Geteilt",
-  "ui.seed_batch_4": "×4 Serie",
+  "ui.seed_batch_4": "4 Seeds",
   "audio.invalid_video": "Videodauer konnte für den Audio-Export nicht gelesen werden",
   "audio.remux_error": "Audio-Export fehlgeschlagen; bitte Formate prüfen",
   "audio.invalid_audio": "Bitte unterstützte Audiodatei wählen (wav / flac / mp3 / aac / ogg / m4a)",
