@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 텍스트 인코더(약 8.1 GB). LTX-Video를 오프라인으로 실행할 수 있습니다.",
   "ui.about_platform_value": "macOS · 모든 Apple Silicon 탑재 기기",
   "ui.about_device": "현재 기기",
-  "ui.about_device_value": "{chip} · {memory} GB 통합 메모리"
+  "ui.about_device_value": "{chip} · {memory} GB 통합 메모리",
+  "ui.required_pick_one": "필수 (택 1)",
+  "ui.optional_weight": "선택",
+  "ui.recommended": "권장",
+  "ltx.open_paths": "경로 설정",
+  "ltx.checklist_title": "LTX-Video 전환 시 필요한 항목",
+  "ltx.checklist_help": "LTX-Video로 생성하기 전에 아래 필수 항목을 준비하세요. 텍스트 인코더는 오프라인용 선택 항목입니다.",
+  "ltx.checklist_engine_desc": "외부 Python/MLX 실행기입니다. 경로 및 옵션에서 실행 파일을 지정하세요.",
+  "ltx.checklist_pack_title": "LTX-2.3 모델 팩 (Q4 또는 Q8)",
+  "ltx.checklist_pack_desc": "아래에서 하나를 다운로드하세요: Q4(~19.5 GB, 권장) 또는 Q8(~28.8 GB). 완료 후 자동 선택됩니다.",
+  "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 텍스트 인코더",
+  "ltx.checklist_encoder_desc": "선택 사항(~8.1 GB, 오프라인용). 비워 두면 첫 실행 시 ltx-2-mlx가 Hugging Face에서 내려받습니다.",
+  "ltx.switch_missing": "LTX-Video로 전환했습니다. 엔진 및 모델 → LTX-Video에서 준비하세요: {items}"
 }

@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit テキストエンコーダー（約 8.1 GB）。LTX-Video を完全オフラインで実行できます。",
   "ui.about_platform_value": "macOS · すべての Apple シリコン搭載デバイス",
   "ui.about_device": "現在のデバイス",
-  "ui.about_device_value": "{chip} · {memory} GB ユニファイドメモリ"
+  "ui.about_device_value": "{chip} · {memory} GB ユニファイドメモリ",
+  "ui.required_pick_one": "必須（いずれか1つ）",
+  "ui.optional_weight": "任意",
+  "ui.recommended": "推奨",
+  "ltx.open_paths": "パス設定",
+  "ltx.checklist_title": "LTX-Video へ切り替える際の必要項目",
+  "ltx.checklist_help": "LTX-Video で生成する前に以下の必須項目を準備してください。テキストエンコーダーはオフライン用の任意項目です。",
+  "ltx.checklist_engine_desc": "外部 Python/MLX ランナー。「パスと設定」で実行ファイルを指定します。",
+  "ltx.checklist_pack_title": "LTX-2.3 モデルパック（Q4 または Q8）",
+  "ltx.checklist_pack_desc": "下でいずれか 1 つをダウンロード：Q4（約 19.5 GB・推奨）または Q8（約 28.8 GB）。完了後に自動選択されます。",
+  "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit テキストエンコーダー",
+  "ltx.checklist_encoder_desc": "任意（約 8.1 GB）。オフライン実行用。空欄時は初回実行に ltx-2-mlx が Hugging Face から取得します。",
+  "ltx.switch_missing": "LTX-Video に切り替えました。「エンジンとモデル → LTX-Video」で準備してください：{items}"
 }

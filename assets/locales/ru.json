@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Текстовый энкодер Gemma 3 12B IT 4-bit (~8,1 ГБ) для полностью автономной работы LTX-Video.",
   "ui.about_platform_value": "macOS · Все устройства с Apple Silicon",
   "ui.about_device": "Текущее устройство",
-  "ui.about_device_value": "{chip} · {memory} ГБ объединённой памяти"
+  "ui.about_device_value": "{chip} · {memory} ГБ объединённой памяти",
+  "ui.required_pick_one": "Обязательно (один на выбор)",
+  "ui.optional_weight": "Опционально",
+  "ui.recommended": "Рекомендуется",
+  "ltx.open_paths": "Пути",
+  "ltx.checklist_title": "Что нужно при переключении на LTX-Video",
+  "ltx.checklist_help": "Перед генерацией в LTX-Video убедитесь, что обязательные пункты готовы; текстовый энкодер опционален для офлайн-режима.",
+  "ltx.checklist_engine_desc": "Внешний Python/MLX-раннер; укажите исполняемый файл в разделе «Пути и параметры».",
+  "ltx.checklist_pack_title": "Пакет LTX-2.3 (Q4 или Q8)",
+  "ltx.checklist_pack_desc": "Скачайте один из вариантов ниже: Q4 (~19,5 ГБ, рекомендуется) или Q8 (~28,8 ГБ). Выбирается автоматически.",
+  "ltx.checklist_encoder_title": "Текстовый энкодер Gemma 3 12B IT 4-bit",
+  "ltx.checklist_encoder_desc": "Опционально (~8,1 ГБ) для работы офлайн. Если оставить пустым, ltx-2-mlx загрузит модель с Hugging Face.",
+  "ltx.switch_missing": "Переключено на LTX-Video. Настройте в разделе «Движок и модели → LTX-Video»: {items}"
 }

@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit text encoder (~8.1 GB) for fully offline LTX-Video prompting.",
   "ui.about_platform_value": "macOS · All Apple Silicon devices",
   "ui.about_device": "Current device",
-  "ui.about_device_value": "{chip} · {memory} GB unified memory"
+  "ui.about_device_value": "{chip} · {memory} GB unified memory",
+  "ui.required_pick_one": "Required (pick one)",
+  "ui.optional_weight": "Optional",
+  "ui.recommended": "Recommended",
+  "ltx.open_paths": "Paths",
+  "ltx.checklist_title": "Required When Switching to LTX-Video",
+  "ltx.checklist_help": "Before generating with LTX-Video, make sure the required items below are ready; the text encoder is optional for offline use.",
+  "ltx.checklist_engine_desc": "External Python/MLX runner; select its executable under Paths & Options.",
+  "ltx.checklist_pack_title": "LTX-2.3 model pack (Q4 or Q8)",
+  "ltx.checklist_pack_desc": "Download one below: Q4 (~19.5 GB, recommended) or Q8 (~28.8 GB). Selected automatically when finished.",
+  "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit text encoder",
+  "ltx.checklist_encoder_desc": "Optional (~8.1 GB) for offline use. Leave empty to let ltx-2-mlx fetch the Hugging Face default on first run.",
+  "ltx.switch_missing": "Switched to LTX-Video. Set up under Engine & Models → LTX-Video: {items}"
 }

@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 文本编码器（约 8.1 GB），下载后可离线运行 LTX-Video。",
   "ui.about_platform_value": "macOS · 所有 Apple 芯片设备",
   "ui.about_device": "当前设备",
-  "ui.about_device_value": "{chip} · {memory} GB 统一内存"
+  "ui.about_device_value": "{chip} · {memory} GB 统一内存",
+  "ui.required_pick_one": "必需（任选其一）",
+  "ui.optional_weight": "可选",
+  "ui.recommended": "推荐",
+  "ltx.open_paths": "路径配置",
+  "ltx.checklist_title": "切换到 LTX-Video 所需准备",
+  "ltx.checklist_help": "切换到 LTX-Video 生成前，请确保以下必需项就绪；文本编码器为可选离线下载项。",
+  "ltx.checklist_engine_desc": "外部 Python/MLX 运行器，需在「路径配置」中指定可执行文件。",
+  "ltx.checklist_pack_title": "LTX-2.3 模型包（Q4 或 Q8）",
+  "ltx.checklist_pack_desc": "在下方任选一个下载：Q4（~19.5 GB，推荐）或 Q8（~28.8 GB），下载完成后自动启用。",
+  "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 文本编码器",
+  "ltx.checklist_encoder_desc": "可选（~8.1 GB）。下载后可完全离线运行；留空则首次运行时由 ltx-2-mlx 从 Hugging Face 拉取。",
+  "ltx.switch_missing": "已切换到 LTX-Video，请先在「引擎与模型 → LTX-Video」准备：{items}"
 }

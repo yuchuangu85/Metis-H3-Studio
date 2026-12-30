@@ -227,6 +227,35 @@ fn settings_header(
         )
 }
 
+fn required_badge(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
+    let theme = cx.theme();
+    div()
+        .px(px(5.))
+        .py(px(1.))
+        .flex_shrink_0()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(theme.warning.opacity(0.45))
+        .bg(theme.warning.opacity(0.14))
+        .text_size(px(9.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.warning)
+        .child(text.into())
+}
+
+fn optional_badge(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
+    let theme = cx.theme();
+    div()
+        .px(px(5.))
+        .py(px(1.))
+        .flex_shrink_0()
+        .rounded(px(3.))
+        .bg(theme.button_secondary)
+        .text_size(px(9.))
+        .text_color(theme.muted_foreground)
+        .child(text.into())
+}
+
 fn settings_panel(cx: &Context<Studio>) -> Div {
     let theme = cx.theme();
     div()
@@ -1366,7 +1395,7 @@ impl Studio {
                 (path, size)
             })
             .collect();
-        let required = backend::components(
+        let mut required = backend::components(
             &self.settings,
             &Request {
                 mode: self.form.mode,
@@ -1376,6 +1405,9 @@ impl Studio {
                 ..Default::default()
             },
         );
+        if required.is_empty() {
+            required = backend::components(&self.settings, &Request::default());
+        }
         let total = inventory.len();
         let found = inventory.iter().filter(|(_, size)| size.is_some()).count();
         let model_color = if found == total {
@@ -1555,6 +1587,13 @@ impl Studio {
                     )),
             )
             .child(summary)
+            .child(self.ltx_requirements_panel(
+                engine_ready,
+                pack_ready,
+                encoder_configured,
+                encoder_ready,
+                cx,
+            ))
             .child(self.ltx_download_status_panel(cx))
             .child(self.ltx_model_inventory_panel(
                 crate::download::LtxModelKind::Pack,
@@ -1650,10 +1689,10 @@ impl Studio {
     ) -> Div {
         let theme = cx.theme();
         let state = self.models.downloads.snapshot();
-        let matching = state
-            .progress
-            .as_ref()
-            .is_some_and(|p| p.path.starts_with(prefix));
+        let matching = state.progress.as_ref().is_some_and(|p| {
+            p.path.starts_with(prefix)
+                || (prefix == "ltx/" && crate::ltx::REQUIRED_WEIGHTS.contains(&p.path.as_str()))
+        });
         let active = state.active && matching;
         let paused = state.paused && matching;
         let mut body = div().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.));
@@ -1751,6 +1790,159 @@ impl Studio {
                     )),
             )
             .child(body)
+    }
+
+    fn ltx_requirements_panel(
+        &self,
+        engine_ready: bool,
+        pack_ready: bool,
+        encoder_configured: bool,
+        encoder_ready: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let theme = cx.theme();
+        let req_row = |icon_ok: bool,
+                       icon_warn: bool,
+                       title: &'static str,
+                       badge_el: Div,
+                       desc: &'static str,
+                       status: &'static str,
+                       action: Option<AnyElement>| {
+            let color = if icon_ok {
+                theme.success
+            } else if icon_warn {
+                theme.warning
+            } else {
+                theme.muted_foreground
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(14.))
+                .py(px(10.))
+                .border_t_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .size(px(22.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .bg(color.opacity(0.12))
+                        .child(glyph(
+                            if icon_ok {
+                                IconName::CircleCheck
+                            } else if icon_warn {
+                                IconName::TriangleAlert
+                            } else {
+                                IconName::Info
+                            },
+                            12.,
+                            color,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme.foreground)
+                                        .child(title),
+                                )
+                                .child(badge_el),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .text_color(theme.muted_foreground)
+                                .child(desc),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .flex_shrink_0()
+                        .child(status),
+                )
+                .when_some(action, |r, el| r.child(el))
+        };
+        let pick_engine_btn = (!engine_ready).then(|| {
+            btn(
+                "ltx-req-open-paths",
+                tr!("ltx.open_paths"),
+                false,
+                cx,
+                |u, _, cx| {
+                    u.workspace.setup_section = SetupSection::Paths;
+                    cx.notify();
+                },
+            )
+            .into_any_element()
+        });
+        settings_panel(cx)
+            .child(div().px(px(14.)).py(px(13.)).child(settings_header(
+                cx,
+                IconName::Info,
+                tr!("ltx.checklist_title"),
+                tr!("ltx.checklist_help"),
+            )))
+            .child(req_row(
+                engine_ready,
+                !engine_ready,
+                tr!("ltx.engine_label"),
+                required_badge(cx, tr!("ui.required_weight")),
+                tr!("ltx.checklist_engine_desc"),
+                if engine_ready {
+                    tr!("settings.engine_ready")
+                } else {
+                    tr!("settings.engine_missing")
+                },
+                pick_engine_btn,
+            ))
+            .child(req_row(
+                pack_ready,
+                !pack_ready,
+                tr!("ltx.checklist_pack_title"),
+                required_badge(cx, tr!("ui.required_pick_one")),
+                tr!("ltx.checklist_pack_desc"),
+                if pack_ready {
+                    tr!("main.15")
+                } else {
+                    tr!("ui.missing")
+                },
+                None,
+            ))
+            .child(req_row(
+                encoder_ready,
+                encoder_configured && !encoder_ready,
+                tr!("ltx.checklist_encoder_title"),
+                optional_badge(cx, tr!("ui.optional_weight")),
+                tr!("ltx.checklist_encoder_desc"),
+                if encoder_ready {
+                    tr!("main.15")
+                } else if !encoder_configured {
+                    tr!("ltx.hf_default")
+                } else {
+                    tr!("ui.missing")
+                },
+                None,
+            ))
     }
 
     fn ltx_download_status_panel(&self, cx: &Context<Self>) -> Div {
@@ -1885,6 +2077,17 @@ impl Studio {
                                             .truncate()
                                             .child(model.name.clone()),
                                     )
+                                    .child(match model.kind {
+                                        crate::download::LtxModelKind::Pack => {
+                                            required_badge(cx, tr!("ui.required_pick_one"))
+                                        }
+                                        crate::download::LtxModelKind::TextEncoder => {
+                                            optional_badge(cx, tr!("ui.optional_weight"))
+                                        }
+                                    })
+                                    .when(model.id == "ltx-2.3-mlx-q4", |p| {
+                                        p.child(badge(cx, tr!("ui.recommended")))
+                                    })
                                     .when(selected, |p| p.child(badge(cx, tr!("ui.in_use")))),
                             )
                             .child(
@@ -2058,6 +2261,11 @@ impl Studio {
     fn ltx_weights_checklist_panel(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let files = crate::ltx::REQUIRED_WEIGHTS;
+        let active_pack = self.active_ltx_pack();
+        let download_state = self.models.downloads.snapshot();
+        let active = download_state.active;
+        let paused = download_state.paused;
+        let progress = download_state.progress;
         let total = files.len();
         let mut found = 0usize;
         let mut grid = div().grid().grid_cols(2).gap(px(8.));
@@ -2075,6 +2283,28 @@ impl Studio {
             if present {
                 found += 1;
             }
+            let pack_entry = active_pack.as_ref().and_then(|pack| {
+                pack.files
+                    .iter()
+                    .find(|file| file.path == format!("ltx/{}/{name}", pack.id))
+            });
+            let current_progress = progress
+                .as_ref()
+                .filter(|p| p.path == name || pack_entry.is_some_and(|entry| p.path == entry.path));
+            let downloading_here = active && current_progress.is_some();
+            let paused_here = paused && current_progress.is_some();
+            let progress_key = if paused_here {
+                "ui.download_paused"
+            } else {
+                "ui.download_progress"
+            };
+            let fraction = current_progress.map_or(0.0, |p| {
+                if p.total == 0 {
+                    0.0
+                } else {
+                    (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
+                }
+            });
             let icon_color = if present {
                 theme.success
             } else {
@@ -2086,7 +2316,12 @@ impl Studio {
                 theme.muted_foreground
             };
             let details = size.map_or_else(
-                || "—".to_owned(),
+                || {
+                    pack_entry.map_or_else(
+                        || "—".to_owned(),
+                        |entry| format!("{:.2} GB", entry.bytes as f64 / 1e9),
+                    )
+                },
                 |bytes| format!("{:.2} GB", bytes as f64 / 1e9),
             );
             grid = grid.child(
@@ -2128,17 +2363,57 @@ impl Studio {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
-                                    .text_color(theme.foreground)
-                                    .truncate()
-                                    .child(name),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_size(px(10.))
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(name),
+                                    )
+                                    .child(required_badge(cx, tr!("ui.required_weight"))),
                             )
                             .child(
                                 div()
                                     .text_size(px(9.5))
                                     .text_color(theme.muted_foreground)
                                     .child(details),
-                            ),
+                            )
+                            .when_some(current_progress, |column, p| {
+                                column.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(3.))
+                                        .child(
+                                            div()
+                                                .h(px(4.))
+                                                .w_full()
+                                                .rounded_full()
+                                                .bg(theme.muted)
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .w(relative(fraction))
+                                                        .rounded_full()
+                                                        .bg(theme.link),
+                                                ),
+                                        )
+                                        .child(
+                                            div().text_size(px(9.5)).text_color(theme.link).child(
+                                                tr!(
+                                                    progress_key,
+                                                    format!("{:.0}", fraction * 100.0),
+                                                    format!("{:.2}", p.downloaded as f64 / 1e9),
+                                                    format!("{:.2}", p.total as f64 / 1e9)
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -2147,10 +2422,64 @@ impl Studio {
                             .text_color(status_color)
                             .child(if present {
                                 tr!("main.15")
+                            } else if downloading_here {
+                                tr!("ui.downloading")
+                            } else if paused_here {
+                                tr!("ui.download_paused_label")
                             } else {
                                 tr!("ui.missing")
                             }),
-                    ),
+                    )
+                    .when(downloading_here, |p| {
+                        p.child(btn(
+                            format!("pause-ltx-file-{name}"),
+                            tr!("ui.pause_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.pause();
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(paused_here, |p| {
+                        p.child(btn(
+                            format!("resume-ltx-file-{name}"),
+                            tr!("ui.resume_download"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                if let Err(e) = u.models.downloads.resume() {
+                                    u.notify_error(e);
+                                }
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .when(
+                        !present && !downloading_here && !paused_here && pack_entry.is_some(),
+                        |p| {
+                            p.child(btn(
+                                format!("download-ltx-file-{name}"),
+                                tr!("ui.download"),
+                                false,
+                                cx,
+                                move |u, _, cx| u.download_ltx_file(name, cx),
+                            ))
+                        },
+                    )
+                    .when(current_progress.is_some(), |p| {
+                        p.child(btn(
+                            format!("cancel-ltx-file-{name}"),
+                            tr!("common.cancel"),
+                            false,
+                            cx,
+                            |u, _, cx| {
+                                u.models.downloads.cancel();
+                                cx.notify()
+                            },
+                        ))
+                    }),
             );
         }
         let ratio = if total == 0 {
@@ -2501,8 +2830,10 @@ impl Studio {
                                             .truncate()
                                             .child(name),
                                     )
-                                    .when(required, |p| {
-                                        p.child(badge(cx, tr!("ui.required_weight")))
+                                    .child(if required {
+                                        required_badge(cx, tr!("ui.required_weight"))
+                                    } else {
+                                        optional_badge(cx, tr!("ui.optional_weight"))
                                     }),
                             )
                             .child(
@@ -2751,10 +3082,18 @@ impl Studio {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
-                                    .text_color(theme.foreground)
-                                    .truncate()
-                                    .child(model.name.clone()),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_size(px(10.))
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(model.name.clone()),
+                                    )
+                                    .child(optional_badge(cx, tr!("ui.optional_weight"))),
                             )
                             .child(
                                 div()
@@ -3005,10 +3344,18 @@ impl Studio {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
-                                    .text_color(theme.foreground)
-                                    .truncate()
-                                    .child(model.name.clone()),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_size(px(10.))
+                                            .text_color(theme.foreground)
+                                            .truncate()
+                                            .child(model.name.clone()),
+                                    )
+                                    .child(optional_badge(cx, tr!("ui.optional_weight"))),
                             )
                             .child(
                                 div()
@@ -3204,6 +3551,56 @@ impl Studio {
             Err(e) => self.notify_error(e),
         }
         cx.notify()
+    }
+    fn active_ltx_pack(&self) -> Option<crate::download::LtxModel> {
+        let packs: Vec<_> = crate::download::ltx_models()
+            .into_iter()
+            .filter(|m| m.kind == crate::download::LtxModelKind::Pack)
+            .collect();
+        packs
+            .iter()
+            .find(|m| self.settings.ltx.model == self.settings.models.join("ltx").join(&m.id))
+            .cloned()
+            .or_else(|| packs.into_iter().find(|m| m.id == "ltx-2.3-mlx-q4"))
+    }
+    pub(super) fn download_ltx_file(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(pack) = self.active_ltx_pack() else {
+            return;
+        };
+        let Some(mut entry) = pack
+            .files
+            .iter()
+            .find(|file| file.path == format!("ltx/{}/{name}", pack.id))
+            .cloned()
+        else {
+            return;
+        };
+        let default_pack_dir = self.settings.models.join("ltx").join(&pack.id);
+        let custom_dir = !self.settings.ltx.model.as_os_str().is_empty()
+            && self.settings.ltx.model.is_absolute()
+            && self.settings.ltx.model != default_pack_dir;
+        let root = if custom_dir {
+            entry.path = name.to_owned();
+            self.settings.ltx.model.clone()
+        } else {
+            self.settings.models.clone()
+        };
+        match crate::download::plan_entries(&root, &[entry]) {
+            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) => {
+                self.models.download_review = None;
+                match self.models.downloads.start(root, v) {
+                    Ok(()) => {
+                        if !custom_dir && self.settings.ltx.model.as_os_str().is_empty() {
+                            self.apply_ltx_model_path(&pack, default_pack_dir, cx);
+                        }
+                    }
+                    Err(e) => self.notify_error(e),
+                }
+            }
+            Err(e) => self.notify_error(e),
+        }
+        cx.notify();
     }
     pub(super) fn download_ltx_model(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(model) = crate::download::ltx_models()

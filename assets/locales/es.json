@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Codificador de texto Gemma 3 12B IT 4 bits (~8,1 GB) para ejecutar LTX-Video sin conexión.",
   "ui.about_platform_value": "macOS · Todos los dispositivos con Apple Silicon",
   "ui.about_device": "Dispositivo actual",
-  "ui.about_device_value": "{chip} · {memory} GB de memoria unificada"
+  "ui.about_device_value": "{chip} · {memory} GB de memoria unificada",
+  "ui.required_pick_one": "Obligatorio (elige uno)",
+  "ui.optional_weight": "Opcional",
+  "ui.recommended": "Recomendado",
+  "ltx.open_paths": "Rutas",
+  "ltx.checklist_title": "Requisitos al cambiar a LTX-Video",
+  "ltx.checklist_help": "Antes de generar con LTX-Video, asegúrate de que los elementos obligatorios estén listos; el codificador de texto es opcional para uso sin conexión.",
+  "ltx.checklist_engine_desc": "Motor externo Python/MLX; selecciona su ejecutable en Rutas y opciones.",
+  "ltx.checklist_pack_title": "Paquete LTX-2.3 (Q4 o Q8)",
+  "ltx.checklist_pack_desc": "Descarga uno abajo: Q4 (~19,5 GB, recomendado) o Q8 (~28,8 GB). Se selecciona automáticamente al terminar.",
+  "ltx.checklist_encoder_title": "Codificador de texto Gemma 3 12B IT 4 bits",
+  "ltx.checklist_encoder_desc": "Opcional (~8,1 GB) para uso sin conexión. Déjalo vacío para usar el modelo predeterminado de Hugging Face.",
+  "ltx.switch_missing": "Se cambió a LTX-Video. Configura en Motor y modelos → LTX-Video: {items}"
 }

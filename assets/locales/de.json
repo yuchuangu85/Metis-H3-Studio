@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit Textencoder (ca. 8,1 GB) für vollständige Offline-Nutzung von LTX-Video.",
   "ui.about_platform_value": "macOS · Alle Geräte mit Apple Silicon",
   "ui.about_device": "Aktuelles Gerät",
-  "ui.about_device_value": "{chip} · {memory} GB gemeinsamer Arbeitsspeicher"
+  "ui.about_device_value": "{chip} · {memory} GB gemeinsamer Arbeitsspeicher",
+  "ui.required_pick_one": "Erforderlich (eins wählen)",
+  "ui.optional_weight": "Optional",
+  "ui.recommended": "Empfohlen",
+  "ltx.open_paths": "Pfade",
+  "ltx.checklist_title": "Voraussetzungen für LTX-Video",
+  "ltx.checklist_help": "Stellen Sie vor der Nutzung von LTX-Video sicher, dass die erforderlichen Elemente unten bereit sind; der Textencoder ist optional für die Offline-Nutzung.",
+  "ltx.checklist_engine_desc": "Externer Python/MLX-Runner; wählen Sie die ausführbare Datei unter Pfade & Optionen.",
+  "ltx.checklist_pack_title": "LTX-2.3-Modellpaket (Q4 oder Q8)",
+  "ltx.checklist_pack_desc": "Laden Sie unten eines herunter: Q4 (~19,5 GB, empfohlen) oder Q8 (~28,8 GB). Wird danach automatisch aktiviert.",
+  "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit Textencoder",
+  "ltx.checklist_encoder_desc": "Optional (~8,1 GB) für Offline-Betrieb. Leer lassen, damit ltx-2-mlx den Hugging-Face-Standard beim ersten Start lädt.",
+  "ltx.switch_missing": "Zu LTX-Video gewechselt. Bitte unter Engine & Modelle → LTX-Video einrichten: {items}"
 }

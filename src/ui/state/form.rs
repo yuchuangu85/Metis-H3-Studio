@@ -831,6 +831,26 @@ impl Studio {
             self.form.seconds = field(keep_seconds, w, cx);
         }
         self.models.download_review = None;
+        if family == ModelFamily::LtxVideo {
+            self.workspace.setup_section = SetupSection::LtxVideo;
+            let mut missing = Vec::new();
+            if !backend::executable(&self.settings.ltx.engine) {
+                missing.push(tr!("ltx.engine_label"));
+            }
+            let pack_ok = self.settings.ltx.model.is_dir()
+                && crate::ltx::REQUIRED_WEIGHTS
+                    .iter()
+                    .all(|name| backend::file(&self.settings.ltx.model.join(name)));
+            if !pack_ok {
+                missing.push(tr!("ltx.checklist_pack_title"));
+            }
+            if !missing.is_empty() {
+                let items = missing.join(tr!("common.list_separator"));
+                self.notify_warning(tr!("ltx.switch_missing", @items = items));
+            }
+        } else {
+            self.workspace.setup_section = SetupSection::MiniMaxH3;
+        }
         cx.notify()
     }
 

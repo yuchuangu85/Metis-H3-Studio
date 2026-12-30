@@ -860,5 +860,17 @@
   "guide.modelroles.ltx_gemma_desc": "Encodeur de texte Gemma 3 12B IT 4 bits (~8,1 Go) pour utiliser LTX-Video hors ligne.",
   "ui.about_platform_value": "macOS · Tous les appareils Apple Silicon",
   "ui.about_device": "Appareil actuel",
-  "ui.about_device_value": "{chip} · {memory} Go de mémoire unifiée"
+  "ui.about_device_value": "{chip} · {memory} Go de mémoire unifiée",
+  "ui.required_pick_one": "Requis (au choix)",
+  "ui.optional_weight": "Optionnel",
+  "ui.recommended": "Recommandé",
+  "ltx.open_paths": "Chemins",
+  "ltx.checklist_title": "Éléments requis pour LTX-Video",
+  "ltx.checklist_help": "Avant de générer avec LTX-Video, assurez-vous que les éléments requis ci-dessous sont prêts ; l’encodeur de texte est optionnel pour le hors-ligne.",
+  "ltx.checklist_engine_desc": "Moteur externe Python/MLX ; choisissez son exécutable dans Chemins et options.",
+  "ltx.checklist_pack_title": "Pack LTX-2.3 (Q4 ou Q8)",
+  "ltx.checklist_pack_desc": "Téléchargez-en un ci-dessous : Q4 (~19,5 Go, recommandé) ou Q8 (~28,8 Go). Sélectionné automatiquement ensuite.",
+  "ltx.checklist_encoder_title": "Encodeur de texte Gemma 3 12B IT 4 bits",
+  "ltx.checklist_encoder_desc": "Optionnel (~8,1 Go) pour un usage hors ligne. Laissez vide pour que ltx-2-mlx utilise le défaut Hugging Face.",
+  "ltx.switch_missing": "Basculé vers LTX-Video. À configurer dans Moteur et modèles → LTX-Video : {items}"
 }
