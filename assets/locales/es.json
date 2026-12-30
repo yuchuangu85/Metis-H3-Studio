@@ -90,7 +90,7 @@
   "guide.04": "Indicación",
   "guide.05": "Describe el sujeto, la acción, la cámara, la iluminación y el sonido. Asigna una sola acción principal a un clip corto y explica el papel de las referencias.",
   "guide.06": "Duración de salida",
-  "guide.07": "Texto a video usa 5 segundos por defecto. Elige 5, 10, 20, 30, 45 o 60 segundos, o 2 o 5 minutos. La opción Personalizado acepta segundos enteros de 5 a 300. La salida es a 24 fps; los clips más largos se generan en varias ventanas.",
+  "guide.07": "Texto a video usa 5 segundos por defecto. Elige 5, 8, 10, 15, 20, 30, 45 o 60 segundos, o 2 o 5 minutos. La opción Personalizado acepta segundos enteros de 5 a 300. La salida es a 24 fps; los clips más largos se generan en varias ventanas.",
   "guide.08": "Resolución y orientación",
   "guide.09": "480p es 854×480; 720p es 1280×720; 1080p es 1920×1080; 4K es 3840×2160. Las opciones verticales intercambian ancho y alto (por ejemplo, 1080×1920 o 2160×3840). El motor alinea su lienzo y recorta desde el centro al tamaño solicitado; las resoluciones más altas usan más tiempo y memoria. Empieza con 480p para las pruebas.",
   "guide.10": "Básico / Avanzado y ajustes nativos de fotogramas",

@@ -90,7 +90,7 @@
   "guide.04": "Prompt",
   "guide.05": "Décrivez le sujet, l'action, la caméra, l'éclairage et le son. Pour un court clip, donnez une action principale et précisez le rôle des références éventuelles.",
   "guide.06": "Durée de sortie",
-  "guide.07": "Le mode Texte vers vidéo est réglé sur 5 secondes par défaut. Choisissez 5, 10, 20, 30, 45 ou 60 secondes, ou 2 ou 5 minutes. Le mode personnalisé accepte des secondes entières de 5 à 300. La sortie est à 24 fps ; les clips plus longs sont générés sur plusieurs fenêtres.",
+  "guide.07": "Le mode Texte vers vidéo est réglé sur 5 secondes par défaut. Choisissez 5, 8, 10, 15, 20, 30, 45 ou 60 secondes, ou 2 ou 5 minutes. Le mode personnalisé accepte des secondes entières de 5 à 300. La sortie est à 24 fps ; les clips plus longs sont générés sur plusieurs fenêtres.",
   "guide.08": "Résolution et orientation",
   "guide.09": "480p : 854×480, 720p : 1280×720, 1080p : 1920×1080, 4K : 3840×2160. Le mode portrait inverse largeur et hauteur (par exemple 1080×1920 ou 2160×3840). Le moteur aligne son canevas et recadre au centre à la taille demandée ; les résolutions plus élevées demandent plus de temps et de mémoire. Commencez par 480p pour les tests.",
   "guide.10": "Simple / Avancé et réglages d'images natifs",

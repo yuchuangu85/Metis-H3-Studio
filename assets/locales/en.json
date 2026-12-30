@@ -90,7 +90,7 @@
   "guide.04": "Prompt",
   "guide.05": "Describe the subject, action, camera, lighting and sound. Give a short clip one main action, and explain the role of any references.",
   "guide.06": "Output duration",
-  "guide.07": "Text to Video defaults to 5 seconds. Choose 5, 10, 20, 30, 45 or 60 seconds, or 2 or 5 minutes. Custom accepts whole seconds from 5 to 300. Output is 24 fps; longer clips are generated across multiple windows.",
+  "guide.07": "Text to Video defaults to 5 seconds. Choose 5, 8, 10, 15, 20, 30, 45 or 60 seconds, or 2 or 5 minutes. Custom accepts whole seconds from 5 to 300. Output is 24 fps; longer clips are generated across multiple windows.",
   "guide.08": "Resolution and orientation",
   "guide.09": "480p: 854×480, 720p: 1280×720, 1080p: 1920×1080, 4K: 3840×2160. Portrait options swap width and height (for example 1080×1920 or 2160×3840). The engine uses an aligned canvas and crops centrally on export; higher resolutions need more time and memory. Start tests at 480p.",
   "guide.10": "Basic / Advanced and native frame settings",

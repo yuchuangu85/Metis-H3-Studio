@@ -6,7 +6,7 @@ use crate::{
 };
 use std::path::Path;
 
-pub const DURATIONS: [u32; 8] = [5, 10, 20, 30, 45, 60, 120, 300];
+pub const DURATIONS: [u32; 10] = [5, 8, 10, 15, 20, 30, 45, 60, 120, 300];
 type Size = (u32, u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolution {
@@ -255,6 +255,16 @@ mod tests {
         };
         r.advanced.duration_seconds = Some(seconds);
         r
+    }
+
+    #[test]
+    fn duration_presets_include_8s_and_15s_and_are_sorted_and_valid() {
+        assert_eq!(DURATIONS, [5, 8, 10, 15, 20, 30, 45, 60, 120, 300]);
+        assert!(DURATIONS.windows(2).all(|w| w[0] < w[1]));
+        for seconds in DURATIONS {
+            assert!(grid_frames(seconds).is_ok(), "{seconds}s");
+            assert!(internal(&timed_request(seconds, 480, "puppet")).is_ok(), "{seconds}s");
+        }
     }
 
     #[test]

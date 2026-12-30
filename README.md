@@ -63,7 +63,7 @@ The model and output directories can be changed in Engine & Models. `--help` and
 ## Main features
 
 - **Native macOS workspace**: Rust + GPUI with no browser. Includes the Generate, Storyboard, and Gallery workspaces plus a Generation tasks page; Basic / Advanced modes; Light, Dark, and Follow system appearance.
-- **Text to Video and H3 Image**: duration presets (5, 10, 20, 30, 45, 60 seconds, 2 minutes, 5 minutes) and custom integer durations from 5–300 seconds; 480p, 720p, 1080p, 4K, and portrait formats; output at 24 fps. H3 generates on a 17n+5 grid and crops to the exact requested size and frame count on delivery.
+- **Text to Video and H3 Image**: duration presets (5, 8, 10, 15, 20, 30, 45, 60 seconds, 2 minutes, 5 minutes) and custom integer durations from 5–300 seconds; 480p, 720p, 1080p, 4K, and portrait formats; output at 24 fps. H3 generates on a 17n+5 grid and crops to the exact requested size and frame count on delivery.
 - **First / Last Frame and Multimodal Reference**: start / end frames and image / audio / video references; reference counts and durations are preflighted per mode.
 - **Long videos**: automatic joint denoising by default, or `||`-segmented window relay. Windows are joined automatically within denoising-window or memory limits; going beyond them is rejected with a suggestion to split the shot.
 - **Script timeline and storyboard**: paste a multi-shot timed script in Text to Video (one time range per line, Markdown headings, tables, and leading-bracket forms are supported); shots run independently and cut at the planned time marks. A storyboard holds up to 64 shots and supports sorting, reruns, and whole-board submission queued in shot order.

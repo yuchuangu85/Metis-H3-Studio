@@ -90,7 +90,7 @@
   "guide.04": "Prompt",
   "guide.05": "Beschreiben Sie Motiv, Aktion, Kamera, Beleuchtung und Ton. Geben Sie einem kurzen Clip eine Hauptaktion und erläutern Sie die Rolle der Referenzen.",
   "guide.06": "Ausgabedauer",
-  "guide.07": "Text-zu-Video ist standardmäßig 5 Sekunden lang. Wählen Sie 5, 10, 20, 30, 45 oder 60 Sekunden oder 2 oder 5 Minuten. „Benutzerdefiniert“ akzeptiert ganze Sekunden von 5 bis 300. Die Ausgabe erfolgt mit 24 fps; längere Clips werden in mehreren Fenstern generiert.",
+  "guide.07": "Text-zu-Video ist standardmäßig 5 Sekunden lang. Wählen Sie 5, 8, 10, 15, 20, 30, 45 oder 60 Sekunden oder 2 oder 5 Minuten. „Benutzerdefiniert“ akzeptiert ganze Sekunden von 5 bis 300. Die Ausgabe erfolgt mit 24 fps; längere Clips werden in mehreren Fenstern generiert.",
   "guide.08": "Auflösung und Ausrichtung",
   "guide.09": "480p: 854×480, 720p: 1280×720, 1080p: 1920×1080, 4K: 3840×2160. Hochformat vertauscht Breite und Höhe (z. B. 1080×1920 oder 2160×3840). Die Engine richtet den Canvas aus und schneidet mittig auf die gewünschte Größe zu; höhere Auflösungen benötigen mehr Zeit und Speicher. Beginnen Sie Tests mit 480p.",
   "guide.10": "Basis / Erweitert und native Frame-Einstellungen",
