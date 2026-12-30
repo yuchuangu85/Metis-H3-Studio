@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "在下方任选一个下载：Q4（~19.5 GB，推荐）或 Q8（~28.8 GB），下载完成后自动启用。",
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 文本编码器",
   "ltx.checklist_encoder_desc": "可选（~8.1 GB）。下载后可完全离线运行；留空则首次运行时由 ltx-2-mlx 从 Hugging Face 拉取。",
-  "ltx.switch_missing": "已切换到 LTX-Video，请先在「引擎与模型 → LTX-Video」准备：{items}"
+  "ltx.switch_missing": "已切换到 LTX-Video，请先在「引擎与模型 → LTX-Video」准备：{items}",
+  "guide.modelroles.latent_upscaler": "神经隐空间超分 (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "推荐安装：用于两阶段草稿超分采样（--draft-steps）的 3D 神经隐空间 2× 上采样器，约 0.69 GB（Apache-2.0）。下载后自动启用，画质更稳且仅增加约 2–3 秒。",
+  "guide.modelroles.veda": "Veda-Sparse 稀疏注意力预测器",
+  "guide.modelroles.veda_desc": "学习型 90% 稀疏注意力预测器（FP8 预览版），约 0.28 GB。仅推荐用于 16:9 且不小于 896×512 的文生视频。",
+  "ui.attention_veda": "Veda-Sparse 稀疏注意力",
+  "ui.sampler_renoise": "Renoise 采样器 (DMD)",
+  "ui.veda_missing": "缺少 Veda 预测器权重",
+  "ui.veda_canvas_hint": "Veda 预测器基于 16:9 文生视频训练，建议仅用于 16:9 且 ≥896×512 的文生视频；小尺寸或非 16:9 画布可能出现拼缝伪影。"
 }

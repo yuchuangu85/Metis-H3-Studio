@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "Laden Sie unten eines herunter: Q4 (~19,5 GB, empfohlen) oder Q8 (~28,8 GB). Wird danach automatisch aktiviert.",
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit Textencoder",
   "ltx.checklist_encoder_desc": "Optional (~8,1 GB) für Offline-Betrieb. Leer lassen, damit ltx-2-mlx den Hugging-Face-Standard beim ersten Start lädt.",
-  "ltx.switch_missing": "Zu LTX-Video gewechselt. Bitte unter Engine & Modelle → LTX-Video einrichten: {items}"
+  "ltx.switch_missing": "Zu LTX-Video gewechselt. Bitte unter Engine & Modelle → LTX-Video einrichten: {items}",
+  "guide.modelroles.latent_upscaler": "Neuronaler Latent-Upscaler (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "Empfohlen: Neuronaler 3D-2x-Latent-Upscaler für zweistufiges Draft-Sampling (--draft-steps), ~0,69 GB (Apache-2.0). Nur ~2–3 s Mehraufwand, automatisch aktiv.",
+  "guide.modelroles.veda": "Veda-Sparse Attention-Prädiktor",
+  "guide.modelroles.veda_desc": "Gelernter 90%-Sparse-Attention-Prädiktor (FP8-Vorschau), ~0,28 GB. Nur für 16:9 Text-zu-Video ab 896×512 empfohlen.",
+  "ui.attention_veda": "Veda-Sparse Attention",
+  "ui.sampler_renoise": "Renoise-Sampler (DMD)",
+  "ui.veda_missing": "Veda-Prädiktor fehlt",
+  "ui.veda_canvas_hint": "Veda wurde für 16:9 Text-zu-Video trainiert. Empfohlen ab 896×512 in 16:9; kleinere oder abweichende Formate können Kachelränder zeigen."
 }

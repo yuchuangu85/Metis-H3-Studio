@@ -717,8 +717,11 @@ impl Studio {
         }
         if self.form.family.supports_attention_tuning(self.form.mode) {
             let sol_enabled = self.form.workflow.attention == crate::model::AttentionMode::Sol;
+            let veda_enabled = self.form.workflow.attention == crate::model::AttentionMode::Veda;
+            let veda_present = backend::file(&self.settings.models.join(backend::VEDA));
             let int8_enabled = self.form.workflow.attention_int8;
             let draft_enabled = self.form.workflow.draft_steps > 0;
+            let renoise_enabled = self.form.workflow.sampler == crate::model::SamplerMode::Renoise;
             let mut accel = div().flex().flex_col().gap(px(5.)).pt(px(4.));
             if !self.form.fast {
                 accel = accel.child(
@@ -748,6 +751,100 @@ impl Studio {
                                 })),
                         ),
                 );
+                if self.form.mode != Mode::ViggleSwap {
+                    accel = accel.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme.foreground)
+                                    .child(tr!("ui.attention_veda")),
+                            )
+                            .child(
+                                Checkbox::new("attention-veda")
+                                    .checked(veda_enabled)
+                                    .accessibility_label(tr!("ui.attention_veda"))
+                                    .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                        u.form.workflow.sol_turbo = false;
+                                        u.form.workflow.attention = if *checked {
+                                            crate::model::AttentionMode::Veda
+                                        } else {
+                                            crate::model::AttentionMode::Auto
+                                        };
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    if veda_enabled && !veda_present {
+                        accel = accel.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .child(inspector_label(cx, tr!("ui.veda_missing")))
+                                .child(btn(
+                                    "download-veda-predictor",
+                                    tr!("ui.download"),
+                                    false,
+                                    cx,
+                                    |u, _, cx| {
+                                        u.workspace.setup_section = SetupSection::MiniMaxH3;
+                                        u.download_weight(backend::VEDA, cx);
+                                        u.open_aux(Page::Setup, cx);
+                                    },
+                                )),
+                        );
+                    }
+                    if veda_enabled {
+                        let w = self
+                            .form
+                            .width
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .unwrap_or(0);
+                        let h = self
+                            .form
+                            .height
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .unwrap_or(0);
+                        let ratio_ok =
+                            h > 0 && ((w as f32 / h as f32) - (16.0 / 9.0)).abs() <= 0.25;
+                        let size_ok = u64::from(w) * u64::from(h) >= 896 * 512;
+                        if self.form.mode != Mode::TextVideo || !ratio_ok || !size_ok {
+                            accel = accel.child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .gap(px(5.))
+                                    .px(px(6.))
+                                    .py(px(4.))
+                                    .rounded(px(4.))
+                                    .bg(theme.warning.opacity(0.10))
+                                    .border_1()
+                                    .border_color(theme.warning.opacity(0.35))
+                                    .child(glyph(IconName::TriangleAlert, 11., theme.warning))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(9.5))
+                                            .text_color(theme.warning)
+                                            .child(tr!("ui.veda_canvas_hint")),
+                                    ),
+                            );
+                        }
+                    }
+                }
             }
             accel = accel.child(
                 div()
@@ -771,6 +868,34 @@ impl Studio {
                             })),
                     ),
             );
+            if self.form.mode != Mode::ViggleSwap {
+                accel = accel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme.foreground)
+                                .child(tr!("ui.sampler_renoise")),
+                        )
+                        .child(
+                            Checkbox::new("sampler-renoise")
+                                .checked(renoise_enabled)
+                                .accessibility_label(tr!("ui.sampler_renoise"))
+                                .on_click(cx.listener(|u, checked: &bool, _, cx| {
+                                    u.form.workflow.sampler = if *checked {
+                                        crate::model::SamplerMode::Renoise
+                                    } else {
+                                        crate::model::SamplerMode::Euler
+                                    };
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
             if self.form.family.supports_draft_steps(self.form.mode) && !self.form.fast {
                 accel = accel.child(
                     div()
@@ -816,11 +941,20 @@ impl Studio {
             active_tags.push("LoRA");
         }
         if self.form.family.supports_attention_tuning(self.form.mode) {
-            if !self.form.fast && self.form.workflow.attention == crate::model::AttentionMode::Sol {
-                active_tags.push("Sol");
+            if !self.form.fast {
+                match self.form.workflow.attention {
+                    crate::model::AttentionMode::Sol => active_tags.push("Sol"),
+                    crate::model::AttentionMode::Veda => active_tags.push("Veda"),
+                    crate::model::AttentionMode::Auto => {}
+                }
             }
             if self.form.workflow.attention_int8 {
                 active_tags.push("INT8");
+            }
+            if self.form.mode != Mode::ViggleSwap
+                && self.form.workflow.sampler == crate::model::SamplerMode::Renoise
+            {
+                active_tags.push("Renoise");
             }
             if !self.form.fast
                 && self.form.family.supports_draft_steps(self.form.mode)

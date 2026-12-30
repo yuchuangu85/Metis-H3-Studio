@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "아래에서 하나를 다운로드하세요: Q4(~19.5 GB, 권장) 또는 Q8(~28.8 GB). 완료 후 자동 선택됩니다.",
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit 텍스트 인코더",
   "ltx.checklist_encoder_desc": "선택 사항(~8.1 GB, 오프라인용). 비워 두면 첫 실행 시 ltx-2-mlx가 Hugging Face에서 내려받습니다.",
-  "ltx.switch_missing": "LTX-Video로 전환했습니다. 엔진 및 모델 → LTX-Video에서 준비하세요: {items}"
+  "ltx.switch_missing": "LTX-Video로 전환했습니다. 엔진 및 모델 → LTX-Video에서 준비하세요: {items}",
+  "guide.modelroles.latent_upscaler": "신경망 잠재 업스케일러 (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "권장: --draft-steps용 3D 신경망 2× 잠재 업스케일러(약 0.69 GB, Apache-2.0). 약 2–3초 추가로 이중선형 보간을 자동 대체합니다.",
+  "guide.modelroles.veda": "Veda-Sparse 어텐션 예측기",
+  "guide.modelroles.veda_desc": "학습형 90% 희소 어텐션 예측기(FP8 프리뷰, 약 0.28 GB). 16:9 및 896×512 이상 텍스트→비디오에서만 권장합니다.",
+  "ui.attention_veda": "Veda-Sparse 희소 어텐션",
+  "ui.sampler_renoise": "Renoise 샘플러 (DMD)",
+  "ui.veda_missing": "Veda 예측기 가중치 없음",
+  "ui.veda_canvas_hint": "Veda는 16:9 텍스트→비디오용으로 학습되었습니다. 16:9 및 ≥896×512에서 권장하며, 작은 해상도나 비-16:9에서는 타일 경계가 보일 수 있습니다."
 }

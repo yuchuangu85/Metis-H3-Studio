@@ -71,7 +71,11 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         }
     }
     if r.mode == Mode::ViggleSwap
-        && (r.steps != r.mode.default_steps() || r.fast || (r.lora_enabled && r.lora.is_some()))
+        && (r.steps != r.mode.default_steps()
+            || r.fast
+            || (r.lora_enabled && r.lora.is_some())
+            || r.advanced.sampler == crate::model::SamplerMode::Renoise
+            || r.advanced.attention == crate::model::AttentionMode::Veda)
     {
         return Err(tr!("backend.22").into());
     }
@@ -117,6 +121,9 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
         return Err(tr!("backend.27").into());
     }
     if r.advanced.sol_turbo && r.mode != Mode::TextVideo {
+        return Err(tr!("backend.27").into());
+    }
+    if r.advanced.attention == crate::model::AttentionMode::Veda && r.fast {
         return Err(tr!("backend.27").into());
     }
     if r.advanced.outpaint && r.mode != Mode::Repaint {
@@ -435,5 +442,38 @@ mod tests {
         bundle(&first, 0);
         assert!(validate(&r).is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn veda_and_renoise_respect_mode_and_fast_constraints() {
+        let mut r = Request {
+            prompt: "a rainy street".into(),
+            ..Default::default()
+        };
+        r.advanced.attention = crate::model::AttentionMode::Veda;
+        r.advanced.sampler = crate::model::SamplerMode::Renoise;
+        assert!(validate(&r).is_ok());
+
+        r.fast = true;
+        r.steps = Mode::FAST_STEPS;
+        assert!(validate(&r).is_err());
+
+        r.fast = false;
+        r.steps = Mode::TextVideo.default_steps();
+        r.advanced.attention = crate::model::AttentionMode::Veda;
+        r.advanced.sol_turbo = false;
+        assert!(validate(&r).is_ok());
+
+        let mut viggle = Request {
+            mode: Mode::ViggleSwap,
+            prompt: "swap".into(),
+            steps: Mode::ViggleSwap.default_steps(),
+            ..Default::default()
+        };
+        viggle.advanced.sampler = crate::model::SamplerMode::Renoise;
+        assert!(validate(&viggle).is_err());
+        viggle.advanced.sampler = crate::model::SamplerMode::Euler;
+        viggle.advanced.attention = crate::model::AttentionMode::Veda;
+        assert!(validate(&viggle).is_err());
     }
 }

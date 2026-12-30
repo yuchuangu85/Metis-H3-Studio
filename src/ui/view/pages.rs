@@ -2,7 +2,7 @@ use super::components::*;
 use super::*;
 use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
-const WEIGHT_INVENTORY: [&str; 11] = [
+const WEIGHT_INVENTORY: [&str; 13] = [
     backend::FL,
     backend::RF,
     backend::VIGGLE,
@@ -14,6 +14,8 @@ const WEIGHT_INVENTORY: [&str; 11] = [
     backend::FV,
     backend::IV,
     backend::FAST,
+    backend::LATENT_UPSCALER,
+    backend::VEDA,
 ];
 
 /// Match the model inventory: show a readable role name, not the raw filename.
@@ -30,6 +32,8 @@ fn weight_display_name(path: &str) -> String {
         backend::FV => tr!("guide.modelroles.fv").to_owned(),
         backend::IV => tr!("guide.modelroles.iv").to_owned(),
         backend::FAST => tr!("guide.modelroles.fast").to_owned(),
+        backend::LATENT_UPSCALER => tr!("guide.modelroles.latent_upscaler").to_owned(),
+        backend::VEDA => tr!("guide.modelroles.veda").to_owned(),
         _ => backend::weight_name(path).to_owned(),
     }
 }
@@ -46,6 +50,8 @@ fn weight_description(path: &str) -> &'static str {
         backend::FV => tr!("guide.modelroles.fv_desc"),
         backend::IV => tr!("guide.modelroles.iv_desc"),
         backend::FAST => tr!("guide.modelroles.fast_desc"),
+        backend::LATENT_UPSCALER => tr!("guide.modelroles.latent_upscaler_desc"),
+        backend::VEDA => tr!("guide.modelroles.veda_desc"),
         _ => "",
     }
 }

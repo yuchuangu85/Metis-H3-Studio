@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "Téléchargez-en un ci-dessous : Q4 (~19,5 Go, recommandé) ou Q8 (~28,8 Go). Sélectionné automatiquement ensuite.",
   "ltx.checklist_encoder_title": "Encodeur de texte Gemma 3 12B IT 4 bits",
   "ltx.checklist_encoder_desc": "Optionnel (~8,1 Go) pour un usage hors ligne. Laissez vide pour que ltx-2-mlx utilise le défaut Hugging Face.",
-  "ltx.switch_missing": "Basculé vers LTX-Video. À configurer dans Moteur et modèles → LTX-Video : {items}"
+  "ltx.switch_missing": "Basculé vers LTX-Video. À configurer dans Moteur et modèles → LTX-Video : {items}",
+  "guide.modelroles.latent_upscaler": "Upscaler latent neuronal (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "Recommandé : upscaler latent neuronal 3D 2x pour --draft-steps (~0,69 Go, Apache-2.0). Remplace automatiquement le bilinéaire pour ~2–3 s de surcoût.",
+  "guide.modelroles.veda": "Prédicteur Veda-Sparse",
+  "guide.modelroles.veda_desc": "Prédicteur d’attention éparse 90 % (aperçu FP8), ~0,28 Go. Recommandé uniquement pour texte-vidéo 16:9 en 896×512 ou plus.",
+  "ui.attention_veda": "Attention Veda-Sparse",
+  "ui.sampler_renoise": "Échantillonneur Renoise (DMD)",
+  "ui.veda_missing": "Prédicteur Veda manquant",
+  "ui.veda_canvas_hint": "Veda est entraîné pour le texte-vidéo 16:9. Recommandé en 16:9 et ≥896×512 ; les formats plus petits ou différents peuvent créer des raccords visibles."
 }

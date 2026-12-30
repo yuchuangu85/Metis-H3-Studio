@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn pinned_manifest_and_mode_bundles() {
         let entries = catalog();
-        assert_eq!(entries.len(), 11);
+        assert_eq!(entries.len(), 13);
         assert!(entries.iter().any(|e| e.path == crate::backend::FV));
         for e in entries {
             assert!(

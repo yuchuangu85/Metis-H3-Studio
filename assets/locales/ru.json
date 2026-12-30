@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "Скачайте один из вариантов ниже: Q4 (~19,5 ГБ, рекомендуется) или Q8 (~28,8 ГБ). Выбирается автоматически.",
   "ltx.checklist_encoder_title": "Текстовый энкодер Gemma 3 12B IT 4-bit",
   "ltx.checklist_encoder_desc": "Опционально (~8,1 ГБ) для работы офлайн. Если оставить пустым, ltx-2-mlx загрузит модель с Hugging Face.",
-  "ltx.switch_missing": "Переключено на LTX-Video. Настройте в разделе «Движок и модели → LTX-Video»: {items}"
+  "ltx.switch_missing": "Переключено на LTX-Video. Настройте в разделе «Движок и модели → LTX-Video»: {items}",
+  "guide.modelroles.latent_upscaler": "Нейросетевой латентный апскейлер (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "Рекомендуется: 3D-нейросетевой 2× латентный апскейлер для --draft-steps (~0,69 ГБ, Apache-2.0). Заменяет билинейную интерполяцию за ~2–3 с.",
+  "guide.modelroles.veda": "Предиктор внимания Veda-Sparse",
+  "guide.modelroles.veda_desc": "Обученный предиктор 90% разреженного внимания (FP8 preview), ~0,28 ГБ. Рекомендуется только для текст→видео 16:9 от 896×512.",
+  "ui.attention_veda": "Разреженное внимание Veda-Sparse",
+  "ui.sampler_renoise": "Сэмплер Renoise (DMD)",
+  "ui.veda_missing": "Отсутствует предиктор Veda",
+  "ui.veda_canvas_hint": "Veda обучен для текст→видео 16:9. Рекомендуется 16:9 и ≥896×512; на меньших или иных форматах возможны швы между тайлами."
 }

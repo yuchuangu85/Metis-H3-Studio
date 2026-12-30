@@ -123,6 +123,18 @@ pub enum AttentionMode {
     #[default]
     Auto,
     Sol,
+    Veda,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SamplerMode {
+    #[default]
+    Euler,
+    Renoise,
+}
+
+fn is_default_sampler(sampler: &SamplerMode) -> bool {
+    *sampler == SamplerMode::Euler
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -157,6 +169,9 @@ pub struct Options {
     /// Opt into the higher Sol threshold for this text-video request only.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sol_turbo: bool,
+    /// Sampling rule for Metal H3 (Euler default; Renoise maps to `--sampler renoise`).
+    #[serde(default, skip_serializing_if = "is_default_sampler")]
+    pub sampler: SamplerMode,
     /// Use INT8 Q/K + FP16 V attention precision (`--attention-precision int8-fp16`) on Metal.
     pub attention_int8: bool,
     /// Two-stage draft sampling steps at half width/height before full-res refinement (0 = off).
@@ -202,6 +217,7 @@ impl Default for Options {
             weights: None,
             attention: AttentionMode::Auto,
             sol_turbo: false,
+            sampler: SamplerMode::Euler,
             attention_int8: false,
             draft_steps: 0,
             lora_scale: None,
@@ -302,5 +318,25 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
         assert_eq!(restored.family, ModelFamily::LtxVideo);
         assert_eq!(restored.ltx, settings.ltx);
+    }
+
+    #[test]
+    fn veda_and_renoise_default_off_and_round_trip() {
+        let r = Request::default();
+        let saved = serde_json::to_value(&r).unwrap();
+        assert!(saved["advanced"].get("sampler").is_none());
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.advanced.attention, AttentionMode::Auto);
+        assert_eq!(loaded.advanced.sampler, SamplerMode::Euler);
+
+        let mut tuned = r;
+        tuned.advanced.attention = AttentionMode::Veda;
+        tuned.advanced.sampler = SamplerMode::Renoise;
+        let saved = serde_json::to_value(&tuned).unwrap();
+        assert_eq!(saved["advanced"]["attention"], "Veda");
+        assert_eq!(saved["advanced"]["sampler"], "Renoise");
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.advanced.attention, AttentionMode::Veda);
+        assert_eq!(loaded.advanced.sampler, SamplerMode::Renoise);
     }
 }

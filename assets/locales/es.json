@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "Descarga uno abajo: Q4 (~19,5 GB, recomendado) o Q8 (~28,8 GB). Se selecciona automáticamente al terminar.",
   "ltx.checklist_encoder_title": "Codificador de texto Gemma 3 12B IT 4 bits",
   "ltx.checklist_encoder_desc": "Opcional (~8,1 GB) para uso sin conexión. Déjalo vacío para usar el modelo predeterminado de Hugging Face.",
-  "ltx.switch_missing": "Se cambió a LTX-Video. Configura en Motor y modelos → LTX-Video: {items}"
+  "ltx.switch_missing": "Se cambió a LTX-Video. Configura en Motor y modelos → LTX-Video: {items}",
+  "guide.modelroles.latent_upscaler": "Reescalador latente neuronal (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "Recomendado: reescalador latente neuronal 3D 2x para --draft-steps (~0,69 GB, Apache-2.0). Sustituye la interpolación bilineal con solo ~2–3 s extra.",
+  "guide.modelroles.veda": "Predictor Veda-Sparse",
+  "guide.modelroles.veda_desc": "Predictor aprendido de atención dispersa al 90 % (vista previa FP8), ~0,28 GB. Recomendado solo para texto a vídeo 16:9 desde 896×512.",
+  "ui.attention_veda": "Atención Veda-Sparse",
+  "ui.sampler_renoise": "Muestreador Renoise (DMD)",
+  "ui.veda_missing": "Falta el predictor Veda",
+  "ui.veda_canvas_hint": "Veda está entrenado para texto a vídeo 16:9. Recomendado en 16:9 y ≥896×512; lienzos más pequeños o distintos pueden mostrar uniones."
 }

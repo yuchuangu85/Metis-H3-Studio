@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "下でいずれか 1 つをダウンロード：Q4（約 19.5 GB・推奨）または Q8（約 28.8 GB）。完了後に自動選択されます。",
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit テキストエンコーダー",
   "ltx.checklist_encoder_desc": "任意（約 8.1 GB）。オフライン実行用。空欄時は初回実行に ltx-2-mlx が Hugging Face から取得します。",
-  "ltx.switch_missing": "LTX-Video に切り替えました。「エンジンとモデル → LTX-Video」で準備してください：{items}"
+  "ltx.switch_missing": "LTX-Video に切り替えました。「エンジンとモデル → LTX-Video」で準備してください：{items}",
+  "guide.modelroles.latent_upscaler": "ニューラル潜在アップスケーラー (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "推奨：--draft-steps 用の 3D ニューラル 2× 潜在アップスケーラー（約 0.69 GB・Apache-2.0）。約 2–3 秒の追加でバイリニア補間を自動置換します。",
+  "guide.modelroles.veda": "Veda-Sparse アテンション予測器",
+  "guide.modelroles.veda_desc": "学習済み 90% スパースアテンション予測器（FP8 プレビュー、約 0.28 GB）。16:9 かつ 896×512 以上のテキスト動画生成でのみ推奨。",
+  "ui.attention_veda": "Veda-Sparse スパースアテンション",
+  "ui.sampler_renoise": "Renoise サンプラー (DMD)",
+  "ui.veda_missing": "Veda 予測器の重みがありません",
+  "ui.veda_canvas_hint": "Veda は 16:9 テキスト動画生成向けです。16:9 かつ ≥896×512 を推奨します（小さいサイズや非 16:9 ではタイル境界が出る場合があります）。"
 }

@@ -872,5 +872,13 @@
   "ltx.checklist_pack_desc": "Download one below: Q4 (~19.5 GB, recommended) or Q8 (~28.8 GB). Selected automatically when finished.",
   "ltx.checklist_encoder_title": "Gemma 3 12B IT 4-bit text encoder",
   "ltx.checklist_encoder_desc": "Optional (~8.1 GB) for offline use. Leave empty to let ltx-2-mlx fetch the Hugging Face default on first run.",
-  "ltx.switch_missing": "Switched to LTX-Video. Set up under Engine & Models → LTX-Video: {items}"
+  "ltx.switch_missing": "Switched to LTX-Video. Set up under Engine & Models → LTX-Video: {items}",
+  "guide.modelroles.latent_upscaler": "Neural Latent Upscaler (3D Conv FP16)",
+  "guide.modelroles.latent_upscaler_desc": "Recommended: 3D neural 2x latent upscaler for two-stage draft sampling (--draft-steps), ~0.69 GB (Apache-2.0). Automatically replaces bilinear interpolation with only ~2–3 s overhead.",
+  "guide.modelroles.veda": "Veda-Sparse Attention Predictor",
+  "guide.modelroles.veda_desc": "Learned 90% sparse attention predictor (FP8 preview), ~0.28 GB. Best used only for 16:9 text-to-video at 896×512 or larger.",
+  "ui.attention_veda": "Veda-Sparse Attention",
+  "ui.sampler_renoise": "Renoise Sampler (DMD)",
+  "ui.veda_missing": "Veda predictor weight missing",
+  "ui.veda_canvas_hint": "Veda is trained for 16:9 text-to-video. Recommended at 16:9 and ≥896×512; smaller or non-16:9 canvases may show tile seams."
 }

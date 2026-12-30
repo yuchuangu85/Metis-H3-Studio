@@ -1,5 +1,5 @@
 //! Engine CLI command construction and shared media-file helpers.
-use crate::model::{AttentionMode, Mode, Request, Settings};
+use crate::model::{AttentionMode, Mode, Request, SamplerMode, Settings};
 use std::{
     collections::HashMap,
     fs,
@@ -19,6 +19,9 @@ pub const IV: &str = "vae/minimax_h3_image_vae_fp16.safetensors";
 pub const VV: &str = "vae/minimax_h3_video_vae_int8_convrot.safetensors";
 pub const FV: &str = "vae/minimax_h3_video_vae_fp16.safetensors";
 pub const FAST: &str = "patches/minimax_h3_fasth3_vsa_datafree_patch_rank64.safetensors";
+pub const LATENT_UPSCALER: &str =
+    "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors";
+pub const VEDA: &str = "veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors";
 pub fn image_output(r: &Request) -> bool {
     r.mode == Mode::Image
         || (r.mode.upscale() || r.mode == Mode::Repaint)
@@ -155,6 +158,8 @@ pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
     }
     if r.fast {
         v.push(FAST)
+    } else if r.advanced.attention == AttentionMode::Veda {
+        v.push(VEDA)
     }
     v
 }
@@ -297,6 +302,9 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
                 .arg((f64::from(r.advanced.keyframe_until) / 100.).to_string());
         }
     }
+    if r.mode != Mode::ViggleSwap && r.advanced.sampler == SamplerMode::Renoise {
+        c.args(["--sampler", "renoise"]);
+    }
     if r.fast {
         c.arg("--patch")
             .arg(s.models.join(FAST))
@@ -310,6 +318,12 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
             && r.advanced.mask.is_none()
         {
             c.args(["--sparse-tau", "1.7"]);
+        }
+    } else if r.advanced.attention == AttentionMode::Veda {
+        c.args(["--attention", "veda"]);
+        let predictor = s.models.join(VEDA);
+        if file(&predictor) {
+            c.arg("--veda-predictor").arg(predictor);
         }
     }
     if r.advanced.attention_int8 {
@@ -344,5 +358,47 @@ mod tests {
         assert!(engine_supports(&path, "--metis-window-prompts"));
         assert!(!engine_supports(&path, "--not-a-real-flag"));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn engine_command_passes_veda_renoise_and_latent_upscaler() {
+        let root = std::env::temp_dir().join(format!("metis-p0-flags-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let veda = root.join(VEDA);
+        let upscaler = root.join(LATENT_UPSCALER);
+        fs::create_dir_all(veda.parent().unwrap()).unwrap();
+        fs::create_dir_all(upscaler.parent().unwrap()).unwrap();
+        fs::write(&veda, b"veda").unwrap();
+        fs::write(&upscaler, b"upscaler").unwrap();
+
+        let s = Settings {
+            engine: PathBuf::from("/bin/echo"),
+            models: root.clone(),
+            ..Default::default()
+        };
+        let mut r = Request {
+            prompt: "test".into(),
+            ..Default::default()
+        };
+        r.advanced.attention = AttentionMode::Veda;
+        r.advanced.sampler = SamplerMode::Renoise;
+        r.advanced.draft_steps = 8;
+        let args: Vec<_> = engine_command(&s, &r, Path::new("out.mp4"))
+            .unwrap()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.windows(2).any(|w| w == ["--attention", "veda"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--veda-predictor" && w[1] == veda.to_string_lossy())
+        );
+        assert!(args.windows(2).any(|w| w == ["--sampler", "renoise"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--latent-upscaler" && w[1] == upscaler.to_string_lossy())
+        );
+        assert!(components(&s, &r).contains(&VEDA));
+        fs::remove_dir_all(root).unwrap();
     }
 }

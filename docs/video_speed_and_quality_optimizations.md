@@ -89,19 +89,36 @@
 - DiT 单步内部（15,413 tokens，90% VSA 稀疏，`METIS_DIT_PROFILE=1`）：`attention` 约 **11.3 s（58%）**，`mlp` 约 **8.1 s（42%）**。
 - 结论：继续压低免训练稀疏保留率已出现回报递减且易损细节，且稀疏注意力无法减少占 42% 的 MLP 耗时；后续“提速且不降画质”应优先围绕**更高质量的少步蒸馏权重/采样器**、**神经隐空间超分**、**学习型稀疏预测器**、**跳过 VAE 解码**及**时间步缓存**展开。
 
-### P0：固定 `mmh3` 引擎已内置 Metal 能力，优先 A/B 验证
-- [ ] **补齐 `LBH-123-AI/Minimax_h3_latent_Upscaler` 神经隐空间超分权重**
-  - 现状：`mmh3-metal/src/latent_upscaler.rs` 已实现该 3D 神经隐空间超分，`src/backend.rs` 也已自动探测 `models/latent_upscale_models/*.safetensors`，但 `assets/checkpoints.json` 尚未收录，导致开启草稿采样时实际回退为双线性隐空间插值。
-  - 调研目标：接入权重后验证「10 草稿 + 3~4 精修 + 神经超分」对比当前「10 草稿 + 6 精修 + 双线性」的清晰度与耗时收益。
-- [ ] **接入 `Veda-Sparse` 学习型 90% 稀疏注意力（`--attention veda` + `--veda-predictor`）**
-  - 现状：`mmh3-metal/src/veda.rs` 与 `mmh3-core/src/dit/veda.rs` 已内置支持（arXiv 2605.30325，默认文件 `veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors`）。
-  - 调研目标：相比免训练 Sol-Attn（~19.1% 保留率），测试学习型 90% 稀疏在 T2VA / FL2VA / Ref2VA 下的画质保真度、端到端加速比以及与 LoRA/蒸馏权重的叠加兼容性。
-- [ ] **暴露 `--sampler renoise` 并评估新一代高保真 4~8 步蒸馏权重**（替代当前清晰度偏软的早期 FastH3 V1 4 步补丁）
-  - 现状：`mmh3-core/src/dit/sampler.rs` 已内置 DMD 多步规则 `Sampler::Renoise`，但 Studio 目前始终默认 `euler`。
-  - 候选权重调研：
+### P0：固定 `mmh3` 引擎已内置 Metal 能力（已接入，已完成首轮 M5 Pro 实测）
+- [x] **补齐 `LBH-123-AI/Minimax_h3_latent_Upscaler` 神经隐空间超分权重**
+  - 已收录至 `assets/checkpoints.json` 与「引擎与模型 → MiniMax H3」权重清单（`minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors`，~690.6 MB，Apache-2.0）。安装后 `--draft-steps` 自动启用 `--latent-upscaler` 替代双线性插值。
+- [x] **接入 `Veda-Sparse` 学习型 90% 稀疏注意力（`--attention veda` + `--veda-predictor`）**
+  - 已收录预测器 `veda/minimax_h3_t2va_veda_8nfe_600step_preview_fp8.safetensors`（~275.4 MB），新增 `AttentionMode::Veda`、预检/一键下载与高级面板开关；并在低分辨率、非 16:9 或非文生视频时给出保护提示。
+- [x] **暴露 `--sampler renoise`（并预留评估新一代高保真 4~8 步蒸馏权重）**
+  - 已新增 `SamplerMode::Renoise`（默认 `Euler`，序列化向后兼容）与高级面板开关，并在 `ViggleSwap` 上拦截 Renoise；新一代 4~8 步蒸馏权重（FastH3 v2 / Turbo-Fusion / AnyFlow 2.0）待后续 A/B 评估：
     - **`FastVideo/FastVideo-FastH3-Comfy`（`fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`，~22.1 GB，8 步）**：完整融合的 INT8 ConvRot 权重，可规避 `mmh3` Metal 仅支持 `--lora-mode adapter` 带来的 ~15~20% 运行时 LoRA 开销；需核验 8 步 sigma 调度与 VSA gate 在当前 `mmh3` 中的兼容性。
     - **`lightx2v/Minimax-H3-Turbo-Fusion` & `HyperFlow`（8 步 LoRA）**：覆盖 T2VA 与 Ref2VA，补齐多模态参考高速高质量档位。
     - **NVIDIA `dc-ai/AnyFlow2-LoRA-Collections`（AnyFlow 2.0，4 步 LoRA）**：覆盖 T2VA 与 Ref2VA，重点验证 4 步档的细节、人声/口型同步及与 Sol/Veda 的兼容性。
+
+#### P0 首轮实测对照（Apple M5 Pro 64 GB，INT8-FP16，39 帧，8 步，`seed 42`）
+
+| 分辨率 | 方案 | 总耗时 | 相对基线 | 关键日志与画面观察 |
+| --- | --- | ---: | ---: | --- |
+| `896×512` | `dense_euler` | 73.82 s | 1.00× | 基线，人像自然、街景干净 |
+| `896×512` | `sol_euler` | 75.39 s | 0.98× | 39f / 8 步未达 Sol 路由阈值，输出与 `dense` 一致 |
+| `896×512` | **`veda_euler`** | **67.89 s** | **1.09× (-8.0%)** | `Veda kept 6.4% of the video tiles`；无接缝，面部与反光锐利 |
+| `896×512` | `sol_draft_bilinear` | 49.20 s | 1.50× (-33.4%) | 草稿 1.4–1.6 s/步，双线性放大，背景略噪 |
+| `896×512` | **`sol_draft_neural`** | **52.73 s** | **1.40× (-28.6%)** | 神经超分耗时 **2.3 s**，画面更干净、五官与纹理更稳 |
+| `512×320` | `sol_euler` | 35.59 s | 1.00× | 侧颜夜景基线 |
+| `512×320` | `sol_renoise` | 34.92 s | 1.02× | `--sampler renoise` 生效，同 seed 采样轨迹与构图明显变化 |
+| `512×320` | `sol_draft_bilinear` | 30.52 s | 1.17× | 双线性放大，轮廓略软 |
+| `512×320` | **`sol_draft_neural`** | **30.45 s** | **1.17×** | 神经超分耗时 **2.0 s**，轮廓与五官更稳 |
+| `512×320` | `veda_euler` | 35.26 s | 1.01× | ⚠️ 回退 `16x9_t37` 仅保留 **3.8%** tile，出现明显拼缝伪影 |
+
+#### 使用结论
+- **神经隐空间超分（`--latent-upscaler`）**：**强烈建议安装使用**。仅多 ~2–3.5 s，显著改善草稿超分稳定性且无明显副作用。
+- **Veda-Sparse（`--attention veda`）**：**有条件选用**，仅推荐用于 **16:9、≥896×512 的文生视频**；低分辨率或非 16:9 画布易出现拼缝伪影（UI 已增加提示）。正式成片仍需 16–20 步复核音轨响度。
+- **Renoise（`--sampler renoise`）**：**保持为高级可选**，暂不设为默认；后续配合少步 DMD 蒸馏权重时再做专项 A/B 对比。
 
 ### P1：免 VAE 解码与三段式精修管线调研
 - [ ] **评估 `Lakonik/pi-H3`（优先 `1.5`）+ `--dwd` / `--patch`（`--schedule pih3 --steps 2|4`）**

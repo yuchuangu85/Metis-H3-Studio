@@ -174,6 +174,11 @@ impl GenerationForm {
         if !self.family.supports_attention_tuning(self.mode) {
             options.attention = crate::model::AttentionMode::Auto;
             options.attention_int8 = false;
+            options.sampler = crate::model::SamplerMode::Euler;
+        }
+        if self.mode == Mode::ViggleSwap {
+            options.attention = crate::model::AttentionMode::Auto;
+            options.sampler = crate::model::SamplerMode::Euler;
         }
         if self.fast
             || !self.family.supports_draft_steps(self.mode)
