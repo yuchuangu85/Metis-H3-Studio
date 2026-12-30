@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 模型包",
   "guide.modelroles.ltx_gemma": "Gemma 3 12B 文本编码器",
   "guide.modelroles.fast_v2": "FastH3 8-step v2（可选完整权重）",
-  "guide.modelroles.fast_v2_desc": "FastVideo 基于 data-free DMD2 + VSA-H3（80% 稀疏、shift-video=10）蒸馏的 8 步文生音视频完整权重（约 22.13 GB，INT8 ConvRot，仅 T2VA）。预置下载供评估，暂未接入默认配方。"
+  "guide.modelroles.fast_v2_desc": "FastVideo 基于 data-free DMD2 + VSA-H3（80% 稀疏、shift-video=10）蒸馏的 8 步文生音视频完整权重（约 22.13 GB，INT8 ConvRot，仅 T2VA）。预置下载供评估，暂未接入默认配方。",
+  "models.delete_required_title": "删除必需模型文件？",
+  "models.delete_required_detail": "{name} 是必需的模型文件，删除后会影响相关功能，需要重新下载才能使用。确定删除？",
+  "models.delete_optional_title": "删除已下载的模型文件？",
+  "models.delete_optional_detail": "{name} 将从本地模型目录删除，之后可重新下载。确定删除？",
+  "models.deleted": "已删除 {name}",
+  "models.delete_error": "删除 {name} 失败：{e}",
+  "ui.ltx_pipeline": "LTX 生成管线",
+  "ui.ltx_pipeline_one_stage": "单阶段",
+  "ui.ltx_pipeline_two_stage": "两阶段",
+  "ui.ltx_pipeline_two_stages_hq": "两阶段 HQ",
+  "ui.ltx_pipeline_distilled": "蒸馏",
+  "ui.ltx_pipeline_help": "两阶段是推荐的默认生产管线；HQ 更慢但质量更高；蒸馏最快。",
+  "ui.ltx_low_ram": "低内存模式（从磁盘流式加载）",
+  "ui.ltx_refine_audio": "第二阶段精修音频",
+  "ui.ltx_negative_prompt": "反向提示词"
 }

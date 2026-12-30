@@ -73,6 +73,7 @@ pub(super) struct ModelManagerState {
     pub(super) download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
     pub(super) pending_mlx_import: Option<(crate::download::MlxModel, PathBuf)>,
     pub(super) pending_ltx_import: Option<(crate::download::LtxModel, PathBuf)>,
+    pub(super) deleting_model: bool,
 }
 
 impl Studio {
@@ -505,6 +506,7 @@ impl Studio {
                 download_review: None,
                 pending_mlx_import: None,
                 pending_ltx_import: None,
+                deleting_model: false,
                 verifying_weights: false,
                 verify_result: None,
             },
@@ -522,6 +524,7 @@ impl Studio {
                 window_frames: field(r.advanced.window, w, cx),
                 overlap: field(r.advanced.overlap, w, cx),
                 pins: field("", w, cx),
+                ltx_negative: field("", w, cx),
                 prompt: prompt(String::new(), w, cx),
                 width,
                 height,

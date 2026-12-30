@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "Paquete LTX-2.3 MLX Q8",
   "guide.modelroles.ltx_gemma": "Codificador de texto Gemma 3 12B",
   "guide.modelroles.fast_v2": "FastH3 8-step v2 (modelo completo opcional)",
-  "guide.modelroles.fast_v2_desc": "Checkpoint destilado T2VA de 8 pasos de FastVideo (22,13 GB, INT8 ConvRot, VSA-H3 80 % de dispersión, shift-video=10, solo T2VA). Disponible para descarga y prueba A/B; aún no es receta predeterminada."
+  "guide.modelroles.fast_v2_desc": "Checkpoint destilado T2VA de 8 pasos de FastVideo (22,13 GB, INT8 ConvRot, VSA-H3 80 % de dispersión, shift-video=10, solo T2VA). Disponible para descarga y prueba A/B; aún no es receta predeterminada.",
+  "models.delete_required_title": "¿Eliminar archivo de modelo requerido?",
+  "models.delete_required_detail": "{name} es un archivo de modelo requerido. Eliminarlo afectará la funcionalidad y habrá que descargarlo de nuevo. ¿Eliminar de todos modos?",
+  "models.delete_optional_title": "¿Eliminar archivo de modelo descargado?",
+  "models.delete_optional_detail": "{name} se eliminará del directorio local de modelos. Puedes descargarlo de nuevo más tarde. ¿Continuar?",
+  "models.deleted": "{name} eliminado",
+  "models.delete_error": "No se pudo eliminar {name}: {e}",
+  "ui.ltx_pipeline": "Canal de generación LTX",
+  "ui.ltx_pipeline_one_stage": "Una etapa",
+  "ui.ltx_pipeline_two_stage": "Dos etapas",
+  "ui.ltx_pipeline_two_stages_hq": "Dos etapas HQ",
+  "ui.ltx_pipeline_distilled": "Destilado",
+  "ui.ltx_pipeline_help": "Dos etapas es el valor predeterminado recomendado; HQ es más lento con mayor calidad; destilado es el más rápido.",
+  "ui.ltx_low_ram": "Poca RAM (transmitir bloques desde disco)",
+  "ui.ltx_refine_audio": "Refinar audio en la etapa 2",
+  "ui.ltx_negative_prompt": "Prompt negativo"
 }

@@ -1,3 +1,4 @@
+use super::downloads::ModelDeleteTarget;
 use super::*;
 use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
@@ -423,6 +424,8 @@ impl Studio {
             .filter(|m| m.is_file() && m.len() > 0)
             .map(|m| m.len());
         let present = size.is_some();
+        let delete_name = tr!("ui.pih3_dwd_title").to_owned();
+        let delete_required = self.form.workflow.pih3_dwd;
         let color = if present {
             theme.success
         } else {
@@ -525,6 +528,24 @@ impl Studio {
                             cx.write_to_clipboard(ClipboardItem::new_string(convert_cmd.clone()));
                             u.notify_notice(tr!("ui.copied"));
                             cx.notify();
+                        },
+                    ))
+                })
+                .when(present, |p| {
+                    p.child(btn(
+                        "delete-pih3-dwd",
+                        tr!("ui.delete_work"),
+                        false,
+                        cx,
+                        move |u, w, cx| {
+                            u.confirm_model_delete(
+                                ModelDeleteTarget::Pih3Dwd {
+                                    name: delete_name.clone(),
+                                    required: delete_required,
+                                },
+                                w,
+                                cx,
+                            )
                         },
                     ))
                 }),
@@ -1057,6 +1078,9 @@ impl Studio {
             };
             let model_id = model.id.clone();
             let use_id = model.id.clone();
+            let delete_id = model.id.clone();
+            let delete_name = model.name.clone();
+            let delete_kind = model.kind;
             grid = grid.child(
                 div()
                     .min_w_0()
@@ -1195,6 +1219,25 @@ impl Studio {
                             |u, _, cx| {
                                 u.models.downloads.cancel();
                                 cx.notify()
+                            },
+                        ))
+                    })
+                    .when(installed_files > 0 && current_progress.is_none(), |p| {
+                        p.child(btn(
+                            format!("delete-ltx-model-{}", model.id),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                u.confirm_model_delete(
+                                    ModelDeleteTarget::LtxModel {
+                                        id: delete_id.clone(),
+                                        name: delete_name.clone(),
+                                        kind: delete_kind,
+                                    },
+                                    w,
+                                    cx,
+                                )
                             },
                         ))
                     }),
@@ -1404,6 +1447,23 @@ impl Studio {
                             |u, _, cx| {
                                 u.models.downloads.cancel();
                                 cx.notify()
+                            },
+                        ))
+                    })
+                    .when(present, |p| {
+                        p.child(btn(
+                            format!("delete-ltx-file-{name}"),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                u.confirm_model_delete(
+                                    ModelDeleteTarget::LtxFile {
+                                        name: name.to_owned(),
+                                    },
+                                    w,
+                                    cx,
+                                )
                             },
                         ))
                     }),

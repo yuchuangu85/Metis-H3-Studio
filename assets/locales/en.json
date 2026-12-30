@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 Pack",
   "guide.modelroles.ltx_gemma": "Gemma 3 12B Text Encoder",
   "guide.modelroles.fast_v2": "FastH3 8-step v2 (optional full checkpoint)",
-  "guide.modelroles.fast_v2_desc": "FastVideo 8-step T2VA distilled INT8 ConvRot checkpoint (22.13 GB, data-free DMD2 + VSA-H3 80% sparsity, shift-video=10, T2VA only). Available for download and A/B testing; not yet a default recipe."
+  "guide.modelroles.fast_v2_desc": "FastVideo 8-step T2VA distilled INT8 ConvRot checkpoint (22.13 GB, data-free DMD2 + VSA-H3 80% sparsity, shift-video=10, T2VA only). Available for download and A/B testing; not yet a default recipe.",
+  "models.delete_required_title": "Delete required model file?",
+  "models.delete_required_detail": "{name} is a required model file. Deleting it will affect functionality and it will need to be downloaded again. Delete it anyway?",
+  "models.delete_optional_title": "Delete downloaded model file?",
+  "models.delete_optional_detail": "{name} will be removed from the local model directory. You can download it again later. Continue?",
+  "models.deleted": "Deleted {name}",
+  "models.delete_error": "Failed to delete {name}: {e}",
+  "ui.ltx_pipeline": "LTX Generation Pipeline",
+  "ui.ltx_pipeline_one_stage": "One-stage",
+  "ui.ltx_pipeline_two_stage": "Two-stage",
+  "ui.ltx_pipeline_two_stages_hq": "Two-stage HQ",
+  "ui.ltx_pipeline_distilled": "Distilled",
+  "ui.ltx_pipeline_help": "Two-stage is the recommended production default; HQ is slower with higher quality; Distilled is fastest.",
+  "ui.ltx_low_ram": "Low RAM (stream blocks from disk)",
+  "ui.ltx_refine_audio": "Refine audio in stage 2",
+  "ui.ltx_negative_prompt": "Negative prompt"
 }

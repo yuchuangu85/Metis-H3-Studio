@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "Пакет LTX-2.3 MLX Q8",
   "guide.modelroles.ltx_gemma": "Текстовый энкодер Gemma 3 12B",
   "guide.modelroles.fast_v2": "FastH3 8-step v2 (опциональные полные веса)",
-  "guide.modelroles.fast_v2_desc": "Дистиллированный 8-шаговый T2VA-чекпоинт FastVideo (22,13 ГБ, INT8 ConvRot, VSA-H3 80 %, shift-video=10, только T2VA). Доступен для загрузки и A/B-тестов; пока не рецепт по умолчанию."
+  "guide.modelroles.fast_v2_desc": "Дистиллированный 8-шаговый T2VA-чекпоинт FastVideo (22,13 ГБ, INT8 ConvRot, VSA-H3 80 %, shift-video=10, только T2VA). Доступен для загрузки и A/B-тестов; пока не рецепт по умолчанию.",
+  "models.delete_required_title": "Удалить обязательный файл модели?",
+  "models.delete_required_detail": "{name} — обязательный файл модели. Удаление повлияет на работу функций, файл придётся скачать заново. Всё равно удалить?",
+  "models.delete_optional_title": "Удалить загруженный файл модели?",
+  "models.delete_optional_detail": "{name} будет удалён из локального каталога моделей. Его можно скачать заново позже. Продолжить?",
+  "models.deleted": "{name} удалён",
+  "models.delete_error": "Не удалось удалить {name}: {e}",
+  "ui.ltx_pipeline": "Конвейер генерации LTX",
+  "ui.ltx_pipeline_one_stage": "Одноэтапный",
+  "ui.ltx_pipeline_two_stage": "Двухэтапный",
+  "ui.ltx_pipeline_two_stages_hq": "Двухэтапный HQ",
+  "ui.ltx_pipeline_distilled": "Дистиллированный",
+  "ui.ltx_pipeline_help": "Двухэтапный — рекомендуемый вариант по умолчанию; HQ медленнее, но качественнее; дистиллированный самый быстрый.",
+  "ui.ltx_low_ram": "Мало памяти (потоковая загрузка блоков с диска)",
+  "ui.ltx_refine_audio": "Улучшать звук на этапе 2",
+  "ui.ltx_negative_prompt": "Негативный промпт"
 }

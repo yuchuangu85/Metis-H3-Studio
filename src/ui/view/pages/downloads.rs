@@ -1,6 +1,240 @@
 use super::*;
 use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
+#[derive(Clone)]
+pub(super) enum ModelDeleteTarget {
+    Weight {
+        path: &'static str,
+        name: String,
+        required: bool,
+    },
+    Pih3Dwd {
+        name: String,
+        required: bool,
+    },
+    LtxModel {
+        id: String,
+        name: String,
+        kind: crate::download::LtxModelKind,
+    },
+    LtxFile {
+        name: String,
+    },
+    MlxModel {
+        id: String,
+        name: String,
+    },
+    Lora {
+        id: String,
+        name: String,
+    },
+}
+
+impl ModelDeleteTarget {
+    fn required(&self) -> bool {
+        match self {
+            Self::Weight { required, .. } | Self::Pih3Dwd { required, .. } => *required,
+            Self::LtxModel { kind, .. } => *kind == crate::download::LtxModelKind::Pack,
+            Self::LtxFile { .. } => true,
+            Self::MlxModel { .. } | Self::Lora { .. } => false,
+        }
+    }
+
+    fn display_name(&self) -> &str {
+        match self {
+            Self::Weight { name, .. }
+            | Self::Pih3Dwd { name, .. }
+            | Self::LtxModel { name, .. }
+            | Self::LtxFile { name }
+            | Self::MlxModel { name, .. }
+            | Self::Lora { name, .. } => name,
+        }
+    }
+}
+
+struct ModelDeletePlan {
+    root: PathBuf,
+    relative: Vec<String>,
+    absolute: Vec<PathBuf>,
+}
+
+impl ModelDeletePlan {
+    fn execute(self) -> Result<(), String> {
+        for relative in &self.relative {
+            crate::download::remove_model_entry(&self.root, relative)?;
+        }
+        for path in &self.absolute {
+            crate::download::remove_path(path)?;
+        }
+        Ok(())
+    }
+}
+
+impl Studio {
+    pub(super) fn confirm_model_delete(
+        &mut self,
+        target: ModelDeleteTarget,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.models.deleting_model {
+            return;
+        }
+        let name = target.display_name().to_owned();
+        let (title, detail) = if target.required() {
+            (
+                tr!("models.delete_required_title").to_string(),
+                tr!("models.delete_required_detail", @name = name.clone()),
+            )
+        } else {
+            (
+                tr!("models.delete_optional_title").to_string(),
+                tr!("models.delete_optional_detail", @name = name.clone()),
+            )
+        };
+        let mut relatives = Vec::new();
+        let mut absolute = Vec::new();
+        match &target {
+            ModelDeleteTarget::Weight { path, .. } => relatives.push((*path).to_owned()),
+            ModelDeleteTarget::Pih3Dwd { .. } => relatives.push(backend::PIH3_DWD.to_owned()),
+            ModelDeleteTarget::LtxModel { id, .. } => relatives.push(format!("ltx/{id}")),
+            ModelDeleteTarget::LtxFile { name: file } => {
+                if !crate::ltx::REQUIRED_WEIGHTS.contains(&file.as_str())
+                    || !self.settings.ltx.model.is_absolute()
+                {
+                    self.notify_error(tr!(
+                        "models.delete_error",
+                        @name = name,
+                        @e = tr!("download.01")
+                    ));
+                    cx.notify();
+                    return;
+                }
+                absolute.push(self.settings.ltx.model.join(file));
+            }
+            ModelDeleteTarget::MlxModel { id, .. } => relatives.push(format!("mlx/{id}")),
+            ModelDeleteTarget::Lora { id, .. } => {
+                let files: Vec<String> = crate::download::lora_models()
+                    .into_iter()
+                    .filter(|model| model.id == *id)
+                    .flat_map(|model| model.files.into_iter().map(|file| file.path))
+                    .collect();
+                if files.is_empty() {
+                    self.notify_error(tr!(
+                        "models.delete_error",
+                        @name = name,
+                        @e = tr!("download.02", @name = id)
+                    ));
+                    cx.notify();
+                    return;
+                }
+                relatives.extend(files);
+            }
+        }
+        if relatives.is_empty() && absolute.is_empty() {
+            return;
+        }
+        self.models.deleting_model = true;
+        let choice = w.prompt(
+            PromptLevel::Warning,
+            &title,
+            Some(&detail),
+            &[
+                PromptButton::cancel(tr!("common.cancel")),
+                PromptButton::new(tr!("ui.delete_work")),
+            ],
+            cx,
+        );
+        let plan = ModelDeletePlan {
+            root: self.settings.models.clone(),
+            relative: relatives,
+            absolute,
+        };
+        let target_for_update = target;
+        cx.spawn(async move |this, cx| {
+            let result = if choice.await == Ok(1) {
+                Some(
+                    cx.background_executor()
+                        .spawn(async move { plan.execute() })
+                        .await,
+                )
+            } else {
+                None
+            };
+            let _ = this.update(cx, move |u, cx| {
+                u.models.deleting_model = false;
+                if let Some(result) = result {
+                    match result {
+                        Ok(()) => {
+                            u.after_model_deleted(&target_for_update, cx);
+                            u.notify_notice(tr!("models.deleted", @name = name));
+                        }
+                        Err(e) => {
+                            u.notify_error(tr!("models.delete_error", @name = name, @e = e));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn after_model_deleted(&mut self, target: &ModelDeleteTarget, cx: &mut Context<Self>) {
+        self.models.refresh_patch = true;
+        match target {
+            ModelDeleteTarget::Weight { .. }
+            | ModelDeleteTarget::Pih3Dwd { .. }
+            | ModelDeleteTarget::LtxFile { .. } => {}
+            ModelDeleteTarget::LtxModel { id, kind, .. } => {
+                let dir = self.settings.models.join("ltx").join(id);
+                let mut changed = false;
+                match kind {
+                    crate::download::LtxModelKind::Pack if self.settings.ltx.model == dir => {
+                        self.settings.ltx.model = PathBuf::new();
+                        changed = true;
+                    }
+                    crate::download::LtxModelKind::TextEncoder
+                        if self.settings.ltx.text_encoder == dir =>
+                    {
+                        self.settings.ltx.text_encoder = PathBuf::new();
+                        changed = true;
+                    }
+                    _ => {}
+                }
+                if changed {
+                    self.persist_settings(cx);
+                }
+            }
+            ModelDeleteTarget::MlxModel { id, .. } => {
+                let dir = self.settings.models.join("mlx").join(id);
+                if self.form.workflow.weights.as_deref() == Some(dir.as_path()) {
+                    self.form.workflow.weights = None;
+                }
+            }
+            ModelDeleteTarget::Lora { id, .. } => {
+                let removed: Vec<PathBuf> = crate::download::lora_models()
+                    .into_iter()
+                    .filter(|model| model.id == *id)
+                    .flat_map(|model| {
+                        model
+                            .files
+                            .into_iter()
+                            .map(|file| self.settings.models.join(file.path))
+                    })
+                    .collect();
+                if let Some(current) = &self.form.lora
+                    && removed.contains(current)
+                {
+                    self.form.lora = None;
+                    self.form.lora_enabled = false;
+                }
+            }
+        }
+    }
+}
+
 impl Studio {
     pub(super) fn download_lora(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(model) = crate::download::lora_models()

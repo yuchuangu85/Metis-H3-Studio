@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 팩",
   "guide.modelroles.ltx_gemma": "Gemma 3 12B 텍스트 인코더",
   "guide.modelroles.fast_v2": "FastH3 8-step v2 (선택 전체 가중치)",
-  "guide.modelroles.fast_v2_desc": "FastVideo의 8스텝 T2VA 증류 INT8 ConvRot 체크포인트(약 22.13 GB, VSA-H3 80% 희소, shift-video=10, T2VA 전용). A/B 테스트용 다운로드 지원, 기본 레시피에는 아직 미포함."
+  "guide.modelroles.fast_v2_desc": "FastVideo의 8스텝 T2VA 증류 INT8 ConvRot 체크포인트(약 22.13 GB, VSA-H3 80% 희소, shift-video=10, T2VA 전용). A/B 테스트용 다운로드 지원, 기본 레시피에는 아직 미포함.",
+  "models.delete_required_title": "필수 모델 파일을 삭제하시겠습니까?",
+  "models.delete_required_detail": "{name}은(는) 필수 모델 파일입니다. 삭제하면 기능에 영향을 주며 다시 다운로드해야 합니다. 삭제하시겠습니까?",
+  "models.delete_optional_title": "다운로드한 모델 파일을 삭제하시겠습니까?",
+  "models.delete_optional_detail": "{name}을(를) 로컬 모델 디렉터리에서 삭제합니다. 나중에 다시 다운로드할 수 있습니다. 계속하시겠습니까?",
+  "models.deleted": "{name}을(를) 삭제했습니다",
+  "models.delete_error": "{name} 삭제 실패: {e}",
+  "ui.ltx_pipeline": "LTX 생성 파이프라인",
+  "ui.ltx_pipeline_one_stage": "1단계",
+  "ui.ltx_pipeline_two_stage": "2단계",
+  "ui.ltx_pipeline_two_stages_hq": "2단계 HQ",
+  "ui.ltx_pipeline_distilled": "증류",
+  "ui.ltx_pipeline_help": "2단계는 권장 기본 프로덕션 파이프라인입니다. HQ는 더 느리지만 품질이 높고, 증류는 가장 빠릅니다.",
+  "ui.ltx_low_ram": "저메모리(디스크에서 블록 스트리밍)",
+  "ui.ltx_refine_audio": "2단계에서 오디오 정제",
+  "ui.ltx_negative_prompt": "부정 프롬프트"
 }

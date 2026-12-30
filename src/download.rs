@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::{
     fs::{self, File},
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
@@ -257,6 +257,38 @@ pub fn plan_entries(root: &Path, files: &[Entry]) -> Result<Vec<Entry>, String> 
         needs.push(entry.clone());
     }
     Ok(needs)
+}
+
+fn model_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(relative);
+    if !root.is_absolute()
+        || rel.is_absolute()
+        || rel.components().next().is_none()
+        || rel
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(tr!("download.01").into());
+    }
+    Ok(root.join(rel))
+}
+
+/// Delete a catalog file or model directory, refusing paths outside `root`.
+pub fn remove_model_entry(root: &Path, relative: &str) -> Result<(), String> {
+    remove_path(&model_path(root, relative)?)
+}
+
+/// Delete a concrete file or directory (already resolved by the caller).
+pub fn remove_path(path: &Path) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err(tr!("download.01").into());
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path).map_err(|e| e.to_string()),
+        Ok(_) => fs::remove_file(path).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 fn require_missing(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
@@ -932,6 +964,28 @@ mod tests {
             .set_len(6_344_495_512)
             .unwrap();
         assert!(resolve_ltx_pack(&models, &shared_only, false).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn removing_model_entries_stays_inside_the_model_root() {
+        let root = std::env::temp_dir().join(format!("metis-model-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let models = root.join("models");
+        fs::create_dir_all(models.join("ltx/pack")).unwrap();
+        fs::write(models.join("file.bin"), b"x").unwrap();
+        fs::write(models.join("ltx/pack/weight.bin"), b"x").unwrap();
+        let outside = root.join("keep.txt");
+        fs::write(&outside, b"x").unwrap();
+
+        assert!(remove_model_entry(&models, "../keep.txt").is_err());
+        assert!(remove_model_entry(&models, "/etc/passwd").is_err());
+        remove_model_entry(&models, "file.bin").unwrap();
+        assert!(!models.join("file.bin").exists());
+        remove_model_entry(&models, "ltx/pack").unwrap();
+        assert!(!models.join("ltx/pack").exists());
+        remove_model_entry(&models, "missing.bin").unwrap();
+        assert!(outside.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 

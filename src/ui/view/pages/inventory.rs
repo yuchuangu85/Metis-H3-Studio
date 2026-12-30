@@ -1,3 +1,4 @@
+use super::downloads::ModelDeleteTarget;
 use super::*;
 use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
@@ -96,6 +97,7 @@ impl Studio {
             let path = *path;
             let is_required = required.contains(&path);
             let name = weight_display_name(path);
+            let delete_name = name.clone();
             let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
             let present = size.is_some();
             let current_progress = progress.as_ref().filter(|p| p.path == path);
@@ -245,6 +247,25 @@ impl Studio {
                                 cx.notify()
                             },
                         ))
+                    })
+                    .when(present, |p| {
+                        p.child(btn(
+                            format!("delete-weight-{path}"),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                u.confirm_model_delete(
+                                    ModelDeleteTarget::Weight {
+                                        path,
+                                        name: delete_name.clone(),
+                                        required: is_required,
+                                    },
+                                    w,
+                                    cx,
+                                )
+                            },
+                        ))
                     }),
             );
         }
@@ -329,6 +350,8 @@ impl Studio {
                 theme.muted_foreground
             };
             let model_id = model.id.clone();
+            let delete_id = model.id.clone();
+            let delete_name = model.name.clone();
             grid = grid.child(
                 div()
                     .min_w_0()
@@ -445,6 +468,24 @@ impl Studio {
                                 cx.notify()
                             },
                         ))
+                    })
+                    .when(installed_files > 0 && current_progress.is_none(), |p| {
+                        p.child(btn(
+                            format!("delete-model-{}", model.id),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                u.confirm_model_delete(
+                                    ModelDeleteTarget::MlxModel {
+                                        id: delete_id.clone(),
+                                        name: delete_name.clone(),
+                                    },
+                                    w,
+                                    cx,
+                                )
+                            },
+                        ))
                     }),
             );
         }
@@ -538,6 +579,8 @@ impl Studio {
                 theme.muted_foreground
             };
             let model_id = model.id.clone();
+            let delete_id = model.id.clone();
+            let delete_name = model.name.clone();
             grid = grid.child(
                 div()
                     .min_w_0()
@@ -653,6 +696,24 @@ impl Studio {
                             |u, _, cx| {
                                 u.models.downloads.cancel();
                                 cx.notify()
+                            },
+                        ))
+                    })
+                    .when(ready, |p| {
+                        p.child(btn(
+                            format!("delete-lora-{}", model.id),
+                            tr!("ui.delete_work"),
+                            false,
+                            cx,
+                            move |u, w, cx| {
+                                u.confirm_model_delete(
+                                    ModelDeleteTarget::Lora {
+                                        id: delete_id.clone(),
+                                        name: delete_name.clone(),
+                                    },
+                                    w,
+                                    cx,
+                                )
                             },
                         ))
                     }),

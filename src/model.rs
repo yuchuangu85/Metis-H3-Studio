@@ -137,6 +137,19 @@ fn is_default_sampler(sampler: &SamplerMode) -> bool {
     *sampler == SamplerMode::Euler
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LtxPipeline {
+    #[default]
+    OneStage,
+    TwoStage,
+    TwoStagesHq,
+    Distilled,
+}
+
+fn is_default_ltx_pipeline(pipeline: &LtxPipeline) -> bool {
+    *pipeline == LtxPipeline::OneStage
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -189,6 +202,17 @@ pub struct Options {
     /// Use the converted pi-H3 1.5 4-step DWD patch (`--schedule pih3 --dwd ...`, no Video VAE).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pih3_dwd: bool,
+    /// LTX-Video pipeline: one-stage is the historic default; two-stage/HQ/distilled
+    /// map to the corresponding ltx-2-mlx generate flags.
+    #[serde(default, skip_serializing_if = "is_default_ltx_pipeline")]
+    pub ltx_pipeline: LtxPipeline,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ltx_low_ram: bool,
+    /// Only valid for the two-stage pipeline (`--refine-audio`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ltx_refine_audio: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ltx_negative_prompt: String,
 }
 
 impl Default for Options {
@@ -227,6 +251,10 @@ impl Default for Options {
             extra_loras: vec![],
             outpaint: false,
             pih3_dwd: false,
+            ltx_pipeline: LtxPipeline::OneStage,
+            ltx_low_ram: false,
+            ltx_refine_audio: false,
+            ltx_negative_prompt: String::new(),
         }
     }
 }
@@ -359,5 +387,32 @@ mod tests {
         assert_eq!(saved["advanced"]["pih3_dwd"], true);
         let loaded: Request = serde_json::from_value(saved).unwrap();
         assert!(loaded.advanced.pih3_dwd);
+    }
+
+    #[test]
+    fn ltx_pipeline_options_default_off_and_round_trip() {
+        let r = Request::default();
+        let saved = serde_json::to_value(&r).unwrap();
+        assert!(saved["advanced"].get("ltx_pipeline").is_none());
+        assert!(saved["advanced"].get("ltx_low_ram").is_none());
+        assert!(saved["advanced"].get("ltx_refine_audio").is_none());
+        assert!(saved["advanced"].get("ltx_negative_prompt").is_none());
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.advanced.ltx_pipeline, LtxPipeline::OneStage);
+        assert!(!loaded.advanced.ltx_low_ram);
+        assert!(!loaded.advanced.ltx_refine_audio);
+        assert!(loaded.advanced.ltx_negative_prompt.is_empty());
+
+        let mut tuned = r;
+        tuned.advanced.ltx_pipeline = LtxPipeline::TwoStage;
+        tuned.advanced.ltx_low_ram = true;
+        tuned.advanced.ltx_refine_audio = true;
+        tuned.advanced.ltx_negative_prompt = "blurry".into();
+        let saved = serde_json::to_value(&tuned).unwrap();
+        let loaded: Request = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.advanced.ltx_pipeline, LtxPipeline::TwoStage);
+        assert!(loaded.advanced.ltx_low_ram);
+        assert!(loaded.advanced.ltx_refine_audio);
+        assert_eq!(loaded.advanced.ltx_negative_prompt, "blurry");
     }
 }

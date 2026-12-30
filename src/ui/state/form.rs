@@ -62,6 +62,7 @@ pub(in crate::ui) struct GenerationForm {
     pub(in crate::ui) window_frames: Entity<InputState>,
     pub(in crate::ui) overlap: Entity<InputState>,
     pub(in crate::ui) pins: Entity<InputState>,
+    pub(in crate::ui) ltx_negative: Entity<InputState>,
     pub(in crate::ui) prompt: Entity<TextareaState>,
     pub(in crate::ui) width: Entity<InputState>,
     pub(in crate::ui) height: Entity<InputState>,
@@ -139,6 +140,20 @@ impl GenerationForm {
             });
         }
         let mut options = self.workflow.clone();
+        if self.family == ModelFamily::LtxVideo {
+            options.ltx_negative_prompt = self.ltx_negative.read(cx).value().trim().to_owned();
+            if options.ltx_pipeline != crate::model::LtxPipeline::TwoStage {
+                options.ltx_refine_audio = false;
+            }
+            if options.ltx_pipeline == crate::model::LtxPipeline::Distilled {
+                options.ltx_negative_prompt.clear();
+            }
+        } else {
+            options.ltx_pipeline = crate::model::LtxPipeline::OneStage;
+            options.ltx_low_ram = false;
+            options.ltx_refine_audio = false;
+            options.ltx_negative_prompt.clear();
+        }
         if !self.supports_duration() {
             options.duration_seconds = None;
         }
@@ -1118,6 +1133,7 @@ impl Studio {
         }
         self.form.window_frames = field(r.advanced.window, w, cx);
         self.form.overlap = field(r.advanced.overlap, w, cx);
+        self.form.ltx_negative = field(&r.advanced.ltx_negative_prompt, w, cx);
         self.models.download_review = None;
         self.form.fast = r.fast;
         let recipe = if r.advanced.pih3_dwd {

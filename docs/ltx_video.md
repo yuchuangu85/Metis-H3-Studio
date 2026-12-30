@@ -10,7 +10,7 @@
 - 该 Python/MLX 运行器**不随 App 打包**；模型权重可在「引擎与模型 → LTX-Video」页面下载（`ltx-2.3-mlx-q4`、`ltx-2.3-mlx-q8`、`gemma-3-12b-it-4bit`），也可在「引擎与模型 → 路径配置」手动选择本地目录。
 - 权重是 LTX-2 Community License（含收入门槛与非竞争条款）的衍生物；使用或分发
   前请阅读 https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2 。
-- 当前只接了 **文生视频 / 首尾帧** 两种生成方式（均支持 **时长预设** 与 **MLX 后置超分 RelayVSR / SeedVR2**，文生视频还支持 **时间段脚本**）；其余 H3 模式（多模态参考、H3 生图、
+- 当前接了 **文生视频 / 首尾帧** 两种生成方式（均支持 **时长预设**、**One-stage / Two-stage / Two-stage HQ / Distilled 管线**、`--low-ram` 与 **MLX 后置超分 RelayVSR / SeedVR2**，文生视频还支持 **时间段脚本**）；CFG 管线支持 **反向提示词**，Two-stage 支持 **第二阶段音频精修**。其余 H3 模式（多模态参考、H3 生图、
   重绘/Viggle、长片、RefMod）保持 H3 专属。
 
 ## 首次准备（手动）
@@ -70,13 +70,18 @@ hf download mlx-community/gemma-3-12b-it-4bit \
 - 单镜头时长预设上限为 42 秒（约 1025 帧）；45 秒及以上的预设会禁用，校验也会拒绝单镜头超限。时间段脚本的总时长可超过 42 秒，但每个镜头都必须不超过 42 秒。
 - 时间段脚本逐镜头调用外部 `ltx-2-mlx` runner，当前没有常驻会话，镜头较多时会重复承担模型加载开销。
 - 调用：`ltx-2-mlx generate --prompt … --model <包目录> --width … --height …
-  --frames … --frame-rate 24 --seed … --one-stage --steps … --output …`；
+  --frames … --frame-rate 24 --seed … --output …`；
   首尾帧用 `--image <路径> 0 1.0 guide` / `--image <路径> last 1.0 guide`，
   文本编码器目录通过 `--gemma` 传入。
+- 管线：单阶段传 `--one-stage --steps N`；两阶段传 `--two-stage --stage1-steps N`；
+  HQ 传 `--two-stages-hq --stage1-steps N`；蒸馏传 `--distilled --stage1-steps N`。
+  低内存模式追加 `--low-ram`；Two-stage 可追加 `--refine-audio`；CFG 管线（非蒸馏）
+  可在 UI 填写反向提示词，通过 `--negative-prompt` 传入。旧请求/旧配置没有这些字段时
+  按 One-stage 默认值解析。
 - 产物：24 fps、带模型联合生成音频的 MP4，仍走原有的产物验收（尺寸/帧数/帧率/音轨）
   与队列发布流程。
 
 ## 尚未接入
 
-- **参数透传扩展点**：LTX 的蒸馏/两阶段、HQ、DFR、extend/retake、a2v、IC-LoRA、LoRA、`--low-ram`、tile 等运行时开关尚未接入；待本机确认 `ltx-2-mlx` CLI 参数后，只需在 `src/ltx.rs` 的 `validate()` 与 `command()` 中扩展对应映射即可。
+- **参数透传扩展点**：LTX 的 DFR、extend/retake、a2v、IC-LoRA、LoRA、tile、Prompt Relay、2.5 自动时长等运行时能力尚未接入；待本机确认 `ltx-2-mlx` CLI 参数后，只需在 `src/ltx.rs` 的 `validate()` 与 `command()` 中扩展对应映射即可。
 - 以上任何一项未接入时，UI 会隐藏对应控件或校验直接拒绝，不会把 H3 的选项传给 LTX。

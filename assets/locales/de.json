@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8-Paket",
   "guide.modelroles.ltx_gemma": "Gemma 3 12B Textencoder",
   "guide.modelroles.fast_v2": "FastH3 8-step v2 (optionales Vollmodell)",
-  "guide.modelroles.fast_v2_desc": "Destillierter 8-Schritte-T2VA-Checkpoint von FastVideo (22,13 GB, INT8 ConvRot, VSA-H3 80 % Sparsity, shift-video=10, nur T2VA). Zum Download und A/B-Test; noch kein Standardrezept."
+  "guide.modelroles.fast_v2_desc": "Destillierter 8-Schritte-T2VA-Checkpoint von FastVideo (22,13 GB, INT8 ConvRot, VSA-H3 80 % Sparsity, shift-video=10, nur T2VA). Zum Download und A/B-Test; noch kein Standardrezept.",
+  "models.delete_required_title": "Erforderliche Modelldatei löschen?",
+  "models.delete_required_detail": "{name} ist eine erforderliche Modelldatei. Beim Löschen werden Funktionen beeinträchtigt und die Datei muss erneut heruntergeladen werden. Trotzdem löschen?",
+  "models.delete_optional_title": "Heruntergeladene Modelldatei löschen?",
+  "models.delete_optional_detail": "{name} wird aus dem lokalen Modellverzeichnis entfernt. Sie kann später erneut heruntergeladen werden. Fortfahren?",
+  "models.deleted": "{name} gelöscht",
+  "models.delete_error": "Löschen von {name} fehlgeschlagen: {e}",
+  "ui.ltx_pipeline": "LTX-Generierungspipeline",
+  "ui.ltx_pipeline_one_stage": "Einphasig",
+  "ui.ltx_pipeline_two_stage": "Zweiphasig",
+  "ui.ltx_pipeline_two_stages_hq": "Zweiphasig HQ",
+  "ui.ltx_pipeline_distilled": "Destilliert",
+  "ui.ltx_pipeline_help": "Zweiphasig ist die empfohlene Produktionsvorgabe; HQ ist langsamer mit höherer Qualität; destilliert ist am schnellsten.",
+  "ui.ltx_low_ram": "Wenig RAM (Blöcke von der Festplatte streamen)",
+  "ui.ltx_refine_audio": "Audio in Phase 2 verfeinern",
+  "ui.ltx_negative_prompt": "Negativer Prompt"
 }

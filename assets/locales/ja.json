@@ -905,5 +905,20 @@
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 パック",
   "guide.modelroles.ltx_gemma": "Gemma 3 12B テキストエンコーダー",
   "guide.modelroles.fast_v2": "FastH3 8-step v2（任意フル重み）",
-  "guide.modelroles.fast_v2_desc": "FastVideo による 8 ステップ T2VA 蒸留 INT8 ConvRot チェックポイント（約 22.13 GB、VSA-H3 80% スパース、shift-video=10、T2VA 専用）。評価用ダウンロード対応（既定レシピ未登録）。"
+  "guide.modelroles.fast_v2_desc": "FastVideo による 8 ステップ T2VA 蒸留 INT8 ConvRot チェックポイント（約 22.13 GB、VSA-H3 80% スパース、shift-video=10、T2VA 専用）。評価用ダウンロード対応（既定レシピ未登録）。",
+  "models.delete_required_title": "必須モデルファイルを削除しますか？",
+  "models.delete_required_detail": "{name} は必須のモデルファイルです。削除すると機能に影響し、再度ダウンロードが必要になります。削除しますか？",
+  "models.delete_optional_title": "ダウンロード済みのモデルファイルを削除しますか？",
+  "models.delete_optional_detail": "{name} をローカルのモデルディレクトリから削除します。後で再ダウンロードできます。続行しますか？",
+  "models.deleted": "{name} を削除しました",
+  "models.delete_error": "{name} の削除に失敗しました: {e}",
+  "ui.ltx_pipeline": "LTX 生成パイプライン",
+  "ui.ltx_pipeline_one_stage": "ワンステージ",
+  "ui.ltx_pipeline_two_stage": "ツーステージ",
+  "ui.ltx_pipeline_two_stages_hq": "ツーステージ HQ",
+  "ui.ltx_pipeline_distilled": "蒸留",
+  "ui.ltx_pipeline_help": "ツーステージは推奨の本番デフォルトです。HQ はより高品質で低速、蒸留は最速です。",
+  "ui.ltx_low_ram": "低メモリ（ディスクからブロックをストリーム）",
+  "ui.ltx_refine_audio": "ステージ 2 で音声をリファイン",
+  "ui.ltx_negative_prompt": "ネガティブプロンプト"
 }

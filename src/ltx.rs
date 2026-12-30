@@ -3,11 +3,11 @@
 //! The studio does not bundle the Python runner or its weights. A request in the
 //! `LtxVideo` family is handed to the configured `ltx-2-mlx generate` command,
 //! which writes a 24 fps MP4 with the model's jointly generated audio.
-//! Only text-to-video and first/last-frame conditioning are wired up: they map
-//! directly onto the runner's `--one-stage` pipeline.
+//! Text-to-video and first/last-frame conditioning are wired up across the
+//! runner's one-stage, two-stage, two-stage HQ and distilled pipelines.
 use crate::{
     backend,
-    model::{Mode, ModelFamily, Request, Settings},
+    model::{LtxPipeline, Mode, ModelFamily, Request, Settings},
     timed, timeline,
     tools::{
         audio_filter, delivery_video_filter, execute, ffmpeg, inspect, local_tool, video_input,
@@ -72,6 +72,18 @@ pub fn validate(r: &Request) -> Result<(), String> {
     }
     if r.fast || (r.lora_enabled && r.lora.is_some()) || !r.advanced.extra_loras.is_empty() {
         return Err(tr!("ltx.unsupported_option").into());
+    }
+    if r.advanced.ltx_refine_audio && r.advanced.ltx_pipeline != LtxPipeline::TwoStage {
+        return Err(tr!("ltx.unsupported_option").into());
+    }
+    if r.advanced.ltx_pipeline == LtxPipeline::Distilled
+        && !r.advanced.ltx_negative_prompt.trim().is_empty()
+    {
+        return Err(tr!("ltx.unsupported_option").into());
+    }
+    if r.advanced.ltx_negative_prompt.contains('\0') || r.advanced.ltx_negative_prompt.len() > 65536
+    {
+        return Err(tr!("backend.23").into());
     }
     if let Some(post) = r.advanced.post_upscale
         && (!post.upscale() || !r.mode.supports_post_upscale())
@@ -188,10 +200,36 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
         .arg("--frame-rate")
         .arg(FRAME_RATE.to_string())
         .arg("--seed")
-        .arg(r.seed.to_string())
-        .arg("--one-stage")
-        .arg("--steps")
-        .arg(r.steps.to_string());
+        .arg(r.seed.to_string());
+    match r.advanced.ltx_pipeline {
+        LtxPipeline::OneStage => {
+            c.args(["--one-stage", "--steps"]).arg(r.steps.to_string());
+        }
+        LtxPipeline::TwoStage => {
+            c.args(["--two-stage", "--stage1-steps"])
+                .arg(r.steps.to_string());
+        }
+        LtxPipeline::TwoStagesHq => {
+            c.args(["--two-stages-hq", "--stage1-steps"])
+                .arg(r.steps.to_string());
+        }
+        LtxPipeline::Distilled => {
+            c.args(["--distilled", "--stage1-steps"])
+                .arg(r.steps.to_string());
+        }
+    }
+    if r.advanced.ltx_low_ram {
+        c.arg("--low-ram");
+    }
+    if r.advanced.ltx_refine_audio {
+        c.arg("--refine-audio");
+    }
+    if r.advanced.ltx_pipeline != LtxPipeline::Distilled
+        && !r.advanced.ltx_negative_prompt.trim().is_empty()
+    {
+        c.arg("--negative-prompt")
+            .arg(r.advanced.ltx_negative_prompt.trim());
+    }
     if !s.ltx.text_encoder.as_os_str().is_empty() {
         c.arg("--gemma").arg(&s.ltx.text_encoder);
     }
@@ -454,6 +492,58 @@ mod tests {
             args.windows(4)
                 .any(|p| { p[0] == "--image" && p[1] == last.to_string_lossy() && p[2] == "last" })
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pipeline_flags_map_to_runner_options() {
+        let dir = root("pipeline");
+        let s = settings(&dir);
+        for (pipeline, flag, step_flag) in [
+            (LtxPipeline::OneStage, "--one-stage", "--steps"),
+            (LtxPipeline::TwoStage, "--two-stage", "--stage1-steps"),
+            (
+                LtxPipeline::TwoStagesHq,
+                "--two-stages-hq",
+                "--stage1-steps",
+            ),
+            (LtxPipeline::Distilled, "--distilled", "--stage1-steps"),
+        ] {
+            let mut r = request();
+            r.steps = 12;
+            r.advanced.ltx_pipeline = pipeline;
+            r.advanced.ltx_low_ram = true;
+            r.advanced.ltx_refine_audio = pipeline == LtxPipeline::TwoStage;
+            r.advanced.ltx_negative_prompt = if pipeline == LtxPipeline::Distilled {
+                String::new()
+            } else {
+                "blurry".into()
+            };
+            assert!(validate(&r).is_ok(), "{pipeline:?}");
+            let args: Vec<_> = command(&s, &r, Path::new("out.mp4"))
+                .unwrap()
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            assert!(args.iter().any(|a| a == flag), "{pipeline:?} {args:?}");
+            assert!(args.windows(2).any(|p| p[0] == step_flag && p[1] == "12"));
+            assert!(args.iter().any(|a| a == "--low-ram"));
+            assert_eq!(
+                args.iter().any(|a| a == "--refine-audio"),
+                pipeline == LtxPipeline::TwoStage
+            );
+            assert_eq!(
+                args.iter().any(|a| a == "--negative-prompt"),
+                pipeline != LtxPipeline::Distilled
+            );
+        }
+        let mut r = request();
+        r.advanced.ltx_refine_audio = true;
+        assert!(validate(&r).is_err());
+        let mut r = request();
+        r.advanced.ltx_pipeline = LtxPipeline::Distilled;
+        r.advanced.ltx_negative_prompt = "bad".into();
+        assert!(validate(&r).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 
