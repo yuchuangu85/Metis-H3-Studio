@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "pi-H3 1.5 DWD Patch (4-step, no VAE)",
   "ui.pih3_dwd_desc": "Pre-quantized INT8 ConvRot no-VAE patch (~14x faster decoding via DWD Pixel Refiner, no pseudo-subtitles). Supports single-window T2VA / First-Last up to 5 s (FL2VA, Euler, 4 steps).",
   "ui.pih3_dwd_needs_convert": "Convert locally",
-  "ui.pih3_dwd_copy_cmd": "Copy command"
+  "ui.pih3_dwd_copy_cmd": "Copy command",
+  "guide.tuning.pih3_dwd": "Fastest High-Quality Short Clips: pi-H3 1.5 DWD (4-step, no VAE)",
+  "guide.tuning.pih3_dwd_desc": "In MiniMax H3 Text-to-Video or First/Last Frame, pick pi-H3 1.5 DWD (4-step, no VAE) in the Recipe menu. It sets 4 steps, Euler, <=5 s / <=124 frames, and skips the Video VAE (~14x faster decoding, no pseudo-subtitles, full audio). Mutually exclusive with LoRA, Veda-Sparse, Renoise, draft upscale, and multi-window joint denoising.",
+  "guide.tuning.latent_upscaler": "Neural Latent Upscaler (Auto-Enhances Draft Sampling)",
+  "guide.tuning.latent_upscaler_desc": "Install the 3D neural latent upscaler (~0.69 GB, Apache-2.0) under Engine & Models -> MiniMax H3. Whenever Fast High-Quality Preset or Two-Stage Draft Upscale is enabled, it automatically replaces bilinear interpolation with only ~2-3 s overhead and crisper faces/textures.",
+  "guide.tuning.veda": "Veda-Sparse Learned Sparse Attention",
+  "guide.tuning.veda_desc": "Install the predictor (~0.28 GB) and toggle Veda-Sparse Attention under Advanced (mutually exclusive with Sol-Attn). Recommended only for 16:9 text-to-video at >=896x512; smaller or non-16:9 canvases may show tile seams.",
+  "guide.tuning.renoise": "Renoise Sampler (DMD Advanced Option)",
+  "guide.tuning.renoise_desc": "Toggle Renoise Sampler (DMD) under Advanced to pass --sampler renoise (hidden for ViggleSwap and pi-H3 1.5 DWD). Intended for few-step DMD distilled weights; keep off by default for base weights.",
+  "guide.modelroles.pih3_dwd": "pi-H3 1.5 DWD Patch",
+  "guide.modelroles.pih3_dwd_desc": "Optional pre-quantized INT8 ConvRot no-VAE patch (~2.0 GB, converted locally via pih3_patch.py) at patches/pi_h3_1_5_4step_dwd_patch.safetensors for 4-step <=5 s single-window T2VA / First-Last.",
+  "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 Pack",
+  "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 Pack",
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B Text Encoder"
 }

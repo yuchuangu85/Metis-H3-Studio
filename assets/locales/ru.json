@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "Патч pi-H3 1.5 DWD (4 шага, без VAE)",
   "ui.pih3_dwd_desc": "Предквантованный патч INT8 ConvRot без VAE (декодирование ~14× быстрее через DWD Pixel Refiner). Только T2VA / первый-последний кадр ≤5 с (FL2VA, Euler, 4 шага).",
   "ui.pih3_dwd_needs_convert": "Нужна конвертация",
-  "ui.pih3_dwd_copy_cmd": "Копировать команду"
+  "ui.pih3_dwd_copy_cmd": "Копировать команду",
+  "guide.tuning.pih3_dwd": "Самые быстрые короткие клипы: pi-H3 1.5 DWD (4 шага, без VAE)",
+  "guide.tuning.pih3_dwd_desc": "В MiniMax H3 (текст→видео / первый-последний кадр) выберите pi-H3 1.5 DWD в меню рецепта. Ставит 4 шага, Euler, <=5 с / <=124 кадра и пропускает Video VAE (декодирование ~14× быстрее). Несовместимо с LoRA, Veda, Renoise, черновым режимом и совместным окном.",
+  "guide.tuning.latent_upscaler": "Нейросетевой латентный апскейлер",
+  "guide.tuning.latent_upscaler_desc": "После загрузки (~0,69 ГБ, Apache-2.0) в «Движок и модели → MiniMax H3» автоматически заменяет билинейную интерполяцию в черновом режиме (+2-3 с, чётче лица и текстуры).",
+  "guide.tuning.veda": "Разреженное внимание Veda-Sparse",
+  "guide.tuning.veda_desc": "После загрузки предиктора (~0,28 ГБ) включается в разделе «Дополнительно» (взаимоисключающе с Sol-Attn). Рекомендуется только для текст→видео 16:9 >=896×512.",
+  "guide.tuning.renoise": "Сэмплер Renoise (DMD)",
+  "guide.tuning.renoise_desc": "Включает --sampler renoise в разделе «Дополнительно» (скрыт для ViggleSwap и pi-H3 DWD). Предназначен для дистиллированных DMD-весов.",
+  "guide.modelroles.pih3_dwd": "Патч pi-H3 1.5 DWD",
+  "guide.modelroles.pih3_dwd_desc": "Опциональный предквантованный патч INT8 ConvRot без VAE (~2,0 ГБ, локальная конвертация pih3_patch.py) в patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
+  "guide.modelroles.ltx_q4": "Пакет LTX-2.3 MLX Q4",
+  "guide.modelroles.ltx_q8": "Пакет LTX-2.3 MLX Q8",
+  "guide.modelroles.ltx_gemma": "Текстовый энкодер Gemma 3 12B"
 }

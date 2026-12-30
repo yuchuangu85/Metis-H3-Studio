@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "pi-H3 1.5 DWD パッチ（4 ステップ・VAE なし）",
   "ui.pih3_dwd_desc": "事前量子化 INT8 ConvRot・VAE 不要パッチ（DWD Pixel Refiner でデコード ~14× 高速、疑似字幕なし）。≤5 秒の単一ウィンドウ T2VA / 先頭・末尾フレームのみ（FL2VA・Euler・4 ステップ）。",
   "ui.pih3_dwd_needs_convert": "ローカル変換が必要",
-  "ui.pih3_dwd_copy_cmd": "コマンドをコピー"
+  "ui.pih3_dwd_copy_cmd": "コマンドをコピー",
+  "guide.tuning.pih3_dwd": "最速高画質短尺：pi-H3 1.5 DWD（4 ステップ・VAE なし）",
+  "guide.tuning.pih3_dwd_desc": "MiniMax H3 のテキスト動画 / 先頭・末尾フレームで、レシピから「pi-H3 1.5 DWD」を選択します。4 ステップ・Euler・≤5 秒 / ≤124 フレームに自動設定し、Video VAE をスキップ（デコード約 14× 高速、疑似字幕なし）。LoRA・Veda・Renoise・ドラフト・結合ウィンドウとは排他です。",
+  "guide.tuning.latent_upscaler": "ニューラル潜在アップスケーラー（ドラフト自動強化）",
+  "guide.tuning.latent_upscaler_desc": "「エンジンとモデル → MiniMax H3」で重み（約 0.69 GB・Apache-2.0）を取得すると、ドラフトサンプリング時にバイリニア補間を自動置換します（追加約 2–3 秒で顔や細部が安定）。",
+  "guide.tuning.veda": "Veda-Sparse 学習型スパースアテンション",
+  "guide.tuning.veda_desc": "予測器（約 0.28 GB）を取得後、「詳細」で有効化できます（Sol-Attn と排他）。16:9 かつ ≥896×512 のテキスト動画のみ推奨。",
+  "guide.tuning.renoise": "Renoise サンプラー（DMD 上級設定）",
+  "guide.tuning.renoise_desc": "「詳細」で --sampler renoise を切り替えます（ViggleSwap / pi-H3 DWD では非表示）。少ステップ DMD 蒸留モデル向けのため、通常モデルではオフ推奨。",
+  "guide.modelroles.pih3_dwd": "pi-H3 1.5 DWD パッチ",
+  "guide.modelroles.pih3_dwd_desc": "任意の事前量子化 INT8 ConvRot・VAE 不要パッチ（約 2.0 GB、pih3_patch.py でローカル変換）。配置先：patches/pi_h3_1_5_4step_dwd_patch.safetensors。",
+  "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 パック",
+  "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 パック",
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B テキストエンコーダー"
 }

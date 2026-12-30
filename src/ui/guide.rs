@@ -10,6 +10,13 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.tuning.speed", "guide.tuning.speed_desc"),
             ("guide.tuning.balanced", "guide.tuning.balanced_desc"),
             ("guide.tuning.quality", "guide.tuning.quality_desc"),
+            ("guide.tuning.pih3_dwd", "guide.tuning.pih3_dwd_desc"),
+            (
+                "guide.tuning.latent_upscaler",
+                "guide.tuning.latent_upscaler_desc",
+            ),
+            ("guide.tuning.veda", "guide.tuning.veda_desc"),
+            ("guide.tuning.renoise", "guide.tuning.renoise_desc"),
             ("guide.tuning.upscale", "guide.tuning.upscale_desc"),
             ("guide.tuning.reuse", "guide.tuning.reuse_desc"),
             ("guide.tuning.long", "guide.tuning.long_desc"),
@@ -111,6 +118,21 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.modelroles.fv", "guide.modelroles.fv_desc"),
             ("guide.modelroles.iv", "guide.modelroles.iv_desc"),
             ("guide.modelroles.fast", "guide.modelroles.fast_desc"),
+            (
+                "guide.modelroles.latent_upscaler",
+                "guide.modelroles.latent_upscaler_desc",
+            ),
+            ("guide.modelroles.veda", "guide.modelroles.veda_desc"),
+            (
+                "guide.modelroles.pih3_dwd",
+                "guide.modelroles.pih3_dwd_desc",
+            ),
+            ("guide.modelroles.ltx_q4", "guide.modelroles.ltx_q4_desc"),
+            ("guide.modelroles.ltx_q8", "guide.modelroles.ltx_q8_desc"),
+            (
+                "guide.modelroles.ltx_gemma",
+                "guide.modelroles.ltx_gemma_desc",
+            ),
             (
                 "guide.modelroles.relayvsr",
                 "guide.modelroles.relayvsr_desc",

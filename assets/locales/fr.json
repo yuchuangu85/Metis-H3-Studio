@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "Patch pi-H3 1.5 DWD (4 étapes, sans VAE)",
   "ui.pih3_dwd_desc": "Patch INT8 ConvRot pré-quantifié sans VAE (décodage ~14× plus rapide via DWD Pixel Refiner). Limité à T2VA / première-dernière image ≤5 s (FL2VA, Euler, 4 étapes).",
   "ui.pih3_dwd_needs_convert": "Conversion locale",
-  "ui.pih3_dwd_copy_cmd": "Copier la commande"
+  "ui.pih3_dwd_copy_cmd": "Copier la commande",
+  "guide.tuning.pih3_dwd": "Clips courts les plus rapides : pi-H3 1.5 DWD (4 étapes, sans VAE)",
+  "guide.tuning.pih3_dwd_desc": "En texte-vidéo ou première/dernière image MiniMax H3, choisissez « pi-H3 1.5 DWD » dans Recette. Configure 4 étapes, Euler, <=5 s / <=124 images et évite le VAE vidéo (décodage ~14× plus rapide). Incompatible avec LoRA, Veda, Renoise, brouillon et fenêtres conjointes.",
+  "guide.tuning.latent_upscaler": "Upscaler latent neuronal (brouillon)",
+  "guide.tuning.latent_upscaler_desc": "Installez le poids (~0,69 Go, Apache-2.0) dans Moteur et modèles -> MiniMax H3. Remplace automatiquement l’interpolation bilinéaire en mode brouillon (~2-3 s de surcoût).",
+  "guide.tuning.veda": "Attention Veda-Sparse",
+  "guide.tuning.veda_desc": "Installez le prédicteur (~0,28 Go) puis activez-le dans Avancé (exclut Sol-Attn). Recommandé uniquement pour texte-vidéo 16:9 >=896×512.",
+  "guide.tuning.renoise": "Échantillonneur Renoise (DMD)",
+  "guide.tuning.renoise_desc": "Active --sampler renoise dans Avancé (indisponible avec ViggleSwap et pi-H3 DWD). Utile pour les poids distillés DMD ; désactivé par défaut.",
+  "guide.modelroles.pih3_dwd": "Patch pi-H3 1.5 DWD",
+  "guide.modelroles.pih3_dwd_desc": "Patch INT8 ConvRot optionnel sans VAE (~2,0 Go, converti localement via pih3_patch.py) sous patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
+  "guide.modelroles.ltx_q4": "Pack LTX-2.3 MLX Q4",
+  "guide.modelroles.ltx_q8": "Pack LTX-2.3 MLX Q8",
+  "guide.modelroles.ltx_gemma": "Encodeur de texte Gemma 3 12B"
 }

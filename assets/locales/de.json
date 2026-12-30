@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "pi-H3 1.5 DWD-Patch (4 Schritte, ohne VAE)",
   "ui.pih3_dwd_desc": "Vorquantisierter INT8-ConvRot-Patch ohne VAE (~14× schnelleres Decoding mit DWD Pixel Refiner). Nur für T2VA / Erstes-Letztes-Bild bis 5 s (FL2VA, Euler, 4 Schritte).",
   "ui.pih3_dwd_needs_convert": "Lokal konvertieren",
-  "ui.pih3_dwd_copy_cmd": "Befehl kopieren"
+  "ui.pih3_dwd_copy_cmd": "Befehl kopieren",
+  "guide.tuning.pih3_dwd": "Schnellste Kurzclips: pi-H3 1.5 DWD (4 Schritte, ohne VAE)",
+  "guide.tuning.pih3_dwd_desc": "Wählen Sie bei MiniMax H3 (Text-zu-Video / Erstes-Letztes-Bild) im Rezept-Menü „pi-H3 1.5 DWD“. Setzt 4 Schritte, Euler, <=5 s / <=124 Frames und überspringt den Video-VAE (~14× schnelleres Decoding). Nicht kombinierbar mit LoRA, Veda, Renoise, Draft-Upscale oder Joint-Window.",
+  "guide.tuning.latent_upscaler": "Neuronaler Latent-Upscaler (Draft-Sampling)",
+  "guide.tuning.latent_upscaler_desc": "Nach Installation (~0,69 GB, Apache-2.0) unter Engine & Modelle -> MiniMax H3 ersetzt er bei aktiviertem Draft-Sampling automatisch die bilineare Interpolation (~2-3 s Mehraufwand).",
+  "guide.tuning.veda": "Veda-Sparse Attention",
+  "guide.tuning.veda_desc": "Nach Download des Prädiktors (~0,28 GB) unter Erweitert aktivierbar (schließt Sol-Attn aus). Nur für 16:9 Text-zu-Video ab 896×512 empfohlen.",
+  "guide.tuning.renoise": "Renoise-Sampler (DMD)",
+  "guide.tuning.renoise_desc": "Aktiviert --sampler renoise unter Erweitert (nicht bei ViggleSwap oder pi-H3 DWD). Für DMD-destillierte Gewichte gedacht; bei Basisgewichten auslassen.",
+  "guide.modelroles.pih3_dwd": "pi-H3 1.5 DWD-Patch",
+  "guide.modelroles.pih3_dwd_desc": "Optionaler INT8-ConvRot-Patch ohne VAE (~2,0 GB, lokal mit pih3_patch.py konvertiert) unter patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
+  "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4-Paket",
+  "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8-Paket",
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B Textencoder"
 }

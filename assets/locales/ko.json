@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "pi-H3 1.5 DWD 패치 (4단계, VAE 없음)",
   "ui.pih3_dwd_desc": "사전 양자화 INT8 ConvRot VAE 미사용 패치(DWD Pixel Refiner로 디코딩 ~14× 빠름). ≤5초 단일 창 T2VA / 첫·마지막 프레임 전용(FL2VA, Euler, 4단계).",
   "ui.pih3_dwd_needs_convert": "로컬 변환 필요",
-  "ui.pih3_dwd_copy_cmd": "명령 복사"
+  "ui.pih3_dwd_copy_cmd": "명령 복사",
+  "guide.tuning.pih3_dwd": "최고속 고화질 단편: pi-H3 1.5 DWD (4단계, VAE 없음)",
+  "guide.tuning.pih3_dwd_desc": "MiniMax H3 텍스트→비디오 / 첫·마지막 프레임에서 레시피로 pi-H3 1.5 DWD를 선택하세요. 4단계, Euler, ≤5초 / ≤124프레임으로 자동 설정되며 Video VAE를 생략합니다(디코딩 약 14× 빠름). LoRA·Veda·Renoise·드래프트·결합 창과는 함께 쓸 수 없습니다.",
+  "guide.tuning.latent_upscaler": "신경망 잠재 업스케일러 (드래프트 자동 강화)",
+  "guide.tuning.latent_upscaler_desc": "엔진 및 모델 → MiniMax H3에서 가중치(~0.69 GB, Apache-2.0)를 받으면 드래프트 샘플링 시 이중선형 보간을 자동 대체합니다(~2-3초 추가로 얼굴과 질감 안정).",
+  "guide.tuning.veda": "Veda-Sparse 학습형 희소 어텐션",
+  "guide.tuning.veda_desc": "예측기(~0.28 GB)를 받은 뒤 고급에서 활성화합니다(Sol-Attn과 상호 배타). 16:9 및 ≥896×512 텍스트→비디오에서만 권장합니다.",
+  "guide.tuning.renoise": "Renoise 샘플러 (DMD 고급 옵션)",
+  "guide.tuning.renoise_desc": "고급에서 --sampler renoise를 전환합니다(ViggleSwap 및 pi-H3 DWD 제외). 소단계 DMD 증류 가중치용이며 기본 모델에서는 끔을 권장합니다.",
+  "guide.modelroles.pih3_dwd": "pi-H3 1.5 DWD 패치",
+  "guide.modelroles.pih3_dwd_desc": "선택적 사전 양자화 INT8 ConvRot VAE 미사용 패치(~2.0 GB, pih3_patch.py로 로컬 변환). 위치: patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
+  "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 팩",
+  "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 팩",
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B 텍스트 인코더"
 }

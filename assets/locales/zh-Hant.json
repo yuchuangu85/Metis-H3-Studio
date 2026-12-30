@@ -888,5 +888,18 @@
   "ui.pih3_dwd_title": "pi-H3 1.5 DWD 加速補丁（4 步免 VAE）",
   "ui.pih3_dwd_desc": "預量化 INT8 ConvRot 免 VAE 解碼補丁（DWD Pixel Refiner 解碼快 ~14×，無偽字幕）。僅支援 ≤5 秒單窗文生影片 / 首尾幀（FL2VA、Euler、4 步）。",
   "ui.pih3_dwd_needs_convert": "需本機轉換",
-  "ui.pih3_dwd_copy_cmd": "複製轉換指令"
+  "ui.pih3_dwd_copy_cmd": "複製轉換指令",
+  "guide.tuning.pih3_dwd": "極速高畫質推薦：pi-H3 1.5 DWD（4 步免 VAE）",
+  "guide.tuning.pih3_dwd_desc": "在 MiniMax H3 的文生影片或首尾幀模式下，於「配方」選擇「pi-H3 1.5 DWD（4 步免 VAE）」。預量化補丁自動切至 4 步、Euler、≤5 秒 / ≤124 幀並略過 Video VAE 解碼（解碼快約 14×、無偽字幕、音軌飽滿）。不支援 LoRA、Veda-Sparse、Renoise、草稿超分與多窗聯合去噪。",
+  "guide.tuning.latent_upscaler": "神經隱空間超分（自動增強草稿取樣）",
+  "guide.tuning.latent_upscaler_desc": "在「引擎與模型 → MiniMax H3」下載 3D 神經隱空間超分權重（約 0.69 GB，Apache-2.0）後，使用「高速高品質預設」或勾選「兩階段草稿超分取樣」會自動啟用，取代雙線性插值；僅增加約 2–3 秒即可顯著改善五官與紋理穩定性。",
+  "guide.tuning.veda": "Veda-Sparse 學習型稀疏注意力",
+  "guide.tuning.veda_desc": "下載預測器權重（約 0.28 GB）後，在「進階」勾選「Veda-Sparse 稀疏注意力」（與 Sol-Attn 互斥）。僅推薦用於 16:9 且 ≥896×512 的文生影片（720p 下收益更明顯）；低解析度或非 16:9 畫布可能出現拼縫偽影。",
+  "guide.tuning.renoise": "Renoise 取樣器（DMD 進階選項）",
+  "guide.tuning.renoise_desc": "在「進階」勾選「Renoise 取樣器 (DMD)」可切換為 --sampler renoise（ViggleSwap 與 pi-H3 1.5 DWD 下不可用）。該規則主要面向少步 DMD 蒸餾權重，目前基礎權重下建議保持預設關閉。",
+  "guide.modelroles.pih3_dwd": "pi-H3 1.5 DWD 加速補丁",
+  "guide.modelroles.pih3_dwd_desc": "選填的預量化 INT8 ConvRot 免 VAE 補丁（約 2.0 GB，需本機經 pih3_patch.py 轉換），位於 patches/pi_h3_1_5_4step_dwd_patch.safetensors，用於 4 步 ≤5 秒單窗 T2VA / 首尾幀。",
+  "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 模型包",
+  "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 模型包",
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B 文字編碼器"
 }
