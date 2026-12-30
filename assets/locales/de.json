@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Lädt fixierte LTX-Video-Gewichte von Hugging Face mit SHA-256-Prüfung herunter. Bitte vorab die LTX-2-Lizenz prüfen.",
   "guide.modelroles.ltx_q4_desc": "LTX-2.3 4-bit quantisiert (empfohlen, ca. 19,5 GB). Beste Balance aus Speicherbedarf und Qualität auf Apple Silicon.",
   "guide.modelroles.ltx_q8_desc": "LTX-2.3 8-bit quantisiert (ca. 28,8 GB). Höhere Bildqualität für Macs mit größerem gemeinsamen Speicher.",
-  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit Textencoder (ca. 8,1 GB) für vollständige Offline-Nutzung von LTX-Video."
+  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit Textencoder (ca. 8,1 GB) für vollständige Offline-Nutzung von LTX-Video.",
+  "ui.about_platform_value": "macOS · Alle Geräte mit Apple Silicon",
+  "ui.about_device": "Aktuelles Gerät",
+  "ui.about_device_value": "{chip} · {memory} GB gemeinsamer Arbeitsspeicher"
 }

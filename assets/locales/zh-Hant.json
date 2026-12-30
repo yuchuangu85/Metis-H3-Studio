@@ -857,5 +857,8 @@
   "ltx.download_status_help": "從 Hugging Face 下載固定版本的 LTX-Video 權重並校驗 SHA-256，使用前請確認 LTX-2 社群授權。",
   "guide.modelroles.ltx_q4_desc": "LTX-2.3 4-bit 量化版（推薦，約 19.5 GB），兼顧記憶體與畫質，適合多數 Apple Silicon Mac。",
   "guide.modelroles.ltx_q8_desc": "LTX-2.3 8-bit 量化版（約 28.8 GB），保留更多畫面細節，適合較大統一記憶體的 Mac。",
-  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 文字編碼器（約 8.1 GB），下載後可離線運行 LTX-Video。"
+  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 文字編碼器（約 8.1 GB），下載後可離線運行 LTX-Video。",
+  "ui.about_platform_value": "macOS · 所有 Apple 晶片裝置",
+  "ui.about_device": "目前裝置",
+  "ui.about_device_value": "{chip} · {memory} GB 統一記憶體"
 }

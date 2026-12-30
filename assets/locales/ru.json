@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Скачивает зафиксированные веса LTX-Video с Hugging Face с проверкой SHA-256. Перед использованием ознакомьтесь с лицензией LTX-2.",
   "guide.modelroles.ltx_q4_desc": "Квантованный пакет LTX-2.3 4-bit (рекомендуется, ~19,5 ГБ). Оптимальный баланс памяти и качества на Apple Silicon.",
   "guide.modelroles.ltx_q8_desc": "Квантованный пакет LTX-2.3 8-bit (~28,8 ГБ). Повышенная детализация для Mac с большим объёмом объединённой памяти.",
-  "guide.modelroles.ltx_gemma_desc": "Текстовый энкодер Gemma 3 12B IT 4-bit (~8,1 ГБ) для полностью автономной работы LTX-Video."
+  "guide.modelroles.ltx_gemma_desc": "Текстовый энкодер Gemma 3 12B IT 4-bit (~8,1 ГБ) для полностью автономной работы LTX-Video.",
+  "ui.about_platform_value": "macOS · Все устройства с Apple Silicon",
+  "ui.about_device": "Текущее устройство",
+  "ui.about_device_value": "{chip} · {memory} ГБ объединённой памяти"
 }

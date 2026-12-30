@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Hugging Face から固定版の LTX-Video 重みを SHA-256 検証付きでダウンロードします。利用前に LTX-2 コミュニティライセンスを確認してください。",
   "guide.modelroles.ltx_q4_desc": "LTX-2.3 4-bit 量子化パック（推奨、約 19.5 GB）。多くの Apple Silicon Mac でメモリと画質のバランスが最適です。",
   "guide.modelroles.ltx_q8_desc": "LTX-2.3 8-bit 量子化パック（約 28.8 GB）。大容量ユニファイドメモリ搭載 Mac 向けの高精細版です。",
-  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit テキストエンコーダー（約 8.1 GB）。LTX-Video を完全オフラインで実行できます。"
+  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit テキストエンコーダー（約 8.1 GB）。LTX-Video を完全オフラインで実行できます。",
+  "ui.about_platform_value": "macOS · すべての Apple シリコン搭載デバイス",
+  "ui.about_device": "現在のデバイス",
+  "ui.about_device_value": "{chip} · {memory} GB ユニファイドメモリ"
 }

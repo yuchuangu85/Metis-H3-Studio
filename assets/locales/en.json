@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Downloads pinned LTX-Video weights from Hugging Face with SHA-256 verification. Review the LTX-2 Community License before use.",
   "guide.modelroles.ltx_q4_desc": "LTX-2.3 4-bit quantized pack (recommended, ~19.5 GB). Best memory and quality balance on Apple Silicon.",
   "guide.modelroles.ltx_q8_desc": "LTX-2.3 8-bit quantized pack (~28.8 GB). Higher visual fidelity for Macs with larger unified memory.",
-  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit text encoder (~8.1 GB) for fully offline LTX-Video prompting."
+  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit text encoder (~8.1 GB) for fully offline LTX-Video prompting.",
+  "ui.about_platform_value": "macOS · All Apple Silicon devices",
+  "ui.about_device": "Current device",
+  "ui.about_device_value": "{chip} · {memory} GB unified memory"
 }

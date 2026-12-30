@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Descarga pesos fijados de LTX-Video desde Hugging Face con verificación SHA-256. Revisa la licencia comunitaria de LTX-2 antes de usarlos.",
   "guide.modelroles.ltx_q4_desc": "Paquete LTX-2.3 cuantizado en 4 bits (recomendado, ~19,5 GB). Mejor equilibrio entre memoria y calidad en Apple Silicon.",
   "guide.modelroles.ltx_q8_desc": "Paquete LTX-2.3 cuantizado en 8 bits (~28,8 GB). Mayor fidelidad visual para Mac con más memoria unificada.",
-  "guide.modelroles.ltx_gemma_desc": "Codificador de texto Gemma 3 12B IT 4 bits (~8,1 GB) para ejecutar LTX-Video sin conexión."
+  "guide.modelroles.ltx_gemma_desc": "Codificador de texto Gemma 3 12B IT 4 bits (~8,1 GB) para ejecutar LTX-Video sin conexión.",
+  "ui.about_platform_value": "macOS · Todos los dispositivos con Apple Silicon",
+  "ui.about_device": "Dispositivo actual",
+  "ui.about_device_value": "{chip} · {memory} GB de memoria unificada"
 }

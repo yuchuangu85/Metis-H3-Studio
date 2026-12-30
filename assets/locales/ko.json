@@ -857,5 +857,8 @@
   "ltx.download_status_help": "Hugging Face에서 고정된 LTX-Video 가중치를 SHA-256 검증과 함께 다운로드합니다. 사용 전 LTX-2 커뮤니티 라이선스를 확인하세요.",
   "guide.modelroles.ltx_q4_desc": "LTX-2.3 4-bit 양자화 팩(권장, 약 19.5 GB). Apple Silicon Mac에서 메모리와 화질의 균형이 가장 좋습니다.",
   "guide.modelroles.ltx_q8_desc": "LTX-2.3 8-bit 양자화 팩(약 28.8 GB). 통합 메모리가 큰 Mac을 위한 고화질 버전입니다.",
-  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 텍스트 인코더(약 8.1 GB). LTX-Video를 오프라인으로 실행할 수 있습니다."
+  "guide.modelroles.ltx_gemma_desc": "Gemma 3 12B IT 4-bit 텍스트 인코더(약 8.1 GB). LTX-Video를 오프라인으로 실행할 수 있습니다.",
+  "ui.about_platform_value": "macOS · 모든 Apple Silicon 탑재 기기",
+  "ui.about_device": "현재 기기",
+  "ui.about_device_value": "{chip} · {memory} GB 통합 메모리"
 }
