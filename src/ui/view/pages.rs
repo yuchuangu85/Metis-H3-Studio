@@ -2,7 +2,7 @@ use super::components::*;
 use super::*;
 use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
-const WEIGHT_INVENTORY: [&str; 13] = [
+const WEIGHT_INVENTORY: [&str; 14] = [
     backend::FL,
     backend::RF,
     backend::VIGGLE,
@@ -14,6 +14,7 @@ const WEIGHT_INVENTORY: [&str; 13] = [
     backend::FV,
     backend::IV,
     backend::FAST,
+    backend::FAST_V2,
     backend::LATENT_UPSCALER,
     backend::VEDA,
 ];
@@ -32,6 +33,7 @@ fn weight_display_name(path: &str) -> String {
         backend::FV => tr!("guide.modelroles.fv").to_owned(),
         backend::IV => tr!("guide.modelroles.iv").to_owned(),
         backend::FAST => tr!("guide.modelroles.fast").to_owned(),
+        backend::FAST_V2 => tr!("guide.modelroles.fast_v2").to_owned(),
         backend::LATENT_UPSCALER => tr!("guide.modelroles.latent_upscaler").to_owned(),
         backend::VEDA => tr!("guide.modelroles.veda").to_owned(),
         _ => backend::weight_name(path).to_owned(),
@@ -50,6 +52,7 @@ fn weight_description(path: &str) -> &'static str {
         backend::FV => tr!("guide.modelroles.fv_desc"),
         backend::IV => tr!("guide.modelroles.iv_desc"),
         backend::FAST => tr!("guide.modelroles.fast_desc"),
+        backend::FAST_V2 => tr!("guide.modelroles.fast_v2_desc"),
         backend::LATENT_UPSCALER => tr!("guide.modelroles.latent_upscaler_desc"),
         backend::VEDA => tr!("guide.modelroles.veda_desc"),
         _ => "",
@@ -2580,18 +2583,15 @@ impl Studio {
                             },
                         ))
                     })
-                    .when(
-                        !present && !downloading_here && !paused_here && pack_entry.is_some(),
-                        |p| {
-                            p.child(btn(
-                                format!("download-ltx-file-{name}"),
-                                tr!("ui.download"),
-                                false,
-                                cx,
-                                move |u, _, cx| u.download_ltx_file(name, cx),
-                            ))
-                        },
-                    )
+                    .when(!present && !downloading_here && !paused_here, |p| {
+                        p.child(btn(
+                            format!("download-ltx-file-{name}"),
+                            tr!("ui.download"),
+                            false,
+                            cx,
+                            move |u, _, cx| u.download_ltx_file(name, cx),
+                        ))
+                    })
                     .when(current_progress.is_some(), |p| {
                         p.child(btn(
                             format!("cancel-ltx-file-{name}"),
@@ -3676,19 +3676,17 @@ impl Studio {
         }
         cx.notify()
     }
+    /// Display-only pack hint; never spawns a checksum process during render.
     fn active_ltx_pack(&self) -> Option<crate::download::LtxModel> {
-        let packs: Vec<_> = crate::download::ltx_models()
-            .into_iter()
-            .filter(|m| m.kind == crate::download::LtxModelKind::Pack)
-            .collect();
-        packs
-            .iter()
-            .find(|m| self.settings.ltx.model == self.settings.models.join("ltx").join(&m.id))
-            .cloned()
-            .or_else(|| packs.into_iter().find(|m| m.id == "ltx-2.3-mlx-q4"))
+        crate::download::resolve_ltx_pack(&self.settings.models, &self.settings.ltx.model, false)
     }
     pub(super) fn download_ltx_file(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(pack) = self.active_ltx_pack() else {
+        let Some(pack) = crate::download::resolve_ltx_pack(
+            &self.settings.models,
+            &self.settings.ltx.model,
+            true,
+        ) else {
+            self.notify_error(tr!("ltx.pack_unknown"));
             return;
         };
         let Some(mut entry) = pack

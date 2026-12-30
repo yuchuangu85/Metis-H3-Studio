@@ -19,6 +19,8 @@ pub const IV: &str = "vae/minimax_h3_image_vae_fp16.safetensors";
 pub const VV: &str = "vae/minimax_h3_video_vae_int8_convrot.safetensors";
 pub const FV: &str = "vae/minimax_h3_video_vae_fp16.safetensors";
 pub const FAST: &str = "patches/minimax_h3_fasth3_vsa_datafree_patch_rank64.safetensors";
+pub const FAST_V2: &str =
+    "diffusion_models/fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors";
 pub const PIH3_DWD: &str = "patches/pi_h3_1_5_4step_dwd_patch.safetensors";
 pub const LATENT_UPSCALER: &str =
     "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors";

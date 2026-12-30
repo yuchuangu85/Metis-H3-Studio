@@ -901,5 +901,7 @@
   "guide.modelroles.pih3_dwd_desc": "Опциональный предквантованный патч INT8 ConvRot без VAE (~2,0 ГБ, локальная конвертация pih3_patch.py) в patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
   "guide.modelroles.ltx_q4": "Пакет LTX-2.3 MLX Q4",
   "guide.modelroles.ltx_q8": "Пакет LTX-2.3 MLX Q8",
-  "guide.modelroles.ltx_gemma": "Текстовый энкодер Gemma 3 12B"
+  "guide.modelroles.ltx_gemma": "Текстовый энкодер Gemma 3 12B",
+  "guide.modelroles.fast_v2": "FastH3 8-step v2 (опциональные полные веса)",
+  "guide.modelroles.fast_v2_desc": "Дистиллированный 8-шаговый T2VA-чекпоинт FastVideo (22,13 ГБ, INT8 ConvRot, VSA-H3 80 %, shift-video=10, только T2VA). Доступен для загрузки и A/B-тестов; пока не рецепт по умолчанию."
 }

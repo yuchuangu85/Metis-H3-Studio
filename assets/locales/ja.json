@@ -901,5 +901,7 @@
   "guide.modelroles.pih3_dwd_desc": "任意の事前量子化 INT8 ConvRot・VAE 不要パッチ（約 2.0 GB、pih3_patch.py でローカル変換）。配置先：patches/pi_h3_1_5_4step_dwd_patch.safetensors。",
   "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 パック",
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 パック",
-  "guide.modelroles.ltx_gemma": "Gemma 3 12B テキストエンコーダー"
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B テキストエンコーダー",
+  "guide.modelroles.fast_v2": "FastH3 8-step v2（任意フル重み）",
+  "guide.modelroles.fast_v2_desc": "FastVideo による 8 ステップ T2VA 蒸留 INT8 ConvRot チェックポイント（約 22.13 GB、VSA-H3 80% スパース、shift-video=10、T2VA 専用）。評価用ダウンロード対応（既定レシピ未登録）。"
 }

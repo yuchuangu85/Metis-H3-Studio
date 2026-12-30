@@ -901,5 +901,7 @@
   "guide.modelroles.pih3_dwd_desc": "선택적 사전 양자화 INT8 ConvRot VAE 미사용 패치(~2.0 GB, pih3_patch.py로 로컬 변환). 위치: patches/pi_h3_1_5_4step_dwd_patch.safetensors.",
   "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 팩",
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 팩",
-  "guide.modelroles.ltx_gemma": "Gemma 3 12B 텍스트 인코더"
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B 텍스트 인코더",
+  "guide.modelroles.fast_v2": "FastH3 8-step v2 (선택 전체 가중치)",
+  "guide.modelroles.fast_v2_desc": "FastVideo의 8스텝 T2VA 증류 INT8 ConvRot 체크포인트(약 22.13 GB, VSA-H3 80% 희소, shift-video=10, T2VA 전용). A/B 테스트용 다운로드 지원, 기본 레시피에는 아직 미포함."
 }

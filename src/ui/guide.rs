@@ -118,6 +118,7 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.modelroles.fv", "guide.modelroles.fv_desc"),
             ("guide.modelroles.iv", "guide.modelroles.iv_desc"),
             ("guide.modelroles.fast", "guide.modelroles.fast_desc"),
+            ("guide.modelroles.fast_v2", "guide.modelroles.fast_v2_desc"),
             (
                 "guide.modelroles.latent_upscaler",
                 "guide.modelroles.latent_upscaler_desc",

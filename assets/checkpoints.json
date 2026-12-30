@@ -42,6 +42,12 @@
     "url": "https://huggingface.co/yniw/MiniMax-H3-mmh3/resolve/0402ba0f5b1092b6d1cf0c687ee88de0f33a753b/patches/minimax_h3_fasth3_vsa_datafree_patch_rank64.safetensors"
   },
   {
+    "path": "diffusion_models/fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors",
+    "bytes": 22128378696,
+    "sha256": "0922785978dc9bfe1adf27d8b291b0ca763f9f165f882e6cb297c72fbb6deda8",
+    "url": "https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy/resolve/5ede997751425f6c397cd8665c02a51ffd9d32c1/diffusion_models/fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors"
+  },
+  {
     "path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
     "bytes": 2797685328,
     "sha256": "7c0b2e270d4b04923c7bbc07358a842b19255635fb08792210f36355e2c6adfd",

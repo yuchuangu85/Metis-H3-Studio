@@ -901,5 +901,7 @@
   "guide.modelroles.pih3_dwd_desc": "可选的预量化 INT8 ConvRot 免 VAE 补丁（约 2.0 GB，需本地经 pih3_patch.py 转换），位于 patches/pi_h3_1_5_4step_dwd_patch.safetensors，用于 4 步 ≤5 秒单窗 T2VA / 首尾帧。",
   "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 模型包",
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 模型包",
-  "guide.modelroles.ltx_gemma": "Gemma 3 12B 文本编码器"
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B 文本编码器",
+  "guide.modelroles.fast_v2": "FastH3 8-step v2（可选完整权重）",
+  "guide.modelroles.fast_v2_desc": "FastVideo 基于 data-free DMD2 + VSA-H3（80% 稀疏、shift-video=10）蒸馏的 8 步文生音视频完整权重（约 22.13 GB，INT8 ConvRot，仅 T2VA）。预置下载供评估，暂未接入默认配方。"
 }

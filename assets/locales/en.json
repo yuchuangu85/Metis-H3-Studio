@@ -901,5 +901,7 @@
   "guide.modelroles.pih3_dwd_desc": "Optional pre-quantized INT8 ConvRot no-VAE patch (~2.0 GB, converted locally via pih3_patch.py) at patches/pi_h3_1_5_4step_dwd_patch.safetensors for 4-step <=5 s single-window T2VA / First-Last.",
   "guide.modelroles.ltx_q4": "LTX-2.3 MLX Q4 Pack",
   "guide.modelroles.ltx_q8": "LTX-2.3 MLX Q8 Pack",
-  "guide.modelroles.ltx_gemma": "Gemma 3 12B Text Encoder"
+  "guide.modelroles.ltx_gemma": "Gemma 3 12B Text Encoder",
+  "guide.modelroles.fast_v2": "FastH3 8-step v2 (optional full checkpoint)",
+  "guide.modelroles.fast_v2_desc": "FastVideo 8-step T2VA distilled INT8 ConvRot checkpoint (22.13 GB, data-free DMD2 + VSA-H3 80% sparsity, shift-video=10, T2VA only). Available for download and A/B testing; not yet a default recipe."
 }
