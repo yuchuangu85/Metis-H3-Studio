@@ -101,6 +101,8 @@
   "guide.15": "Each step refines picture and sound. Standard sampling supports 1–200 steps. More steps are slower and may not improve results. Viggle uses six; FastH3 uses four.",
   "guide.16": "Seed",
   "guide.17": "Sets the initial noise. Keep it fixed when comparing settings, or change it to try a different composition. Seeds do not guarantee identical results across models or hardware.",
+  "guide.seed_batch": "4 Seeds (one click submits 4 jobs)",
+  "guide.seed_batch_desc": "Clicking 4 Seeds at the top of the Generate page submits four jobs with the current prompt and settings, using four consecutive seeds from the current one (for example 42, 43, 44, 45). They render one at a time in the queue and are saved separately, so each can be cancelled or deleted. Expect about 4x the render time. The button is hidden for upscale and RefModBake modes. It does not mean 4x resolution or 4 frames; use it to compare a few seeds and pick one.",
   "guide.18": "Load a local .safetensors adapter designed for the selected base model to influence character or style. Clear it to use the base model. Viggle and FastH3 do not use it.",
   "guide.19": "Media & Character Swap",
   "guide.20": "First / Last Frame",

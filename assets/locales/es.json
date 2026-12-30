@@ -101,6 +101,8 @@
   "guide.15": "Cada paso refina la imagen y el sonido. El muestreo estándar admite de 1 a 200 pasos. Más pasos tardan más y pueden no mejorar los resultados. Viggle usa seis; FastH3, cuatro.",
   "guide.16": "Semilla",
   "guide.17": "Establece el ruido inicial. Mantenla fija al comparar ajustes o cámbiala para probar otra composición. Las semillas no garantizan resultados idénticos entre distintos modelos o hardware.",
+  "guide.seed_batch": "4 semillas (un clic envía 4 tareas)",
+  "guide.seed_batch_desc": "Al pulsar 4 semillas en la parte superior de la página Generar se envían cuatro tareas con el prompt y los ajustes actuales, usando cuatro semillas consecutivas desde la actual (por ejemplo, 42, 43, 44, 45). Se renderizan de una en una en la cola y se guardan por separado, así que puedes cancelarlas o eliminarlas individualmente. Tardan unas 4 veces más; el botón no aparece en los modos de reescalado ni RefModBake. No significa 4x resolución ni 4 fotogramas; sirve para comparar varias semillas y elegir una.",
   "guide.18": "Carga un adaptador .safetensors local diseñado para el modelo base seleccionado, que influye en el personaje o el estilo. Quítalo para usar el modelo base. Viggle y FastH3 no lo usan.",
   "guide.19": "Medios y cambio de personaje",
   "guide.20": "Primer / Último fotograma",

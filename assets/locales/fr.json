@@ -101,6 +101,8 @@
   "guide.15": "Chaque étape affine l'image et le son. L'échantillonnage standard prend en charge 1 à 200 étapes. Plus il y a d'étapes, plus le traitement est lent, sans garantir de meilleurs résultats. Viggle en utilise six ; FastH3 en utilise quatre.",
   "guide.16": "Graine",
   "guide.17": "Définit le bruit initial. Conservez-la fixe lorsque vous comparez des réglages, ou modifiez-la pour essayer une autre composition. Les graines ne garantissent pas des résultats identiques d'un modèle ou d'un matériel à l'autre.",
+  "guide.seed_batch": "4 graines (un clic = 4 tâches)",
+  "guide.seed_batch_desc": "Le bouton 4 graines en haut de la page Générer envoie quatre tâches avec le prompt et les réglages actuels, en utilisant quatre graines consécutives à partir de la graine courante (par exemple 42, 43, 44, 45). Elles sont rendues l'une après l'autre dans la file et enregistrées séparément ; chacune peut être annulée ou supprimée. Comptez environ 4 fois plus de temps. Le bouton est masqué en mode agrandissement et RefModBake. Cela ne signifie pas 4x la résolution ni 4 images ; à utiliser pour comparer plusieurs graines et en choisir une.",
   "guide.18": "Chargez un adaptateur local .safetensors conçu pour le modèle de base sélectionné afin d'influencer le personnage ou le style. Effacez-le pour utiliser le modèle de base. Viggle et FastH3 ne l'utilisent pas.",
   "guide.19": "Médias et échange de personnage",
   "guide.20": "Première / dernière image",

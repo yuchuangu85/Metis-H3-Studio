@@ -33,6 +33,7 @@ pub(super) const SECTIONS: &[Section] = &[
             ("guide.12", "guide.13"),
             ("guide.14", "guide.15"),
             ("guide.16", "guide.17"),
+            ("guide.seed_batch", "guide.seed_batch_desc"),
             ("guide.lora", "guide.18"),
         ],
     },
