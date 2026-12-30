@@ -113,8 +113,11 @@ cargo clippy --all-targets --locked -- -D warnings
 - [MLX Swift](https://github.com/ml-explore/mlx-swift) 及 [MLX](https://github.com/ml-explore/mlx) — 超分执行器的 MLX 运行时。
 - [RelayVSR](https://huggingface.co/mlx-community/RelayVSR-bf16) 与 [SeedVR2](https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8) 的模型与社区实现。
 - [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) — 可选的 LTX-Video MLX 运行器。
+- [LBH-123-AI/Minimax_h3_latent_Upscaler](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler) — 3D 神经隐空间超分权重（Apache-2.0）。
+- [Veda-Sparse](https://huggingface.co/Veda-Sparse/Minimax-H3-T2VA-Veda-8NFE-600Step-Preview) — 学习型稀疏注意力预测器。
+- [FastVideo-FastH3-Comfy](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) — FastH3 8 步 v2 权重。
 - [Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) — 工作流与交互的参照项目。
 
 ## 许可与第三方
 
-Metis H3 Studio 以 Apache License 2.0 发布（见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁、Viggle、LTX-Video、RelayVSR、SeedVR2 及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。
+Metis H3 Studio 以 Apache License 2.0 发布（见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁/权重、神经隐空间超分、Veda-Sparse、Viggle、LTX-Video、RelayVSR、SeedVR2 及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。

@@ -10,14 +10,20 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU8, Ordering},
     },
     thread,
     time::Duration,
 };
 pub fn catalog() -> Vec<Entry> {
-    serde_json::from_str(include_str!("../assets/checkpoints.json")).expect("checked-in catalog")
+    static CATALOG: OnceLock<Vec<Entry>> = OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../assets/checkpoints.json"))
+                .expect("checked-in catalog")
+        })
+        .clone()
 }
 #[derive(Clone, Deserialize, Debug)]
 pub struct LoraModel {
@@ -27,8 +33,13 @@ pub struct LoraModel {
     pub files: Vec<Entry>,
 }
 pub fn lora_models() -> Vec<LoraModel> {
-    serde_json::from_str(include_str!("../assets/lora_models.json"))
-        .expect("checked-in LoRA catalog")
+    static MODELS: OnceLock<Vec<LoraModel>> = OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../assets/lora_models.json"))
+                .expect("checked-in LoRA catalog")
+        })
+        .clone()
 }
 pub fn plan(root: &Path, r: &Request) -> Result<Vec<Entry>, String> {
     if !root.is_absolute() {
@@ -79,16 +90,18 @@ pub fn plan_ltx_model(root: &Path, model: &LtxModel) -> Result<Vec<Entry>, Strin
 
 /// Return the LTX model bundle represented by a download batch, if any.
 pub fn ltx_model_for_entries(entries: &[Entry]) -> Option<LtxModel> {
-    ltx_models().into_iter().find(|model| {
-        !entries.is_empty()
-            && entries.iter().all(|entry| {
-                model.files.iter().any(|file| {
-                    file.path == entry.path
-                        && file.sha256 == entry.sha256
-                        && file.bytes == entry.bytes
-                })
+    ltx_models()
+        .into_iter()
+        .find(|model| entries_match_bundle(entries, &model.files))
+}
+
+fn entries_match_bundle(entries: &[Entry], files: &[Entry]) -> bool {
+    !entries.is_empty()
+        && entries.iter().all(|entry| {
+            files.iter().any(|file| {
+                file.path == entry.path && file.sha256 == entry.sha256 && file.bytes == entry.bytes
             })
-    })
+        })
 }
 
 fn pack_entry<'a>(model: &'a LtxModel, name: &str) -> Option<&'a Entry> {
@@ -226,16 +239,9 @@ pub fn resolve_ltx_pack(models: &Path, selected: &Path, verify_small: bool) -> O
 /// exact model bundle. Notification downloads pass only entries, so the UI
 /// uses this to recover the model directory after the transfer completes.
 pub fn mlx_model_for_entries(entries: &[Entry]) -> Option<MlxModel> {
-    mlx_models().into_iter().find(|model| {
-        !entries.is_empty()
-            && entries.iter().all(|entry| {
-                model.files.iter().any(|file| {
-                    file.path == entry.path
-                        && file.sha256 == entry.sha256
-                        && file.bytes == entry.bytes
-                })
-            })
-    })
+    mlx_models()
+        .into_iter()
+        .find(|model| entries_match_bundle(entries, &model.files))
 }
 pub fn plan_entries(root: &Path, files: &[Entry]) -> Result<Vec<Entry>, String> {
     if !root.is_absolute() {
@@ -872,6 +878,61 @@ mod tests {
             models[0].id
         );
         assert!(ltx_model_for_entries(&[]).is_none());
+    }
+
+    #[test]
+    fn custom_ltx_pack_is_resolved_by_contents_not_q4_fallback() {
+        let root = std::env::temp_dir().join(format!("metis-ltx-pack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let models = root.join("models");
+        fs::create_dir_all(&models).unwrap();
+
+        let empty = root.join("fresh");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(
+            resolve_ltx_pack(&models, &empty, false).unwrap().id,
+            "ltx-2.3-mlx-q4"
+        );
+        assert_eq!(
+            resolve_ltx_pack(&models, Path::new(""), false).unwrap().id,
+            "ltx-2.3-mlx-q4"
+        );
+        let standard_q8 = models.join("ltx").join("ltx-2.3-mlx-q8");
+        assert_eq!(
+            resolve_ltx_pack(&models, &standard_q8, false).unwrap().id,
+            "ltx-2.3-mlx-q8"
+        );
+
+        let custom_q8 = root.join("my-pack");
+        fs::create_dir_all(&custom_q8).unwrap();
+        File::create(custom_q8.join("transformer-dev.safetensors"))
+            .unwrap()
+            .set_len(20_597_189_549)
+            .unwrap();
+        assert_eq!(
+            resolve_ltx_pack(&models, &custom_q8, false).unwrap().id,
+            "ltx-2.3-mlx-q8"
+        );
+
+        let custom_q4 = root.join("q4-pack");
+        fs::create_dir_all(&custom_q4).unwrap();
+        File::create(custom_q4.join("transformer-dev.safetensors"))
+            .unwrap()
+            .set_len(11_322_002_285)
+            .unwrap();
+        assert_eq!(
+            resolve_ltx_pack(&models, &custom_q4, false).unwrap().id,
+            "ltx-2.3-mlx-q4"
+        );
+
+        let shared_only = root.join("shared");
+        fs::create_dir_all(&shared_only).unwrap();
+        File::create(shared_only.join("connector.safetensors"))
+            .unwrap()
+            .set_len(6_344_495_512)
+            .unwrap();
+        assert!(resolve_ltx_pack(&models, &shared_only, false).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

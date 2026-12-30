@@ -64,6 +64,16 @@ impl Mode {
         !self.upscale() && self != Self::RefModBake
     }
 
+    /// Viggle's fixed six-step Euler recipe is the one H3 mode that accepts
+    /// neither Veda-Sparse attention nor the Renoise sampler.
+    pub fn supports_veda(self) -> bool {
+        self.supports_attention_tuning() && self != Self::ViggleSwap
+    }
+
+    pub fn supports_renoise(self) -> bool {
+        self.supports_attention_tuning() && self != Self::ViggleSwap
+    }
+
     pub fn supports_draft_steps(self) -> bool {
         matches!(self, Self::TextVideo | Self::Image)
     }
@@ -141,6 +151,14 @@ impl ModelFamily {
 
     pub fn supports_attention_tuning(self, mode: Mode) -> bool {
         self == Self::H3 && mode.supports_attention_tuning()
+    }
+
+    pub fn supports_veda(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_veda()
+    }
+
+    pub fn supports_renoise(self, mode: Mode) -> bool {
+        self == Self::H3 && mode.supports_renoise()
     }
 
     pub fn supports_draft_steps(self, mode: Mode) -> bool {

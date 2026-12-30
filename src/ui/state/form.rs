@@ -194,9 +194,14 @@ impl GenerationForm {
         if !self.family.supports_attention_tuning(self.mode) {
             options.attention = crate::model::AttentionMode::Auto;
             options.attention_int8 = false;
-            options.sampler = crate::model::SamplerMode::Euler;
+        }
+        if !self.family.supports_veda(self.mode) {
+            options.attention = crate::model::AttentionMode::Auto;
         }
         options.attention = effective_attention(self.fast, options.attention);
+        if !self.family.supports_renoise(self.mode) {
+            options.sampler = crate::model::SamplerMode::Euler;
+        }
         if options.pih3_dwd {
             options.draft_steps = 0;
             options.sampler = crate::model::SamplerMode::Euler;
@@ -205,10 +210,6 @@ impl GenerationForm {
             if options.attention == crate::model::AttentionMode::Veda {
                 options.attention = crate::model::AttentionMode::Auto;
             }
-        }
-        if self.mode == Mode::ViggleSwap {
-            options.attention = crate::model::AttentionMode::Auto;
-            options.sampler = crate::model::SamplerMode::Euler;
         }
         if self.fast
             || !self.family.supports_draft_steps(self.mode)

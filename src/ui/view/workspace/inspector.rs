@@ -753,7 +753,7 @@ impl Studio {
                                 })),
                         ),
                 );
-                if self.form.mode != Mode::ViggleSwap && !dwd_active {
+                if self.form.family.supports_veda(self.form.mode) && !dwd_active {
                     accel = accel.child(
                         div()
                             .flex()
@@ -870,7 +870,7 @@ impl Studio {
                             })),
                     ),
             );
-            if self.form.mode != Mode::ViggleSwap && !dwd_active {
+            if self.form.family.supports_renoise(self.form.mode) && !dwd_active {
                 accel = accel.child(
                     div()
                         .flex()
@@ -959,7 +959,7 @@ impl Studio {
             if self.form.workflow.attention_int8 {
                 active_tags.push("INT8");
             }
-            if self.form.mode != Mode::ViggleSwap
+            if self.form.family.supports_renoise(self.form.mode)
                 && self.form.workflow.sampler == crate::model::SamplerMode::Renoise
             {
                 active_tags.push("Renoise");

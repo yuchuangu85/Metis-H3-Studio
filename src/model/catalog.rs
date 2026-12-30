@@ -1,6 +1,7 @@
 //! Checked-in catalog types shared by workflow validation, download, and UI.
 use super::Mode;
 use serde::Deserialize;
+use std::sync::OnceLock;
 
 #[derive(Clone, Deserialize, Debug)]
 pub struct Entry {
@@ -19,8 +20,13 @@ pub struct MlxModel {
 }
 
 pub fn mlx_models() -> Vec<MlxModel> {
-    serde_json::from_str(include_str!("../../assets/mlx_models.json"))
-        .expect("checked-in MLX model catalog")
+    static MODELS: OnceLock<Vec<MlxModel>> = OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../assets/mlx_models.json"))
+                .expect("checked-in MLX model catalog")
+        })
+        .clone()
 }
 
 #[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq)]
@@ -38,6 +44,11 @@ pub struct LtxModel {
 }
 
 pub fn ltx_models() -> Vec<LtxModel> {
-    serde_json::from_str(include_str!("../../assets/ltx_models.json"))
-        .expect("checked-in LTX model catalog")
+    static MODELS: OnceLock<Vec<LtxModel>> = OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../assets/ltx_models.json"))
+                .expect("checked-in LTX model catalog")
+        })
+        .clone()
 }

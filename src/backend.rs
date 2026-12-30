@@ -317,7 +317,7 @@ pub(crate) fn engine_command(s: &Settings, r: &Request, out: &Path) -> Result<Co
             c.args(["--attention", "sol", "--sparse-start", "0"]);
         }
     } else {
-        if r.mode != Mode::ViggleSwap && r.advanced.sampler == SamplerMode::Renoise {
+        if r.mode.supports_renoise() && r.advanced.sampler == SamplerMode::Renoise {
             c.args(["--sampler", "renoise"]);
         }
         if r.fast {

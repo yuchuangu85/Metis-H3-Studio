@@ -113,8 +113,11 @@ The first build downloads Cargo dependencies and the mmh3 source. Running `cargo
 - [MLX Swift](https://github.com/ml-explore/mlx-swift) and [MLX](https://github.com/ml-explore/mlx) — the MLX runtime for the upscaling helpers.
 - [RelayVSR](https://huggingface.co/mlx-community/RelayVSR-bf16) and [SeedVR2](https://huggingface.co/mlx-community/SeedVR2-3B-mlx-int8) — models and community implementations.
 - [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) — the optional LTX-Video MLX runner.
+- [LBH-123-AI/Minimax_h3_latent_Upscaler](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler) — the 3D neural latent upscaler (Apache-2.0).
+- [Veda-Sparse](https://huggingface.co/Veda-Sparse/Minimax-H3-T2VA-Veda-8NFE-600Step-Preview) — the learned sparse attention predictor.
+- [FastVideo-FastH3-Comfy](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) — the 8-step FastH3 v2 checkpoint.
 - [Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) — reference for workflows and interaction.
 
 ## License and third parties
 
-Metis H3 Studio is licensed under the Apache License, Version 2.0; see [LICENSE](./LICENSE) and [NOTICE](./NOTICE). The bundled mmh3 license and notice are at `Contents/Resources/mmh3-LICENSE` and `mmh3-NOTICE` in the app. MiniMax-H3 weights, the FastH3 patch, Viggle, LTX-Video, RelayVSR, SeedVR2, and any LoRA files remain under their upstream licenses. Review all dependency, weight, and material licenses before commercial distribution or redistribution.
+Metis H3 Studio is licensed under the Apache License, Version 2.0; see [LICENSE](./LICENSE) and [NOTICE](./NOTICE). The bundled mmh3 license and notice are at `Contents/Resources/mmh3-LICENSE` and `mmh3-NOTICE` in the app. MiniMax-H3 weights, the FastH3 patch/checkpoints, the latent upscaler, Veda-Sparse, Viggle, LTX-Video, RelayVSR, SeedVR2, and any LoRA files remain under their upstream licenses. Review all dependency, weight, and material licenses before commercial distribution or redistribution.

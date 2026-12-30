@@ -75,9 +75,11 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("backend.22").into());
     }
-    if r.mode == Mode::ViggleSwap
-        && (r.advanced.sampler == crate::model::SamplerMode::Renoise
-            || r.advanced.attention == crate::model::AttentionMode::Veda)
+    if r.mode.supports_attention_tuning()
+        && ((r.advanced.sampler == crate::model::SamplerMode::Renoise
+            && !r.mode.supports_renoise())
+            || (r.advanced.attention == crate::model::AttentionMode::Veda
+                && !r.mode.supports_veda()))
     {
         return Err(tr!("backend.43").into());
     }

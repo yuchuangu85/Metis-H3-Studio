@@ -6,3 +6,6 @@ See LICENSE for the full license text.
 
 Third-party components and model weights remain under their own licenses;
 see README.md "License and third parties" and the notices bundled with the app.
+This includes the MiniMax-H3 weights, FastH3 patches/checkpoints, the 3D neural
+latent upscaler (Apache-2.0), Veda-Sparse, Viggle, LTX-Video, RelayVSR and SeedVR2,
+and any LoRA files used with the app.
