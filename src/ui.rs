@@ -66,6 +66,7 @@ struct Studio {
     preview: state::PreviewState,
     board: state::StoryboardState,
     mask_editor: state::MaskEditorState,
+    prompt_editor: state::PromptEditorState,
     jobs: state::JobViewState,
     models: state::ModelManagerState,
 }

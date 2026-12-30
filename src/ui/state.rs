@@ -5,12 +5,14 @@ mod form;
 mod notifications;
 mod options;
 mod preview;
+mod prompt_editor;
 mod workspace;
 
 pub(super) use form::GenerationForm;
 pub(super) use notifications::{NotificationDownload, NotificationKind, NotificationsState};
 pub(super) use preview::PreviewState;
 pub(in crate::ui) use preview::{CompareMode, IMAGE_ZOOM_MAX};
+pub(super) use prompt_editor::PromptEditorState;
 pub(super) use workspace::WorkspaceState;
 
 pub(super) struct StoryboardState {
@@ -392,6 +394,7 @@ impl Studio {
         } else {
             downloaded_lora(&settings.models)
         };
+        let prompt_editor = PromptEditorState::new(&state_dir, w, cx);
         Self {
             _refresh_task: refresh_task,
             queue,
@@ -401,6 +404,7 @@ impl Studio {
             workspace: WorkspaceState::new(appearance),
             board: StoryboardState { shots, busy: false },
             mask_editor: MaskEditorState::default(),
+            prompt_editor,
             jobs: JobViewState::default(),
             models: ModelManagerState {
                 fast_patch,

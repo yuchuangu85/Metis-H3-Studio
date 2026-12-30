@@ -27,6 +27,7 @@ mod gallery;
 mod inspector;
 mod jobs;
 mod preview;
+mod prompt_editor;
 mod queue;
 mod storyboard;
 
@@ -704,6 +705,7 @@ impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         if self.preview.maximized && matches!(self.workspace.page, Page::Create | Page::Board) {
+            let width: f32 = window.viewport_size().width.into();
             return div()
                 .size_full()
                 .relative()
@@ -712,13 +714,13 @@ impl Studio {
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .child(self.titlebar(cx))
-                .child(self.viewer_panel(window.viewport_size().width.into(), cx))
+                .child(self.viewer_panel(width, cx))
                 .child(self.status_bar(cx))
                 .when(self.notifications.open, |p| {
                     p.child(self.notification_overlay(cx))
                 })
-                .when(self.workspace.prompt_templates_open, |p| {
-                    p.child(self.prompt_template_overlay(cx))
+                .when(self.prompt_editor.open, |p| {
+                    p.child(self.prompt_editor_overlay(width, cx))
                 });
         }
         let width: f32 = window.viewport_size().width.into();
@@ -736,8 +738,8 @@ impl Studio {
             .when(self.notifications.open, |p| {
                 p.child(self.notification_overlay(cx))
             })
-            .when(self.workspace.prompt_templates_open, |p| {
-                p.child(self.prompt_template_overlay(cx))
+            .when(self.prompt_editor.open, |p| {
+                p.child(self.prompt_editor_overlay(width, cx))
             })
     }
 

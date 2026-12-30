@@ -13,6 +13,7 @@ mod ltx;
 mod media;
 mod model;
 mod production;
+mod prompt_templates;
 mod queue;
 mod refmod;
 mod repaint;
