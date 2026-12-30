@@ -1,7 +1,7 @@
-# Metis H3 Studio v0.1.8 · macOS
+# Metis H3 Studio v0.1.9 · macOS
 
 [![Language: 9](https://img.shields.io/badge/Language-9%20languages-blue)](#interface-languages)
-[![Release: v0.1.8](https://img.shields.io/badge/Release-v0.1.8-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
+[![Release: v0.1.9](https://img.shields.io/badge/Release-v0.1.9-2563EB)](https://github.com/yuchuangu85/Metis-H3-Studio/releases)
 [![Platform: macOS Apple Silicon](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-000000)](#requirements)
 [![Engine: mmh3 / Metal](https://img.shields.io/badge/Engine-mmh3%20%2F%20Metal-10B981)](https://github.com/mmh3-org/mmh3)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
@@ -43,7 +43,7 @@ Metis H3 Studio ships with nine interface languages: **简体中文, 繁體中�
 
 ## Install
 
-1. Get the Apple Silicon package: `Metis-H3-Studio-v0.1.8-macOS-arm64.dmg` (drag the app to Applications) or the matching `.pkg` (installs to `/Applications`), plus its `.sha256` file. It is also available from [GitHub Releases](https://github.com/yuchuangu85/Metis-H3-Studio/releases). This package is locally ad-hoc signed; it is not Developer ID signed or notarized.
+1. Get the Apple Silicon package: `Metis-H3-Studio-v0.1.9-macOS-arm64.dmg` (drag the app to Applications) or the matching `.pkg` (installs to `/Applications`), plus its `.sha256` file. It is also available from [GitHub Releases](https://github.com/yuchuangu85/Metis-H3-Studio/releases). This package is locally ad-hoc signed; it is not Developer ID signed or notarized.
 2. Open Metis H3 Studio and go to Engine & Models from the top bar:
    - Choose Existing directory to point at a ComfyUI-format model root (reused in place, without copying);
    - Or review the files, destination, and sizes for the current recipe, confirm the license, and download.

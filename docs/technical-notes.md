@@ -76,7 +76,7 @@ python3 -B scripts/test-local-render.py
 python3 -B scripts/test-production-h3.py
 ```
 
-CI 统一在 `.github/workflows/ci.yml` 中，对 `main` 推送、PR、`v*` tag 和 `workflow_dispatch` 运行。`checks` job 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。`package` job 在 `macos-26` arm64 runner 上认证 `uname -m == arm64`，构建并上传 Apple Silicon 的 `.dmg`、`.pkg` 及 SHA-256；`v*` tag 还会校验 tag 与 App 版本一致，并用 GitHub CLI 创建或更新同版本 GitHub Release。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行：手动触发 CI 并勾选 `local_media` 输入即可运行 `local-media` job（`gh workflow run ci.yml -f local_media=true`）。手动 CI：`gh workflow run ci.yml`。发版：推送与 App 版本一致的 `v*` tag（例如 `git tag -a v0.1.8 -m 'Metis H3 Studio v0.1.8' && git push origin v0.1.8`）。
+CI 统一在 `.github/workflows/ci.yml` 中，对 `main` 推送、PR、`v*` tag 和 `workflow_dispatch` 运行。`checks` job 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。`package` job 在 `macos-26` arm64 runner 上认证 `uname -m == arm64`，构建并上传 Apple Silicon 的 `.dmg`、`.pkg` 及 SHA-256；`v*` tag 还会校验 tag 与 App 版本一致，并用 GitHub CLI 创建或更新同版本 GitHub Release。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行：手动触发 CI 并勾选 `local_media` 输入即可运行 `local-media` job（`gh workflow run ci.yml -f local_media=true`）。手动 CI：`gh workflow run ci.yml`。发版：推送与 App 版本一致的 `v*` tag（例如 `git tag -a v0.1.9 -m 'Metis H3 Studio v0.1.9' && git push origin v0.1.9`）。
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在「引擎与模型」指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
 
