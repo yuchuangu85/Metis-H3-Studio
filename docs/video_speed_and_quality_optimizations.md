@@ -104,9 +104,16 @@
     - **NVIDIA `dc-ai/AnyFlow2-LoRA-Collections`（AnyFlow 2.0，4 步 LoRA）**：覆盖 T2VA 与 Ref2VA，重点验证 4 步档的细节、人声/口型同步及与 Sol/Veda 的兼容性。
 
 ### P1：免 VAE 解码与三段式精修管线调研
-- [ ] **评估 `Lakonik/pi-H3` + `--dwd`（`--schedule pih3 --steps 4`）**
-  - 现状：`mmh3` 已在 Metal 侧内置 `--dwd`（Decoding Without a Decoder）与 `--schedule pih3`，可在 4 步生成的同时直接跳过 ~60 s 的 Video VAE 解码，并允许与 `--attention sol`、`--attention-precision int8-fp16` 组合（不支持 Ref2VA、VSA 与 draft-steps）。
-  - 调研目标：验证转换后的 `pi-H3` 4 步权重在 720p T2VA/FL2VA 上的微纹理、动态连贯度与音画同步是否达到质量基线。
+- [ ] **评估 `Lakonik/pi-H3`（优先 `1.5`）+ `--dwd` / `--patch`（`--schedule pih3 --steps 2|4`）**
+  - 现状：`mmh3` 已在 Metal 侧同时内置两条路径——**DWD 免 VAE 版**（`--schedule pih3 --steps 2|4 --dwd ...`，用内置 8 层 2048 维滑动窗口 Transformer Pixel Refiner 直接解码，跳过 ~61 s 的 Video VAE）与 **标准 VAE 版**（`--schedule pih3 --steps 2|4 --patch ...`），均可与 `--attention sol`、`--sparse-start 0`、`--attention-precision int8-fp16` 组合。
+  - 硬约束与前提：
+    - 仅支持 **Euler** 采样器与 **2 / 4 步**；`--dwd` 内部已作为 `--patch` 注入，与 FastH3 等其他 `--patch` 互斥。
+    - **不支持** Ref2VA、VSA、draft-steps、多窗联合去噪（joint window）、逐窗 latent 锁定/接力及 Viggle，即 `--dwd` 目前仅适用于单机本地、**≤5 秒（≤124 帧）单窗短片**的 T2VA / FL2VA。
+    - `--dwd` 不能直接加载 Hugging Face 原始权重，需先经上游 `mmh3` 的 `tools/models/pih3_patch.py` 转为包含 `dwd_norm_out` 与 `dwd_pixel_refiner.*` 的单文件补丁；Studio 侧也尚未透传 `--sparse-start`（若不显式设 `0`，2/4 步场景下 Sol 稀疏收益会受限）。
+  - 调研目标：
+    - 同步 A/B 对比 `pih3 1.5 --dwd`（免 VAE）与 `pih3 1.5 --patch`（走 VAE）在 720p T2VA / FL2VA 上的微纹理、动态连贯度、音画同步、FL2VA 首尾帧漂移/闪烁以及潜在高对比度/色偏伪影，区分差异来自 4 步蒸馏还是 DWD Refiner；
+    - 量化跳过 Video VAE 后扣除 DWD Refiner 自身耗时的净提速收益，以及 4 步全程开 Sol（`--sparse-start 0`）对画质的影响；
+    - 若决定接入，需明确转换后补丁的获取/本地转换方案与 MiniMax H3 社区许可的再分发边界。
 - [ ] **调研三段式「少步草稿 + 神经隐空间超分 + 3~4 步全分精修」**
   - 参考社区 `Open-H3-Regenerate` / H3 Super Acceleration 思路，结合 `LBH-123-AI` 神经隐空间超分与少步蒸馏草稿，评估能否将 5 秒 720p/1080p 高质量出片稳定压入 4~7 分钟区间。
 - [ ] **评估 `TaoLiveAIGC/TaoMate-H3`（`--schedule taomate`）**
