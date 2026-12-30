@@ -539,6 +539,8 @@ impl Studio {
             Page::Create => self.generate_toolbar(width, cx),
             Page::Board => self.storyboard_toolbar(width, cx),
             Page::Library => self.gallery_toolbar(cx),
+            // Settings pages have their own sidebar title; keep the titlebar as the way back.
+            Page::Setup | Page::Preferences => div(),
             _ => self.aux_toolbar(cx),
         }
     }
