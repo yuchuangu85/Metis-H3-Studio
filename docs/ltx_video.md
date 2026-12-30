@@ -7,8 +7,7 @@
 - Apple Silicon 上的可行路线是 MLX 端口 **`dgrauet/ltx-2-mlx`**（MIT，当前支持
   LTX-2.3 与 LTX-2.5，原生 Metal，联合生成音频）。本仓库通过它的
   `ltx-2-mlx generate --one-stage` 命令行接入。
-- 该 Python/MLX 运行器和权重**不随 App 打包，也不由 App 下载**。在「引擎与模型」
-  里选择本机的 `ltx-2-mlx` 可执行文件和本地模型包目录后才能提交。
+- 该 Python/MLX 运行器**不随 App 打包**；模型权重可在「引擎与模型 → LTX-Video」页面下载（`ltx-2.3-mlx-q4`、`ltx-2.3-mlx-q8`、`gemma-3-12b-it-4bit`），也可在「引擎与模型 → 路径配置」手动选择本地目录。
 - 权重是 LTX-2 Community License（含收入门槛与非竞争条款）的衍生物；使用或分发
   前请阅读 https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2 。
 - 当前只接了 **文生视频 / 首尾帧** 两种生成方式（均支持 **时长预设** 与 **MLX 后置超分 RelayVSR / SeedVR2**，文生视频还支持 **时间段脚本**）；其余 H3 模式（多模态参考、H3 生图、

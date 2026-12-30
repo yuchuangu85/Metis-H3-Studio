@@ -71,6 +71,7 @@ pub(super) struct ModelManagerState {
     pub(super) downloads: crate::download::Downloads,
     pub(super) download_review: Option<(PathBuf, Vec<crate::download::Entry>)>,
     pub(super) pending_mlx_import: Option<(crate::download::MlxModel, PathBuf)>,
+    pub(super) pending_ltx_import: Option<(crate::download::LtxModel, PathBuf)>,
 }
 
 impl Studio {
@@ -99,99 +100,122 @@ impl Studio {
         .detach();
         let source = queue.clone();
         changes.mark(crate::changes::JOBS);
-        let refresh_task = cx.spawn(async move |this, cx| {
-            use crate::changes::{GALLERY, JOBS, PROGRESS};
-            let mut initial = true;
-            loop {
-                let changed = changes.next().await;
-                let mut snapshot = None;
-                let mut progress = None;
-                if changed & (JOBS | GALLERY) != 0 {
-                    let queue = source.clone();
-                    snapshot = Some(
-                        cx.background_executor()
-                            .spawn(async move { queue.snapshot() })
-                            .await,
-                    );
-                } else if changed & PROGRESS != 0 {
-                    let queue = source.clone();
-                    progress = cx
-                        .background_executor()
-                        .spawn(async move { queue.progress() })
-                        .await;
-                }
-                if this
-                    .update(cx, |studio, cx| {
-                        if changed & crate::changes::MODELS != 0
-                            && !studio.models.downloads.snapshot().active
-                        {
-                            studio.models.refresh_patch = true;
-                            if let Some((model, weights)) = studio.models.pending_mlx_import.take()
-                                && model.files.iter().all(|file| {
-                                    crate::backend::file(
-                                        &weights
-                                            .join(file.path.rsplit('/').next().unwrap_or_default()),
-                                    )
-                                })
-                                && (studio.form.mode == model.mode
-                                    || studio.form.workflow.post_upscale == Some(model.mode))
+        let refresh_task =
+            cx.spawn(async move |this, cx| {
+                use crate::changes::{GALLERY, JOBS, PROGRESS};
+                let mut initial = true;
+                loop {
+                    let changed = changes.next().await;
+                    let mut snapshot = None;
+                    let mut progress = None;
+                    if changed & (JOBS | GALLERY) != 0 {
+                        let queue = source.clone();
+                        snapshot = Some(
+                            cx.background_executor()
+                                .spawn(async move { queue.snapshot() })
+                                .await,
+                        );
+                    } else if changed & PROGRESS != 0 {
+                        let queue = source.clone();
+                        progress = cx
+                            .background_executor()
+                            .spawn(async move { queue.progress() })
+                            .await;
+                    }
+                    if this
+                        .update(cx, |studio, cx| {
+                            if changed & crate::changes::MODELS != 0
+                                && !studio.models.downloads.snapshot().active
                             {
-                                studio.form.workflow.weights = Some(weights);
-                            }
-                        }
-                        if let Some(view) = snapshot {
-                            if !initial {
-                                let previously_failed: std::collections::HashSet<_> = studio
-                                    .jobs
-                                    .snapshot
-                                    .recent_jobs(usize::MAX, false)
-                                    .1
-                                    .into_iter()
-                                    .filter(|job| job.status == Status::Failed)
-                                    .map(|job| job.id.clone())
-                                    .collect();
-                                let newly_failed: Vec<String> = view
-                                    .recent_jobs(usize::MAX, false)
-                                    .1
-                                    .into_iter()
-                                    .filter(|job| {
-                                        job.status == Status::Failed
-                                            && !previously_failed.contains(&job.id)
-                                    })
-                                    .map(|job| job.message.clone())
-                                    .collect();
-                                for detail in newly_failed {
-                                    let detail = detail.trim();
-                                    if detail.is_empty() {
-                                        studio.notify_error(tr!("ui.generation_failed"));
-                                    } else {
-                                        studio.notify_error(tr!(
-                                            "ui.generation_failed_detail",
-                                            detail
-                                        ));
+                                let paused = studio.models.downloads.snapshot().paused;
+                                studio.models.refresh_patch = true;
+                                if !paused {
+                                    if let Some((model, weights)) =
+                                        studio.models.pending_mlx_import.take()
+                                        && model.files.iter().all(|file| {
+                                            crate::backend::file(&weights.join(
+                                                file.path.rsplit('/').next().unwrap_or_default(),
+                                            ))
+                                        })
+                                        && (studio.form.mode == model.mode
+                                            || studio.form.workflow.post_upscale
+                                                == Some(model.mode))
+                                    {
+                                        studio.form.workflow.weights = Some(weights);
+                                    }
+                                    if let Some((model, dir)) =
+                                        studio.models.pending_ltx_import.take()
+                                        && model.files.iter().all(|file| {
+                                            crate::backend::file(&dir.join(
+                                                file.path.rsplit('/').next().unwrap_or_default(),
+                                            ))
+                                        })
+                                    {
+                                        match model.kind {
+                                            crate::download::LtxModelKind::Pack => {
+                                                studio.settings.ltx.model = dir;
+                                            }
+                                            crate::download::LtxModelKind::TextEncoder => {
+                                                studio.settings.ltx.text_encoder = dir;
+                                            }
+                                        }
+                                        studio.persist_settings(cx);
                                     }
                                 }
                             }
-                            if initial && studio.jobs.selected_job.is_none() {
-                                studio.jobs.selected_job = view
-                                    .recent_jobs(1, true)
-                                    .1
-                                    .first()
-                                    .map(|job| job.id.clone());
+                            if let Some(view) = snapshot {
+                                if !initial {
+                                    let previously_failed: std::collections::HashSet<_> = studio
+                                        .jobs
+                                        .snapshot
+                                        .recent_jobs(usize::MAX, false)
+                                        .1
+                                        .into_iter()
+                                        .filter(|job| job.status == Status::Failed)
+                                        .map(|job| job.id.clone())
+                                        .collect();
+                                    let newly_failed: Vec<String> = view
+                                        .recent_jobs(usize::MAX, false)
+                                        .1
+                                        .into_iter()
+                                        .filter(|job| {
+                                            job.status == Status::Failed
+                                                && !previously_failed.contains(&job.id)
+                                        })
+                                        .map(|job| job.message.clone())
+                                        .collect();
+                                    for detail in newly_failed {
+                                        let detail = detail.trim();
+                                        if detail.is_empty() {
+                                            studio.notify_error(tr!("ui.generation_failed"));
+                                        } else {
+                                            studio.notify_error(tr!(
+                                                "ui.generation_failed_detail",
+                                                detail
+                                            ));
+                                        }
+                                    }
+                                }
+                                if initial && studio.jobs.selected_job.is_none() {
+                                    studio.jobs.selected_job = view
+                                        .recent_jobs(1, true)
+                                        .1
+                                        .first()
+                                        .map(|job| job.id.clone());
+                                }
+                                initial = false;
+                                studio.jobs.snapshot = view;
+                            } else if let Some((id, message)) = progress {
+                                studio.jobs.snapshot.update_progress(&id, message);
                             }
-                            initial = false;
-                            studio.jobs.snapshot = view;
-                        } else if let Some((id, message)) = progress {
-                            studio.jobs.snapshot.update_progress(&id, message);
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
-                    break;
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
-            }
-        });
+            });
         let mut warnings = vec![startup_warning];
         let shots = crate::board::load(&state_dir).unwrap_or_else(|e| {
             warnings.push(e);
@@ -419,13 +443,17 @@ impl Studio {
             downloaded_lora(&settings.models)
         };
         let prompt_editor = PromptEditorState::new(&state_dir, w, cx);
+        let mut workspace = WorkspaceState::new(appearance);
+        if ltx_selected {
+            workspace.setup_section = SetupSection::LtxVideo;
+        }
         Self {
             _refresh_task: refresh_task,
             queue,
             settings,
             state_dir,
             notifications: NotificationsState::with_error(warning),
-            workspace: WorkspaceState::new(appearance),
+            workspace,
             board: StoryboardState { shots, busy: false },
             mask_editor: MaskEditorState::default(),
             prompt_editor,
@@ -436,6 +464,7 @@ impl Studio {
                 downloads,
                 download_review: None,
                 pending_mlx_import: None,
+                pending_ltx_import: None,
                 verifying_weights: false,
                 verify_result: None,
             },

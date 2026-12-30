@@ -199,6 +199,7 @@ impl Studio {
                             cx,
                             |u, _, cx| {
                                 u.review_download(cx);
+                                u.workspace.setup_section = SetupSection::MiniMaxH3;
                                 u.open_aux(Page::Setup, cx);
                             },
                         )),

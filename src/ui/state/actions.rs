@@ -81,12 +81,24 @@ impl Studio {
     ) {
         self.notifications.close();
         self.models.download_review = None;
-        self.open_aux(Page::Setup, cx);
         let root = self.settings.models.clone();
-        self.models.pending_mlx_import = crate::download::mlx_model_for_entries(&entries)
-            .map(|model| (model.clone(), root.join("mlx").join(model.id)));
+        let mlx_model = crate::download::mlx_model_for_entries(&entries);
+        let ltx_model = crate::download::ltx_model_for_entries(&entries);
+        self.workspace.setup_section = if mlx_model.is_some() {
+            SetupSection::Upscale
+        } else if ltx_model.is_some() {
+            SetupSection::LtxVideo
+        } else {
+            SetupSection::MiniMaxH3
+        };
+        self.open_aux(Page::Setup, cx);
+        self.models.pending_mlx_import =
+            mlx_model.map(|model| (model.clone(), root.join("mlx").join(model.id)));
+        self.models.pending_ltx_import =
+            ltx_model.map(|model| (model.clone(), root.join("ltx").join(model.id)));
         if let Err(e) = self.models.downloads.start(root, entries) {
             self.models.pending_mlx_import = None;
+            self.models.pending_ltx_import = None;
             self.notify_error(e);
         }
         cx.notify();

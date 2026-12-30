@@ -22,3 +22,22 @@ pub fn mlx_models() -> Vec<MlxModel> {
     serde_json::from_str(include_str!("../../assets/mlx_models.json"))
         .expect("checked-in MLX model catalog")
 }
+
+#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq)]
+pub enum LtxModelKind {
+    Pack,
+    TextEncoder,
+}
+
+#[derive(Clone, Deserialize, Debug)]
+pub struct LtxModel {
+    pub id: String,
+    pub name: String,
+    pub kind: LtxModelKind,
+    pub files: Vec<Entry>,
+}
+
+pub fn ltx_models() -> Vec<LtxModel> {
+    serde_json::from_str(include_str!("../../assets/ltx_models.json"))
+        .expect("checked-in LTX model catalog")
+}

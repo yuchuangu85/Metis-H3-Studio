@@ -38,7 +38,8 @@ impl ModelFamily {
 }
 
 /// Local files used by the external `ltx-2-mlx` command-line runner.
-/// The runner is not bundled and no weights are downloaded by the studio.
+/// The runner is not bundled; weights may be downloaded from the LTX-Video
+/// setup page or selected from a local directory.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LtxSettings {

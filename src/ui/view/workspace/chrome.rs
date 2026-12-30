@@ -13,7 +13,11 @@ fn notification_tone(kind: NotificationKind, cx: &Context<Studio>) -> (IconName,
 impl Studio {
     pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let ready = backend::executable(&self.settings.engine);
+        let ready = if self.settings.family == ModelFamily::LtxVideo {
+            backend::executable(&self.settings.ltx.engine)
+        } else {
+            backend::executable(&self.settings.engine)
+        };
         let engine_label = if ready {
             tr!("studio.local")
         } else {

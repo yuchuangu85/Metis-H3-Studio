@@ -1,7 +1,7 @@
 // Opt-in, pinned releases only. Never replace a pre-existing user weight.
 use crate::backend::components;
 use crate::changes::{Changes, MODELS};
-pub use crate::model::catalog::{Entry, MlxModel, mlx_models};
+pub use crate::model::catalog::{Entry, LtxModel, LtxModelKind, MlxModel, ltx_models, mlx_models};
 use crate::model::{Request, Settings};
 use serde::Deserialize;
 use std::{
@@ -71,6 +71,24 @@ pub fn plan_path(root: &Path, path: &str) -> Result<Vec<Entry>, String> {
 }
 pub fn plan_model(root: &Path, model: &MlxModel) -> Result<Vec<Entry>, String> {
     plan_entries(root, &model.files)
+}
+
+pub fn plan_ltx_model(root: &Path, model: &LtxModel) -> Result<Vec<Entry>, String> {
+    plan_entries(root, &model.files)
+}
+
+/// Return the LTX model bundle represented by a download batch, if any.
+pub fn ltx_model_for_entries(entries: &[Entry]) -> Option<LtxModel> {
+    ltx_models().into_iter().find(|model| {
+        !entries.is_empty()
+            && entries.iter().all(|entry| {
+                model.files.iter().any(|file| {
+                    file.path == entry.path
+                        && file.sha256 == entry.sha256
+                        && file.bytes == entry.bytes
+                })
+            })
+    })
 }
 
 /// Return the MLX model represented by a download batch, when the batch is an
@@ -674,6 +692,54 @@ mod tests {
             model.id
         );
         assert!(mlx_model_for_entries(&[]).is_none());
+    }
+
+    #[test]
+    fn ltx_model_manifest_is_pinned_complete_and_plannable() {
+        let models = ltx_models();
+        assert_eq!(models.len(), 3);
+        let packs: Vec<_> = models
+            .iter()
+            .filter(|m| m.kind == LtxModelKind::Pack)
+            .collect();
+        let encoders: Vec<_> = models
+            .iter()
+            .filter(|m| m.kind == LtxModelKind::TextEncoder)
+            .collect();
+        assert_eq!(packs.len(), 2);
+        assert_eq!(encoders.len(), 1);
+        for model in &models {
+            assert!(!model.files.is_empty());
+            for file in &model.files {
+                assert!(file.path.starts_with(&format!("ltx/{}/", model.id)));
+                assert!(file.bytes > 0);
+                assert_eq!(file.sha256.len(), 64);
+                assert!(file.url.starts_with("https://huggingface.co/"));
+                assert!(file.url.contains("/resolve/"));
+                assert!(file.url.ends_with(file.path.rsplit('/').next().unwrap()));
+            }
+            if model.kind == LtxModelKind::Pack {
+                for required in crate::ltx::REQUIRED_WEIGHTS {
+                    assert!(
+                        model
+                            .files
+                            .iter()
+                            .any(|file| file.path == format!("ltx/{}/{required}", model.id)),
+                        "{} missing {required}",
+                        model.id
+                    );
+                }
+            }
+        }
+        let root = std::env::temp_dir().join(format!("metis-ltx-plan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let needs = plan_ltx_model(&root, &models[0]).unwrap();
+        assert_eq!(needs.len(), models[0].files.len());
+        assert_eq!(
+            ltx_model_for_entries(&models[0].files).unwrap().id,
+            models[0].id
+        );
+        assert!(ltx_model_for_entries(&[]).is_none());
     }
 
     #[test]

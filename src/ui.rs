@@ -35,6 +35,13 @@ enum SettingsSection {
     General,
     About,
 }
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SetupSection {
+    Paths,
+    MiniMaxH3,
+    LtxVideo,
+    Upscale,
+}
 #[derive(Debug, Clone, Copy)]
 enum Slot {
     Engine,
