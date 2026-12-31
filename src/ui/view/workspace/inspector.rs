@@ -71,7 +71,10 @@ impl Studio {
                 .child(self.inspector_output(cx))
                 .child(self.inspector_sampling(cx));
         }
-        body.child(self.inspector_advanced(cx))
+        if self.show_advanced_section() {
+            body = body.child(self.inspector_advanced(cx));
+        }
+        body
     }
 
     fn inspector_prompt(&self, cx: &Context<Self>) -> Div {
@@ -152,7 +155,7 @@ impl Studio {
         let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
         let spec = if self.form.mode.upscale() || self.form.mode == Mode::RefModBake {
             self.form.family.mode_label(self.form.mode).to_owned()
-        } else if self.form.mode == Mode::Image {
+        } else if self.form.is_still_output() {
             format!("{width} × {height} · {}", tr!("ui.still"))
         } else if timed {
             format!(

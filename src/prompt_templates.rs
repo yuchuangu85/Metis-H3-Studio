@@ -50,6 +50,14 @@ pub(crate) struct PromptContext {
     pub window: u32,
     pub overlap: u32,
     pub joint_window: bool,
+    pub pih3_dwd: bool,
+}
+
+impl PromptContext {
+    pub(crate) fn max_single_shot_seconds(self) -> Option<u32> {
+        (self.family == ModelFamily::LtxVideo || (self.family == ModelFamily::H3 && self.pih3_dwd))
+            .then_some(ModelFamily::SINGLE_PASS_MAX_TIMED_SECONDS)
+    }
 }
 
 impl Default for PromptContext {
@@ -62,6 +70,7 @@ impl Default for PromptContext {
             window: 73,
             overlap: 5,
             joint_window: true,
+            pih3_dwd: false,
         }
     }
 }
@@ -153,14 +162,13 @@ pub(crate) fn apply_template_text(existing: &str, template: &str, mode: InsertMo
 }
 
 /// Split a clip duration into continuous, valid shot intervals `[start, end)` that
-/// always cover `0..total` and respect LTX-Video's 42-second per-shot ceiling.
-pub(crate) fn plan_timeline_segments(total_seconds: u32, family: ModelFamily) -> Vec<(u32, u32)> {
+/// always cover `0..total` and respect single-pass shot ceilings (42 s for LTX / pi-H3 DWD).
+pub(crate) fn plan_timeline_segments(
+    total_seconds: u32,
+    max_single_shot: Option<u32>,
+) -> Vec<(u32, u32)> {
     let total = total_seconds.clamp(2, 300);
-    let max_shot = if family == ModelFamily::LtxVideo {
-        crate::ltx::MAX_SECONDS
-    } else {
-        total
-    };
+    let max_shot = max_single_shot.unwrap_or(total);
     let min_shots = total.div_ceil(max_shot).max(2);
     let target_shots = match total {
         2..=9 => 2,
@@ -197,8 +205,8 @@ fn format_range_prefix(start: u32, end: u32) -> String {
     }
 }
 
-pub(crate) fn generate_timeline_script(total_seconds: u32, family: ModelFamily) -> String {
-    let segments = plan_timeline_segments(total_seconds, family);
+pub(crate) fn generate_timeline_script(total_seconds: u32, max_single_shot: Option<u32>) -> String {
+    let segments = plan_timeline_segments(total_seconds, max_single_shot);
     let beats = [
         tr!("prompt_template.timeline_beat_1"),
         tr!("prompt_template.timeline_beat_2"),
@@ -272,17 +280,14 @@ fn existing_shot_progress(existing: &str) -> (usize, u32) {
 
 /// Compute the next continuous timed shot line to append in the editor.
 pub(crate) fn next_time_range_snippet(existing: &str, ctx: PromptContext) -> String {
-    let target = ctx.duration_seconds.unwrap_or(10).clamp(5, 300);
+    let target = ctx.duration_seconds.unwrap_or(10).clamp(1, 300);
     let (shot_count, start) = existing_shot_progress(existing);
     if start >= 300 {
         return String::new();
     }
-    let max_shot = if ctx.family == ModelFamily::LtxVideo {
-        crate::ltx::MAX_SECONDS
-    } else {
-        target
-    };
-    let end = plan_timeline_segments(target, ctx.family)
+    let max_single_shot = ctx.max_single_shot_seconds();
+    let max_shot = max_single_shot.unwrap_or(target);
+    let end = plan_timeline_segments(target, max_single_shot)
         .into_iter()
         .find_map(|(a, b)| (a == start).then_some(b))
         .unwrap_or_else(|| {
@@ -320,13 +325,13 @@ pub(crate) fn next_time_range_snippet(existing: &str, ctx: PromptContext) -> Str
 
 mod builtins;
 use builtins::BUILTINS;
-
+pub(crate) use builtins::empty_hint;
 fn dynamic_templates(ctx: PromptContext) -> Vec<ResolvedTemplate> {
     let mut items = Vec::new();
     match ctx.mode {
         Mode::TextVideo => {
             if let Some(seconds) = ctx.duration_seconds
-                && (5..=300).contains(&seconds)
+                && (2..=300).contains(&seconds)
             {
                 items.push(ResolvedTemplate {
                     id: format!("generated-timeline-{seconds}"),
@@ -335,7 +340,7 @@ fn dynamic_templates(ctx: PromptContext) -> Vec<ResolvedTemplate> {
                         "prompt_template.dynamic_timeline_tag",
                         @mode = ctx.mode.name()
                     ),
-                    text: generate_timeline_script(seconds, ctx.family),
+                    text: generate_timeline_script(seconds, ctx.max_single_shot_seconds()),
                     mode: Some(Mode::TextVideo),
                     custom: false,
                     generated: true,
@@ -399,7 +404,7 @@ pub(crate) fn templates_for_context(
             out.extend(
                 BUILTINS
                     .iter()
-                    .filter(|item| item.mode == ctx.mode)
+                    .filter(|item| item.mode == ctx.mode && item.supported_for(ctx))
                     .map(|item| item.resolve()),
             );
         }
@@ -408,7 +413,7 @@ pub(crate) fn templates_for_context(
             out.extend(custom_items);
             let mut seen_text = std::collections::HashSet::new();
             for item in BUILTINS {
-                if !seen_text.insert(item.text_key) {
+                if !item.supported_for(ctx) || !seen_text.insert(item.text_key) {
                     continue;
                 }
                 out.push(item.resolve());
@@ -418,106 +423,8 @@ pub(crate) fn templates_for_context(
     out
 }
 
-/// Validate timeline markers and `||` window segments against the current mode and duration.
-pub(crate) fn validate_prompt_timing(text: &str, ctx: PromptContext) -> TimingCheck {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return TimingCheck::Empty;
-    }
-
-    match crate::timeline::parse(trimmed) {
-        Err(error) => return TimingCheck::Error(error),
-        Ok(shots) if !shots.is_empty() => {
-            let ranges: Vec<(u32, u32)> = shots.iter().map(|s| (s.start, s.end)).collect();
-            let script_seconds = shots.last().map_or(0, |s| s.end);
-            if !ctx.family.supports_timeline(ctx.mode) {
-                return TimingCheck::Error(tr!(
-                    "ui.prompt_editor_check_mode_unsupported",
-                    @mode = ctx.mode.name()
-                ));
-            }
-            let Some(target_seconds) = ctx.duration_seconds else {
-                return TimingCheck::Error(tr!("timeline.timed_mode").to_owned());
-            };
-            if ctx.family == ModelFamily::LtxVideo
-                && shots
-                    .iter()
-                    .any(|shot| shot.end.saturating_sub(shot.start) > crate::ltx::MAX_SECONDS)
-            {
-                return TimingCheck::Error(tr!("ltx.duration_max").to_owned());
-            }
-            if script_seconds != target_seconds {
-                let message = format!(
-                    "{}\n{}",
-                    tr!("timeline.duration", script_seconds, target_seconds),
-                    tr!("timeline.demo")
-                );
-                return TimingCheck::DurationMismatch {
-                    shots: ranges,
-                    script_seconds,
-                    target_seconds,
-                    message,
-                };
-            }
-            return TimingCheck::ValidTimeline {
-                shots: ranges,
-                total_seconds: script_seconds,
-            };
-        }
-        Ok(_) => {}
-    }
-
-    if trimmed.contains("||") {
-        let beats: Vec<_> = trimmed.split("||").map(str::trim).collect();
-        if beats.iter().any(|segment| segment.is_empty()) {
-            return TimingCheck::Error(tr!("longclip.03").to_owned());
-        }
-        if ctx.mode == Mode::LongClip {
-            let windows = planned_longclip_windows(ctx);
-            if !ctx.joint_window && beats.len() != windows {
-                return TimingCheck::Error(tr!(
-                    "ui.prompt_editor_check_relay_mismatch",
-                    @beats = beats.len(),
-                    @windows = windows
-                ));
-            }
-            return TimingCheck::ValidRelay {
-                beats: beats.len(),
-                windows,
-            };
-        }
-        if ctx.mode.supports_duration()
-            && let Some(seconds) = ctx.duration_seconds
-            && let Ok(grid) = crate::timed::grid_frames(seconds)
-        {
-            if grid <= crate::timed::SINGLE_PASS_MAX_FRAMES {
-                return TimingCheck::Error(tr!("ui.prompt_editor_check_relay_short").to_owned());
-            }
-            let mut req = Request {
-                mode: Mode::LongClip,
-                frames: grid,
-                prompt: trimmed.to_owned(),
-                ..Default::default()
-            };
-            req.advanced.window = 124;
-            req.advanced.overlap = 39;
-            req.advanced.joint_window = true;
-            if let Ok(window) = crate::longclip::fit_joint_window(&req) {
-                req.advanced.window = window;
-            }
-            if let Ok(windows) = crate::longclip::plan(&req) {
-                // Joint context windows divide the clip into equal time bands, so any
-                // number of prompt beats is accepted; each window takes its centre band.
-                return TimingCheck::ValidRelay {
-                    beats: beats.len(),
-                    windows: windows.len(),
-                };
-            }
-        }
-    }
-
-    TimingCheck::Untimed
-}
+mod timing;
+pub(crate) use timing::validate_prompt_timing;
 
 #[cfg(test)]
 mod tests;

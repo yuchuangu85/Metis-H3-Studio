@@ -70,7 +70,7 @@ impl GenerationForm {
             options.window = number(&self.window_frames, tr!("state.window"))?;
             options.overlap = number(&self.overlap, tr!("state.overlap"))?;
         }
-        let steps = if self.supports_fast() {
+        let steps = if self.has_recipe_step_constraint() {
             let selected = self
                 .step_select
                 .read(cx)

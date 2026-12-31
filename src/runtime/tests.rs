@@ -86,10 +86,13 @@ fn invalid_options_are_checked_by_the_requested_family() {
     use crate::model::ModelFamily::*;
 
     for (family, error) in [
-        (H3, tr!("backend.27")),
-        (LtxVideo, tr!("ltx.unsupported_option")),
-        (Wan22, tr!("wan.unsupported_option")),
-        (HunyuanVideo15, tr!("hunyuan.unsupported_option")),
+        (H3, tr!("validation.steps_fast", 20)),
+        (LtxVideo, tr!("ltx.unsupported_option").to_string()),
+        (Wan22, tr!("wan.unsupported_option").to_string()),
+        (
+            HunyuanVideo15,
+            tr!("hunyuan.unsupported_option").to_string(),
+        ),
     ] {
         let r = Request {
             family,

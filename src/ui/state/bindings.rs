@@ -1,28 +1,107 @@
 use super::*;
 
+fn bind_frames(form: &GenerationForm, w: &mut Window, cx: &mut Context<Studio>) -> Subscription {
+    cx.subscribe_in(
+        &form.frames,
+        w,
+        |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => this.clamp_frames(false, window, cx),
+            InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                this.clamp_frames(true, window, cx);
+            }
+            InputEvent::Focus => {}
+        },
+    )
+}
+
+fn bind_seconds(form: &GenerationForm, w: &mut Window, cx: &mut Context<Studio>) -> Subscription {
+    cx.subscribe_in(
+        &form.seconds,
+        w,
+        |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                this.clamp_custom_seconds(window, cx);
+            }
+        },
+    )
+}
+
+fn bind_step_select(
+    form: &GenerationForm,
+    w: &mut Window,
+    cx: &mut Context<Studio>,
+) -> Subscription {
+    cx.subscribe_in(
+        &form.step_select,
+        w,
+        |this, _, event: &SelectEvent<SearchableVec<StepChoice>>, window, cx| {
+            if let SelectEvent::Confirm(Some(value)) = event {
+                this.form.steps.update(cx, |state, cx| {
+                    state.set_value(value.clone(), window, cx);
+                });
+                cx.notify();
+            }
+        },
+    )
+}
+
+fn bind_dimension(
+    input: &Entity<InputState>,
+    is_width: bool,
+    w: &mut Window,
+    cx: &mut Context<Studio>,
+) -> Subscription {
+    cx.subscribe_in(
+        input,
+        w,
+        move |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => this.on_canvas_dimension_edited(is_width, false, window, cx),
+            InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                this.on_canvas_dimension_edited(is_width, true, window, cx)
+            }
+            InputEvent::Focus => {}
+        },
+    )
+}
+
 impl Studio {
     fn select_duration(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         if value != "5" {
             self.form.workflow.sol_turbo = false;
         }
+        let max = self.form.max_duration_seconds();
         if value == "custom" {
+            if !self
+                .form
+                .family
+                .allows_custom_duration(self.form.mode, &self.form.workflow)
+            {
+                self.refresh_duration_items(window, cx);
+                return;
+            }
             self.form.custom_duration = true;
-            if self
+            let parsed = self
                 .form
                 .seconds
                 .read(cx)
                 .value()
                 .trim()
                 .parse::<u32>()
-                .is_err()
-            {
-                self.form.seconds = field(5, window, cx);
-            }
+                .ok();
+            let next = parsed.map(|s| max.map_or(s, |m| s.min(m))).unwrap_or(5);
+            self.set_seconds_value(next, window, cx);
             let focus = self.form.seconds.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
         } else if let Ok(seconds) = value.parse::<u32>() {
+            let seconds = max.map_or(seconds, |max| seconds.min(max));
             self.form.custom_duration = false;
-            self.form.seconds = field(seconds, window, cx);
+            self.set_seconds_value(seconds, window, cx);
+            self.form.duration_select.update(cx, |state, cx| {
+                state.set_selected_value(&seconds.to_string(), window, cx);
+            });
+            if seconds > ModelFamily::SINGLE_PASS_MAX_SECONDS {
+                self.form.workflow.draft_steps = 0;
+            }
         }
         cx.notify();
     }
@@ -51,26 +130,7 @@ impl Studio {
                 if self.form.workflow.attention == crate::model::AttentionMode::Veda {
                     self.form.workflow.attention = crate::model::AttentionMode::Auto;
                 }
-                if self.form.workflow.duration_seconds.is_some_and(|s| s > 5) {
-                    self.form.workflow.duration_seconds = Some(5);
-                    self.form.custom_duration = false;
-                    self.form.seconds = field(5, window, cx);
-                    self.form.duration_select.update(cx, |state, cx| {
-                        state.set_selected_value(&"5".to_owned(), window, cx);
-                    });
-                }
-                if self.form.workflow.duration_seconds.is_none()
-                    && self
-                        .form
-                        .frames
-                        .read(cx)
-                        .value()
-                        .trim()
-                        .parse::<u32>()
-                        .is_ok_and(|f| f > 124)
-                {
-                    self.form.frames = field(124, window, cx);
-                }
+                self.constrain_dwd_recipe(window, cx);
             } else {
                 self.form.workflow.attention = crate::model::AttentionMode::Auto;
             }
@@ -83,7 +143,40 @@ impl Studio {
             self.form.lora = downloaded_lora(&self.settings.models);
             self.form.lora_enabled = false;
         }
+        self.refresh_duration_items(window, cx);
+        self.sync_recipe(window, cx);
         cx.notify();
+    }
+
+    fn constrain_dwd_recipe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.form.workflow.duration_seconds.is_some() {
+            let max_shot = ModelFamily::SINGLE_PASS_MAX_TIMED_SECONDS;
+            let seconds = self
+                .form
+                .seconds
+                .read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .or(self.form.workflow.duration_seconds)
+                .unwrap_or(5);
+            if seconds > max_shot {
+                let prompt = self.form.prompt.read(cx).value().to_string();
+                let timeline_ok = self.form.mode == Mode::TextVideo
+                    && crate::timeline::parse(&prompt).is_ok_and(|shots| {
+                        !shots.is_empty()
+                            && shots.last().is_some_and(|last| last.end == seconds)
+                            && shots.iter().all(|shot| shot.end - shot.start <= max_shot)
+                    });
+                let next = if timeline_ok { seconds } else { max_shot };
+                self.form.workflow.duration_seconds = Some(next);
+                self.sync_duration(next, window, cx);
+            }
+        }
+        if self.form.workflow.duration_seconds.is_none() {
+            self.clamp_frames(true, window, cx);
+        }
     }
 
     pub(super) fn bind_form(
@@ -145,32 +238,11 @@ impl Studio {
                     if this.form.workflow.post_upscale != value {
                         this.form.workflow.post_upscale = value;
                         this.form.workflow.weights = None;
+                        this.form.detected_seed_fp16 = None;
                         this.form.workflow.helper = value.and_then(crate::upscale::built_helper);
                         cx.notify();
                     }
                 }
-            },
-        );
-        let width_subscription = cx.subscribe_in(
-            &form.width,
-            w,
-            |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => this.on_canvas_dimension_edited(true, false, window, cx),
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    this.on_canvas_dimension_edited(true, true, window, cx)
-                }
-                InputEvent::Focus => {}
-            },
-        );
-        let height_subscription = cx.subscribe_in(
-            &form.height,
-            w,
-            |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => this.on_canvas_dimension_edited(false, false, window, cx),
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    this.on_canvas_dimension_edited(false, true, window, cx)
-                }
-                InputEvent::Focus => {}
             },
         );
         vec![
@@ -180,8 +252,11 @@ impl Studio {
             resolution_subscription,
             recipe_subscription,
             post_subscription,
-            width_subscription,
-            height_subscription,
+            bind_dimension(&form.width, true, w, cx),
+            bind_dimension(&form.height, false, w, cx),
+            bind_frames(form, w, cx),
+            bind_seconds(form, w, cx),
+            bind_step_select(form, w, cx),
         ]
     }
 }

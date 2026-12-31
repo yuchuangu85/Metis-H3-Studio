@@ -63,6 +63,10 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let seconds = self
+            .form
+            .max_duration_seconds()
+            .map_or(seconds, |max| seconds.min(max));
         let (width, height, selected_preset) = if self.form.mode == Mode::FirstLast
             && let Some((img_w, img_h)) = self.form.first_frame_size
         {
@@ -81,7 +85,7 @@ impl Studio {
         };
         self.form.workflow.duration_seconds = Some(seconds);
         self.form.custom_duration = false;
-        self.form.seconds = field(seconds, w, cx);
+        self.set_seconds_value(seconds, w, cx);
         self.form.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&seconds.to_string(), w, cx);
         });
@@ -89,7 +93,7 @@ impl Studio {
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_selected_value(&selected_preset, w, cx);
         });
-        self.form.frames = field(seconds * 24, w, cx);
+        self.set_frames_value(seconds * 24, w, cx);
     }
 
     pub(in crate::ui) fn manual_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -111,6 +115,7 @@ impl Studio {
             .and_then(|s| crate::timed::grid_frames(s).ok())
             .unwrap_or(124)
             .min(1025);
+        let frames = self.form.max_frames().map_or(frames, |max| frames.min(max));
         self.form.workflow.duration_seconds = None;
         self.form.workflow.sol_turbo = false;
         if self.form.mode == Mode::FirstLast
@@ -126,14 +131,14 @@ impl Studio {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             if let (Some(width), Some(height)) = (width, height) {
-                let (width, height) = aligned_custom_canvas(width, height);
+                let (width, height) = aligned_custom_canvas(self.form.family, width, height);
                 self.set_canvas_size(width, height, w, cx);
             }
         } else {
             let canvas = preset.canvas;
             self.set_canvas_size(canvas.0, canvas.1, w, cx);
         }
-        self.form.frames = field(frames, w, cx);
+        self.set_frames_value(frames, w, cx);
     }
 
     pub(in crate::ui) fn timed_custom_preset(
@@ -142,15 +147,19 @@ impl Studio {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let seconds = self
+            .form
+            .max_duration_seconds()
+            .map_or(seconds, |max| seconds.min(max));
         self.form.workflow.duration_seconds = Some(seconds);
         self.form.custom_duration = false;
-        self.form.seconds = field(seconds, w, cx);
+        self.set_seconds_value(seconds, w, cx);
         self.form.duration_select.update(cx, |state, cx| {
             state.set_selected_value(&seconds.to_string(), w, cx);
         });
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_selected_value(&CanvasPreset::custom(), w, cx);
         });
-        self.form.frames = field(seconds * 24, w, cx);
+        self.set_frames_value(seconds * 24, w, cx);
     }
 }

@@ -59,6 +59,30 @@ fn weight_choices(mode: Mode) -> String {
         names.join(tr!("common.list_separator"))
     }
 }
+/// Probe a SeedVR2 snapshot directory's `config.json` to detect whether it is
+/// FP16 (`Some(true)`) or INT8 (`Some(false)`). Call off the UI thread.
+pub fn detected_seedvr2_fp16(root: &Path) -> Option<bool> {
+    let p = root.join("config.json");
+    if p.metadata().ok()?.len() > 65536 {
+        return None;
+    }
+    let cfg: serde_json::Value = serde_json::from_slice(&std::fs::read(p).ok()?).ok()?;
+    if !matches!(
+        cfg["variant"].as_str(),
+        Some("seedvr2-3b" | "seedvr2-7b" | "seedvr2-7b-sharp")
+    ) {
+        return None;
+    }
+    let q = &cfg["quantization"];
+    if q.is_null() && cfg["dtype"] == "float16" {
+        Some(true)
+    } else if q["bits"] == 8 && q["group_size"] == 64 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 pub fn check(r: &Request) -> Result<(), String> {
     if !matches!(r.advanced.scale, 2 | 4) {
         return Err(tr!("upscale.01").into());
@@ -284,9 +308,31 @@ pub fn run(r: &Request, work: &Path, out: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, detected_seedvr2_fp16};
     use crate::model::{Mode, Request};
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn detects_seedvr2_quantization_from_snapshot_config() {
+        let dir = std::env::temp_dir().join(format!("metis-seed-quant-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("config.json"),
+            r#"{"variant":"seedvr2-7b-sharp","dtype":"float16","quantization":null}"#,
+        )
+        .unwrap();
+        assert_eq!(detected_seedvr2_fp16(&dir), Some(true));
+        fs::write(
+            dir.join("config.json"),
+            r#"{"variant":"seedvr2-3b","dtype":"float16","quantization":{"bits":8,"group_size":64}}"#,
+        )
+        .unwrap();
+        assert_eq!(detected_seedvr2_fp16(&dir), Some(false));
+        fs::write(dir.join("config.json"), r#"{"variant":"other"}"#).unwrap();
+        assert_eq!(detected_seedvr2_fp16(&dir), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn missing_mlx_weight_directory_lists_weight_choices() {

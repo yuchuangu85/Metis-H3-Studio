@@ -46,19 +46,29 @@ fn h3_argv_keeps_fast_v2_on_single_and_joint_grids() {
 }
 
 #[test]
-fn h3_argv_keeps_pi_h3_on_first_last_grid() {
-    let mut r = timed_request(5, 480, "city");
-    r.steps = 4;
-    r.mode = Mode::FirstLast;
-    r.first = Some("start.png".into());
-    r.advanced.pih3_dwd = true;
-    let args = grid_args(&internal(&r).unwrap());
-    assert!(args.windows(2).any(|w| w == ["--schedule", "pih3"]));
-    assert!(
-        args.windows(2)
-            .any(|w| w[0] == "--dwd" && w[1].ends_with(backend::PIH3_DWD))
-    );
-    assert!(args.windows(2).any(|w| w == ["--frames", "124"]));
+fn h3_argv_keeps_pi_h3_on_first_last_and_long_single_pass_grids() {
+    for (seconds, expected_frames) in [(5, "124"), (20, "481"), (42, "1008")] {
+        let mut r = timed_request(seconds, 480, "city");
+        r.steps = 4;
+        r.mode = Mode::FirstLast;
+        r.first = Some("start.png".into());
+        r.advanced.pih3_dwd = true;
+        let base = internal(&r).unwrap();
+        assert_eq!(base.mode, Mode::FirstLast);
+        assert!(!base.advanced.joint_window);
+        let args = grid_args(&base);
+        assert!(args.windows(2).any(|w| w == ["--schedule", "pih3"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--dwd" && w[1].ends_with(backend::PIH3_DWD))
+        );
+        assert!(args.windows(2).any(|w| w == ["--frames", expected_frames]));
+        assert!(!args.iter().any(|a| a == "--metis-joint-window"));
+    }
+    let mut too_long = timed_request(43, 480, "city");
+    too_long.steps = 4;
+    too_long.advanced.pih3_dwd = true;
+    assert!(internal(&too_long).is_err());
 }
 
 #[test]
@@ -107,7 +117,7 @@ fn duration_presets_include_8s_and_15s_and_are_sorted_and_valid() {
 
 #[test]
 fn timed_tasks_single_pass_to_15s_and_use_joint_windows_beyond() {
-    for sec in 5..=300 {
+    for sec in 1..=300 {
         let base = internal(&timed_request(sec, 480, "puppet")).unwrap();
         assert!(base.frames >= sec * 24 && base.frames - sec * 24 < 17);
         assert!((base.frames - 5).is_multiple_of(17));
@@ -145,7 +155,7 @@ fn timed_tasks_single_pass_to_15s_and_use_joint_windows_beyond() {
             assert!(base.advanced.joint_window);
         }
     }
-    for sec in [0, 4, 301, u32::MAX] {
+    for sec in [0, 301, u32::MAX] {
         assert!(grid_frames(sec).is_err())
     }
     assert!(sizes(1440, false).is_err());
@@ -307,10 +317,12 @@ fn ten_second_first_last_samples_in_one_pass_without_window_flags() {
 }
 
 #[test]
-fn timeline_segments_may_be_shorter_than_a_timed_clip() {
+fn short_timed_clips_and_timeline_segments_accept_one_to_four_seconds() {
     let two_seconds = timed_request_for(2, Resolution::new(480, false), "segment");
-    assert!(validate_shape(&two_seconds).is_err());
+    assert!(validate_shape(&two_seconds).is_ok());
     assert!(validate_segment(&two_seconds).is_ok());
+    let zero_seconds = timed_request_for(0, Resolution::new(480, false), "segment");
+    assert!(validate_shape(&zero_seconds).is_err());
 }
 
 #[test]

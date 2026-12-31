@@ -201,7 +201,7 @@ pub(crate) fn sizes_for_output(width: u32, height: u32) -> Option<(Size, Size)> 
     }
 }
 pub fn grid_frames(seconds: u32) -> Result<u32, String> {
-    if !(5..=300).contains(&seconds) {
+    if !(1..=300).contains(&seconds) {
         return Err(tr!("timed.02").into());
     }
     Ok(align(seconds))
@@ -248,7 +248,15 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     // Joint text generation changes mode below but still needs the selected DiT.
     base.advanced.fasth3_v2 = r.mode == Mode::TextVideo && r.advanced.fasth3_v2;
     base.advanced.pih3_dwd =
-        matches!(r.mode, Mode::TextVideo | Mode::FirstLast) && seconds <= 5 && r.advanced.pih3_dwd;
+        matches!(r.mode, Mode::TextVideo | Mode::FirstLast) && r.advanced.pih3_dwd;
+    if base.advanced.pih3_dwd && frames > 1025 {
+        return Err(tr!(
+            "validation.duration_limit",
+            "pi-H3 DWD",
+            crate::model::ModelFamily::SINGLE_PASS_MAX_TIMED_SECONDS,
+            seconds
+        ));
+    }
     if frames <= SINGLE_PASS_MAX_FRAMES && r.mode == Mode::TextVideo {
         base.advanced.sol_turbo = r.advanced.sol_turbo;
         base.advanced.draft_steps = r.advanced.draft_steps;
@@ -258,10 +266,11 @@ fn engine_request(r: &Request, seconds: u32) -> Result<Request, String> {
     }
     (base.width, base.height) = canvas;
     base.frames = frames;
-    if frames <= SINGLE_PASS_MAX_FRAMES && r.prompt.contains("||") {
+    let single_pass = frames <= SINGLE_PASS_MAX_FRAMES || base.advanced.pih3_dwd;
+    if single_pass && r.prompt.contains("||") {
         return Err(tr!("ui.prompt_editor_check_relay_short").into());
     }
-    if frames > SINGLE_PASS_MAX_FRAMES {
+    if !single_pass {
         if r.mode != Mode::Reference {
             base.mode = Mode::LongClip;
         }
@@ -310,7 +319,7 @@ pub(crate) fn render_clip(
         base.height,
         base.frames
     );
-    if base.frames > SINGLE_PASS_MAX_FRAMES {
+    if base.advanced.joint_window {
         longclip::run_to(s, &base, work, out, Some(r), session)?;
         return Ok(out.into());
     }

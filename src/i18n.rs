@@ -173,9 +173,8 @@ impl crate::model::ModelFamily {
     /// Short numeric resolution limit shown beside the output size controls.
     pub fn resolution_hint(self) -> &'static str {
         match self {
-            Self::H3 | Self::LtxVideo => "4K · 8192 px",
-            Self::Wan22 => "1280×704",
-            Self::HunyuanVideo15 => "480p · 864×480",
+            Self::H3 | Self::LtxVideo | Self::Wan22 => "4K · 8192 px",
+            Self::HunyuanVideo15 => "8192 px · ×16",
         }
     }
 

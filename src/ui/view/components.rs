@@ -1,6 +1,6 @@
 use gpui_kit::{
     assets::IconName,
-    component::{ActiveTheme, Sizable},
+    component::{ActiveTheme, Sizable, tooltip::Tooltip},
     prelude::FluentBuilder,
 };
 
@@ -115,6 +115,37 @@ pub(super) fn btn(
         .text_color(fg)
         .hover(move |s| s.bg(hover))
         .on_click(cx.listener(move |u, _, w, cx| f(u, w, cx)))
+        .child(text.into())
+}
+pub(super) fn disabled_btn(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    reason: impl Into<SharedString>,
+    cx: &Context<Studio>,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let reason = reason.into();
+    div()
+        .id(id.into())
+        .h(px(BUTTON_HEIGHT))
+        .px(px(8.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .border_color(theme.border)
+        .text_size(px(11.))
+        .bg(theme.button_secondary)
+        .text_color(theme.muted_foreground)
+        .opacity(0.5)
+        .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
+        .child(text.into())
+}
+pub(super) fn inline_hint(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(9.5))
+        .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
 pub(super) fn primary_btn(

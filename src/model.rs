@@ -1,5 +1,5 @@
 //! Shared serializable configuration and request model.
-mod capabilities;
+pub mod capabilities;
 pub mod catalog;
 
 use serde::{Deserialize, Serialize};

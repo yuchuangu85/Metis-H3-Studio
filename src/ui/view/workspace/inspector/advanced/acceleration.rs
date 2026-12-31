@@ -1,14 +1,15 @@
 use super::*;
+use crate::model::capabilities::{DraftCheck, DraftSupport};
 
 impl Studio {
     pub(super) fn inspector_acceleration(&self, cx: &Context<Self>) -> Div {
         let dwd_active = self.form.workflow.pih3_dwd;
+        let v2_active = self.form.workflow.fasth3_v2;
         let sol_enabled = self.form.workflow.attention == crate::model::AttentionMode::Sol;
         let int8_enabled = self.form.workflow.attention_int8;
-        let draft_enabled = self.form.workflow.draft_steps > 0;
         let renoise_enabled = self.form.workflow.sampler == crate::model::SamplerMode::Renoise;
         let mut accel = div().flex().flex_col().gap(px(5.)).pt(px(4.));
-        if !self.form.fast {
+        if !self.form.fast && !v2_active {
             accel = accel.child(advanced_checkbox(
                 "attention-sol",
                 tr!("ui.attention_sol"),
@@ -23,7 +24,7 @@ impl Studio {
                     };
                 },
             ));
-            if self.form.family.supports_veda(self.form.mode) && !dwd_active {
+            if self.form.mode == Mode::TextVideo && !dwd_active {
                 accel = self.veda_controls(accel, cx);
             }
         }
@@ -36,7 +37,7 @@ impl Studio {
                 u.form.workflow.attention_int8 = checked;
             },
         ));
-        if self.form.family.supports_renoise(self.form.mode) && !dwd_active {
+        if self.form.family.supports_renoise(self.form.mode) && !dwd_active && !v2_active {
             accel = accel.child(advanced_checkbox(
                 "sampler-renoise",
                 tr!("ui.sampler_renoise"),
@@ -51,35 +52,107 @@ impl Studio {
                 },
             ));
         }
-        if self.form.family.supports_draft_steps(self.form.mode) && !self.form.fast && !dwd_active {
-            accel = accel.child(advanced_checkbox(
+        self.draft_controls(accel, cx)
+    }
+
+    fn draft_controls(&self, mut accel: Div, cx: &Context<Self>) -> Div {
+        let parse = |f: &Entity<InputState>| f.read(cx).value().trim().parse::<u32>().unwrap_or(0);
+        let timed = self.form.supports_duration() && self.form.workflow.duration_seconds.is_some();
+        let duration_seconds = timed.then(|| {
+            if self.form.custom_duration {
+                parse(&self.form.seconds)
+            } else {
+                self.form
+                    .duration_select
+                    .read(cx)
+                    .selected_value()
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .unwrap_or_else(|| parse(&self.form.seconds))
+            }
+        });
+        let check = DraftCheck {
+            mode: self.form.mode,
+            fast: self.form.fast,
+            pih3_dwd: self.form.workflow.pih3_dwd,
+            fasth3_v2: self.form.workflow.fasth3_v2,
+            duration_seconds,
+            width: parse(&self.form.width),
+            height: parse(&self.form.height),
+            steps: self.inspector_steps(cx).unwrap_or(0),
+            has_inputs: !self.form.refs.is_empty()
+                || self.form.first.is_some()
+                || self.form.last.is_some(),
+        };
+        let draft_enabled = self.form.workflow.draft_steps > 0;
+        match self.form.family.draft_support(check) {
+            DraftSupport::Hidden => accel,
+            DraftSupport::Available => {
+                accel = accel.child(advanced_checkbox(
+                    "draft-upscale",
+                    tr!("ui.draft_upscale"),
+                    draft_enabled,
+                    cx,
+                    |u, checked, cx| {
+                        if checked {
+                            let steps = u.inspector_steps(cx).unwrap_or(16);
+                            u.form.workflow.draft_steps =
+                                ((steps * 5) / 8).clamp(1, steps.saturating_sub(1).max(1));
+                        } else {
+                            u.form.workflow.draft_steps = 0;
+                        }
+                    },
+                ));
+                accel
+            }
+            DraftSupport::HasInputs => accel.child(advanced_checkbox_disabled(
                 "draft-upscale",
                 tr!("ui.draft_upscale"),
-                draft_enabled,
+                tr!("ui.draft_disabled_inputs"),
                 cx,
-                |u, checked, cx| {
-                    if checked {
-                        let steps = u
-                            .form
-                            .steps
-                            .read(cx)
-                            .value()
-                            .trim()
-                            .parse::<u32>()
-                            .unwrap_or(16);
-                        u.form.workflow.draft_steps =
-                            ((steps * 5) / 8).clamp(1, steps.saturating_sub(1).max(1));
-                    } else {
-                        u.form.workflow.draft_steps = 0;
-                    }
-                },
-            ));
+            )),
+            DraftSupport::LongDuration => accel.child(advanced_checkbox_disabled(
+                "draft-upscale",
+                tr!("ui.draft_upscale"),
+                tr!("ui.draft_disabled_long"),
+                cx,
+            )),
+            DraftSupport::StepsTooLow => accel.child(advanced_checkbox_disabled(
+                "draft-upscale",
+                tr!("ui.draft_upscale"),
+                tr!("ui.draft_disabled_steps"),
+                cx,
+            )),
+            DraftSupport::CanvasNotAligned64 => accel.child(advanced_checkbox_disabled(
+                "draft-upscale",
+                tr!("ui.draft_upscale"),
+                tr!("ui.draft_disabled_canvas"),
+                cx,
+            )),
         }
-        accel
     }
 
     fn veda_controls(&self, mut accel: Div, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
+        if !self.models.veda_patch {
+            return accel
+                .child(advanced_checkbox_disabled(
+                    "attention-veda",
+                    tr!("ui.attention_veda"),
+                    tr!("ui.veda_missing"),
+                    cx,
+                ))
+                .child(div().flex().justify_end().child(btn(
+                    "download-veda-predictor",
+                    tr!("ui.download"),
+                    false,
+                    cx,
+                    |u, _, cx| {
+                        u.workspace.setup_section = SetupSection::MiniMaxH3;
+                        u.download_weight(backend::VEDA, cx);
+                        u.open_aux(Page::Setup, cx);
+                    },
+                )));
+        }
         let veda_enabled = self.form.workflow.attention == crate::model::AttentionMode::Veda;
         accel = accel.child(advanced_checkbox(
             "attention-veda",
@@ -97,27 +170,6 @@ impl Studio {
         ));
         if !veda_enabled {
             return accel;
-        }
-        if !self.models.veda_patch {
-            accel = accel.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.))
-                    .child(inspector_label(cx, tr!("ui.veda_missing")))
-                    .child(btn(
-                        "download-veda-predictor",
-                        tr!("ui.download"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            u.workspace.setup_section = SetupSection::MiniMaxH3;
-                            u.download_weight(backend::VEDA, cx);
-                            u.open_aux(Page::Setup, cx);
-                        },
-                    )),
-            );
         }
         let w = self
             .form

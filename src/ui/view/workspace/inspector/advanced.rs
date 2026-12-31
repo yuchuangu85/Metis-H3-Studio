@@ -1,12 +1,22 @@
 use super::*;
-use crate::model::HunyuanBackend;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::model::{HunyuanBackend, LtxPipeline};
+use gpui_kit::component::{Disableable, checkbox::Checkbox};
 
 mod acceleration;
 mod lora;
 mod ltx;
 
 impl Studio {
+    pub(super) fn show_advanced_section(&self) -> bool {
+        let show_lora = self.form.supports_lora()
+            && !self.form.workflow.pih3_dwd
+            && !self.form.workflow.fasth3_v2;
+        let show_accel = self.form.family.supports_attention_tuning(self.form.mode);
+        let show_ltx = self.form.family == ModelFamily::LtxVideo;
+        let show_neg = show_video_negative_prompt(self.form.family, self.settings.hunyuan.backend);
+        show_lora || show_accel || show_ltx || show_neg
+    }
+
     pub(super) fn inspector_advanced(&self, cx: &Context<Self>) -> Div {
         let show_lora = self.form.supports_lora()
             && !self.form.workflow.pih3_dwd
@@ -39,11 +49,13 @@ impl Studio {
         let mut content = div().flex().flex_col().gap(px(6.));
         if show_lora {
             content = content.child(self.inspector_lora(cx));
-        } else {
+        } else if self.form.family == ModelFamily::H3
+            && !self.form.mode.upscale()
+            && self.form.mode != Mode::RefModBake
+        {
             content = content.child(label(cx, tr!("ui.lora_unsupported")));
         }
-        let v2_active = self.form.workflow.fasth3_v2;
-        if self.form.family.supports_attention_tuning(self.form.mode) && !v2_active {
+        if self.form.family.supports_attention_tuning(self.form.mode) {
             content = content.child(self.inspector_acceleration(cx));
         }
         if self.form.family == ModelFamily::LtxVideo {
@@ -60,42 +72,60 @@ impl Studio {
     }
 
     fn advanced_summary(&self, show_lora: bool) -> String {
-        let dwd_active = self.form.workflow.pih3_dwd;
         let mut active_tags: Vec<&str> = Vec::new();
-        if dwd_active {
+        if self.form.workflow.pih3_dwd {
             active_tags.push("pi-H3 DWD");
         }
         if show_lora && self.form.lora_enabled && self.form.lora.is_some() {
             active_tags.push("LoRA");
         }
-        if self.form.family.supports_attention_tuning(self.form.mode) {
-            if !self.form.fast {
-                match self.form.workflow.attention {
-                    crate::model::AttentionMode::Sol => active_tags.push("Sol"),
-                    crate::model::AttentionMode::Veda => active_tags.push("Veda"),
-                    crate::model::AttentionMode::Auto => {}
-                }
+        self.push_h3_accel_tags(&mut active_tags);
+        if !active_tags.is_empty() {
+            return active_tags.join(" · ");
+        }
+        match self.form.family {
+            ModelFamily::LtxVideo => ltx_pipeline_label(self.form.workflow.ltx_pipeline).to_owned(),
+            ModelFamily::Wan22 | ModelFamily::HunyuanVideo15 => {
+                tr!("ui.ltx_negative_prompt").to_owned()
             }
-            if self.form.workflow.attention_int8 {
-                active_tags.push("INT8");
-            }
-            if self.form.family.supports_renoise(self.form.mode)
-                && self.form.workflow.sampler == crate::model::SamplerMode::Renoise
-            {
-                active_tags.push("Renoise");
-            }
-            if !self.form.fast
-                && self.form.family.supports_draft_steps(self.form.mode)
-                && self.form.workflow.draft_steps > 0
-            {
-                active_tags.push(tr!("ui.draft_short"));
+            ModelFamily::H3 => tr!("ui.inspector_advanced_h3_meta").to_owned(),
+        }
+    }
+
+    fn push_h3_accel_tags(&self, tags: &mut Vec<&'static str>) {
+        let workflow = &self.form.workflow;
+        let (family, mode) = (self.form.family, self.form.mode);
+        if !family.supports_attention_tuning(mode) {
+            return;
+        }
+        if !self.form.fast && !workflow.fasth3_v2 {
+            match workflow.attention {
+                crate::model::AttentionMode::Sol => tags.push("Sol"),
+                crate::model::AttentionMode::Veda => tags.push("Veda"),
+                crate::model::AttentionMode::Auto => {}
             }
         }
-        if active_tags.is_empty() {
-            tr!("ui.inspector_advanced_meta").to_owned()
-        } else {
-            active_tags.join(" · ")
-        }
+        tags.extend(workflow.attention_int8.then_some("INT8"));
+        let renoise = !workflow.pih3_dwd
+            && !workflow.fasth3_v2
+            && family.supports_renoise(mode)
+            && workflow.sampler == crate::model::SamplerMode::Renoise;
+        tags.extend(renoise.then_some("Renoise"));
+        let draft = !self.form.fast
+            && !workflow.pih3_dwd
+            && !workflow.fasth3_v2
+            && family.supports_draft_steps(mode)
+            && workflow.draft_steps > 0;
+        tags.extend(draft.then_some(tr!("ui.draft_short")));
+    }
+}
+
+fn ltx_pipeline_label(pipeline: LtxPipeline) -> &'static str {
+    match pipeline {
+        LtxPipeline::OneStage => tr!("ui.ltx_pipeline_one_stage"),
+        LtxPipeline::TwoStage => tr!("ui.ltx_pipeline_two_stage"),
+        LtxPipeline::TwoStagesHq => tr!("ui.ltx_pipeline_two_stages_hq"),
+        LtxPipeline::Distilled => tr!("ui.ltx_pipeline_distilled"),
     }
 }
 
@@ -132,6 +162,40 @@ fn advanced_checkbox(
                     cx.notify();
                 })),
         )
+}
+
+fn advanced_checkbox_disabled(
+    id: &'static str,
+    label: &'static str,
+    reason: &'static str,
+    cx: &Context<Studio>,
+) -> Div {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .opacity(0.55)
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(theme.muted_foreground)
+                        .child(label),
+                )
+                .child(
+                    Checkbox::new(id)
+                        .checked(false)
+                        .disabled(true)
+                        .accessibility_label(label),
+                ),
+        )
+        .child(inline_hint(cx, reason))
 }
 
 #[cfg(test)]

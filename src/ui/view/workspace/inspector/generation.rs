@@ -20,6 +20,11 @@ impl Studio {
                     cx,
                 ),
             ));
+            let any_recipe_missing = (!patch_present && self.form.supports_fast())
+                || (!self.models.pih3_dwd_patch
+                    && self.form.family.supports_pih3_dwd(self.form.mode))
+                || (!self.models.fasth3_v2_model
+                    && self.form.family.supports_fasth3_v2(self.form.mode));
             if self.form.fast && !patch_present {
                 rows = rows.child(
                     div()
@@ -38,6 +43,26 @@ impl Studio {
                             cx,
                             |u, _, cx| {
                                 u.review_download(cx);
+                                u.workspace.setup_section = SetupSection::MiniMaxH3;
+                                u.open_aux(Page::Setup, cx);
+                            },
+                        )),
+                );
+            } else if any_recipe_missing {
+                rows = rows.child(
+                    div()
+                        .pl(px(78.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .child(inline_hint(cx, tr!("ui.recipe_weights_hint")))
+                        .child(btn(
+                            "open-h3-weights",
+                            tr!("ui.engine_models"),
+                            false,
+                            cx,
+                            |u, _, cx| {
                                 u.workspace.setup_section = SetupSection::MiniMaxH3;
                                 u.open_aux(Page::Setup, cx);
                             },
@@ -71,7 +96,7 @@ impl Studio {
     }
 
     pub(super) fn inspector_steps(&self, cx: &Context<Self>) -> Option<u32> {
-        if self.form.supports_fast() {
+        if self.form.has_recipe_step_constraint() {
             self.form
                 .step_select
                 .read(cx)
@@ -120,7 +145,7 @@ impl Studio {
             return section;
         }
 
-        if self.form.family == ModelFamily::H3 {
+        if self.form.family.supports_quality_presets(self.form.mode) {
             section = self.quality_controls(section, cx);
         }
         section.child(self.sampling_fields(cx))
@@ -183,18 +208,22 @@ impl Studio {
     fn sampling_fields(&self, cx: &Context<Self>) -> Div {
         let mut fields: Vec<AnyElement> = Vec::new();
         if self.form.mode != Mode::ViggleSwap {
-            if self.form.supports_fast() {
-                fields.push(
-                    inspector_field(
+            if self.form.has_recipe_step_constraint() {
+                let fixed_steps = self.form.fast || self.form.workflow.fasth3_v2;
+                let mut field = inspector_field(
+                    cx,
+                    tr!("ui.sampling_steps"),
+                    inspector_select(
+                        Select::new(&self.form.step_select)
+                            .id("steps-select")
+                            .disabled(fixed_steps),
                         cx,
-                        tr!("ui.sampling_steps"),
-                        inspector_select(
-                            Select::new(&self.form.step_select).id("steps-select"),
-                            cx,
-                        ),
-                    )
-                    .into_any_element(),
+                    ),
                 );
+                if fixed_steps {
+                    field = field.child(inline_hint(cx, tr!("ui.steps_fixed_by_recipe")));
+                }
+                fields.push(field.into_any_element());
             } else {
                 fields.push(
                     inspector_field(

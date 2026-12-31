@@ -246,4 +246,63 @@ fn timed_prompt_beats_apply_only_above_15_seconds() {
         validate_prompt_timing("first || second || third", long),
         TimingCheck::ValidRelay { beats: 3, .. }
     ));
+
+    let dwd_long = PromptContext {
+        mode: Mode::TextVideo,
+        duration_seconds: Some(60),
+        frames: 60 * 24,
+        pih3_dwd: true,
+        ..Default::default()
+    };
+    assert!(matches!(
+        validate_prompt_timing("first || second", dwd_long),
+        TimingCheck::Error(_)
+    ));
+    let dwd_script = generate_timeline_script(120, dwd_long.max_single_shot_seconds());
+    assert!(matches!(
+        validate_prompt_timing(
+            &dwd_script,
+            PromptContext {
+                duration_seconds: Some(120),
+                ..dwd_long
+            }
+        ),
+        TimingCheck::ValidTimeline {
+            total_seconds: 120,
+            ..
+        }
+    ));
+    assert!(matches!(
+        validate_prompt_timing("0–45s: A\n45–60s: B", dwd_long),
+        TimingCheck::Error(_)
+    ));
+}
+
+#[test]
+fn templates_hide_timeline_and_audio_prompts_for_silent_non_timeline_families() {
+    for family in [ModelFamily::Wan22, ModelFamily::HunyuanVideo15] {
+        let ctx = PromptContext {
+            family,
+            mode: Mode::TextVideo,
+            duration_seconds: None,
+            ..Default::default()
+        };
+        let ids: Vec<_> = templates_for_context(ctx, &[], TemplateScope::CurrentMode)
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert!(
+            !ids.contains(&"builtin-timeline-10s".to_owned()),
+            "{family:?}"
+        );
+        assert!(!ids.contains(&"builtin-dialogue".to_owned()), "{family:?}");
+        assert!(ids.contains(&"builtin-cinematic".to_owned()), "{family:?}");
+    }
+    let h3_ids: Vec<_> =
+        templates_for_context(PromptContext::default(), &[], TemplateScope::CurrentMode)
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+    assert!(h3_ids.contains(&"builtin-timeline-10s".to_owned()));
+    assert!(h3_ids.contains(&"builtin-dialogue".to_owned()));
 }

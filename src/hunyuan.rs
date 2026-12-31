@@ -61,13 +61,6 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if r.prompt.trim().is_empty() || r.prompt.contains('\0') || r.prompt.len() > 65536 {
         return Err(tr!("backend.23").into());
     }
-    if !(32..=8192).contains(&r.width)
-        || !(32..=8192).contains(&r.height)
-        || !r.width.is_multiple_of(32)
-        || !r.height.is_multiple_of(32)
-    {
-        return Err(tr!("backend.24").into());
-    }
     if !ModelFamily::HunyuanVideo15.allows_resolution(r.width, r.height) {
         return Err(tr!("hunyuan.max_resolution").into());
     }
@@ -306,6 +299,15 @@ mod tests {
         assert!(!grid_ok(120));
         let mut r = request();
         assert!(validate(&r).is_ok());
+        r.width = 848;
+        r.height = 480;
+        assert!(validate(&r).is_ok());
+        r.width = 1280;
+        r.height = 720;
+        assert!(validate(&r).is_ok());
+        r.width = 854;
+        assert!(validate(&r).is_err());
+        r.width = 832;
         r.mode = Mode::FirstLast;
         assert!(validate(&r).is_err());
         let mut r = request();

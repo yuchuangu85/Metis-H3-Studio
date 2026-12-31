@@ -1,4 +1,12 @@
-use super::{Mode, ResolvedTemplate};
+use super::{Mode, PromptContext, ResolvedTemplate};
+
+pub(crate) fn empty_hint(supports_timeline: bool) -> &'static str {
+    if supports_timeline {
+        tr!("ui.prompt_editor_check_empty")
+    } else {
+        tr!("ui.prompt_editor_check_empty_simple")
+    }
+}
 
 pub(super) struct BuiltinTemplate {
     id: &'static str,
@@ -6,9 +14,16 @@ pub(super) struct BuiltinTemplate {
     title_key: &'static str,
     tag_key: &'static str,
     pub(super) text_key: &'static str,
+    requires_timeline: bool,
+    requires_audio: bool,
 }
 
 impl BuiltinTemplate {
+    pub(super) fn supported_for(&self, ctx: PromptContext) -> bool {
+        (!self.requires_timeline || ctx.family.supports_timeline(ctx.mode))
+            && (!self.requires_audio || ctx.family.has_audio())
+    }
+
     pub(super) fn resolve(&self) -> ResolvedTemplate {
         ResolvedTemplate {
             id: self.id.to_owned(),
@@ -29,6 +44,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.cinematic_title",
         tag_key: "prompt_template.cinematic_tag",
         text_key: "prompt_template.cinematic_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-product",
@@ -36,6 +53,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.product_title",
         tag_key: "prompt_template.product_tag",
         text_key: "prompt_template.product_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-dialogue",
@@ -43,6 +62,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.dialogue_title",
         tag_key: "prompt_template.dialogue_tag",
         text_key: "prompt_template.dialogue_text",
+        requires_timeline: false,
+        requires_audio: true,
     },
     BuiltinTemplate {
         id: "builtin-timeline-10s",
@@ -50,6 +71,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.timeline_title",
         tag_key: "prompt_template.timeline_tag",
         text_key: "prompt_template.timeline_text",
+        requires_timeline: true,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-first-last",
@@ -57,6 +80,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.first_last_title",
         tag_key: "prompt_template.first_last_tag",
         text_key: "prompt_template.first_last_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-photo-fl",
@@ -64,6 +89,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.photo_title",
         tag_key: "prompt_template.photo_tag",
         text_key: "prompt_template.photo_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-reference",
@@ -71,6 +98,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.reference_title",
         tag_key: "prompt_template.reference_tag",
         text_key: "prompt_template.reference_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-audio-drive",
@@ -78,6 +107,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.audio_drive_title",
         tag_key: "prompt_template.reference_tag",
         text_key: "prompt_template.audio_drive_text",
+        requires_timeline: false,
+        requires_audio: true,
     },
     BuiltinTemplate {
         id: "builtin-photo-ref",
@@ -85,6 +116,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.photo_title",
         tag_key: "prompt_template.photo_tag",
         text_key: "prompt_template.photo_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-image-portrait",
@@ -92,6 +125,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.image_portrait_title",
         tag_key: "mode.image",
         text_key: "prompt_template.image_portrait_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-image-product",
@@ -99,6 +134,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.image_product_title",
         tag_key: "mode.image",
         text_key: "prompt_template.image_product_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-longclip-joint",
@@ -106,6 +143,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.longclip_joint_title",
         tag_key: "mode.longclip",
         text_key: "prompt_template.longclip_joint_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-viggle-swap",
@@ -113,6 +152,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.swap_title",
         tag_key: "prompt_template.swap_tag",
         text_key: "prompt_template.swap_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-replace",
@@ -120,6 +161,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.swap_title",
         tag_key: "prompt_template.swap_tag",
         text_key: "prompt_template.swap_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-repaint",
@@ -127,6 +170,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.repaint_title",
         tag_key: "mode.repaint",
         text_key: "prompt_template.repaint_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-outpaint",
@@ -134,6 +179,8 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.outpaint_title",
         tag_key: "mode.repaint",
         text_key: "prompt_template.outpaint_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
     BuiltinTemplate {
         id: "builtin-refmod",
@@ -141,5 +188,7 @@ pub(super) const BUILTINS: &[BuiltinTemplate] = &[
         title_key: "prompt_template.refmod_title",
         tag_key: "mode.refmod_video",
         text_key: "prompt_template.refmod_text",
+        requires_timeline: false,
+        requires_audio: false,
     },
 ];

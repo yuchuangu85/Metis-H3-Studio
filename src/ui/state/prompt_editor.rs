@@ -95,6 +95,7 @@ impl Studio {
             window: parse_u32(&self.form.window_frames, 73),
             overlap: parse_u32(&self.form.overlap, 5),
             joint_window: self.form.workflow.joint_window,
+            pih3_dwd: self.form.workflow.pih3_dwd,
         }
     }
 
@@ -166,7 +167,7 @@ impl Studio {
     pub(in crate::ui) fn insert_next_time_range(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut ctx = self.prompt_context(cx);
         if ctx.duration_seconds.is_none() && self.form.supports_duration() {
-            let seconds = (ctx.frames / 24).clamp(5, 300);
+            let seconds = (ctx.frames / 24).clamp(1, 300);
             self.sync_duration_from_script(seconds, w, cx);
             ctx = self.prompt_context(cx);
         }
@@ -261,30 +262,54 @@ impl Studio {
         cx.notify();
     }
 
+    pub(in crate::ui) fn can_sync_script_duration(&self, seconds: u32) -> bool {
+        (1..=300).contains(&seconds)
+            && self.form.supports_duration()
+            && self
+                .form
+                .max_duration_seconds()
+                .is_none_or(|max| seconds <= max)
+    }
+
     pub(in crate::ui) fn sync_duration_from_script(
         &mut self,
         seconds: u32,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !(5..=300).contains(&seconds) || !self.form.supports_duration() {
+        if !(1..=300).contains(&seconds) || !self.form.supports_duration() {
             return;
         }
-        let custom = !crate::timed::DURATIONS.contains(&seconds);
+        if self
+            .form
+            .max_duration_seconds()
+            .is_some_and(|max| seconds > max)
+        {
+            return;
+        }
+        let max_preset = self
+            .form
+            .family
+            .max_preset_duration_seconds(self.form.mode, &self.form.workflow);
+        let in_presets = crate::timed::DURATIONS.contains(&seconds)
+            && max_preset.is_none_or(|max| seconds <= max);
+        let custom = !in_presets;
         self.form.workflow.duration_seconds = Some(seconds);
         self.form.custom_duration = custom;
         if seconds != 5 {
             self.form.workflow.sol_turbo = false;
         }
-        self.form.seconds = field(seconds, w, cx);
+        self.set_seconds_value(seconds, w, cx);
         let value = if custom {
             "custom".to_owned()
         } else {
             seconds.to_string()
         };
         let family = self.form.family;
+        let mode = self.form.mode;
+        let items = Self::duration_options(family, mode, &self.form.workflow);
         self.form.duration_select.update(cx, |state, cx| {
-            state.set_items(Self::duration_options(family), w, cx);
+            state.set_items(items, w, cx);
             state.set_selected_value(&value, w, cx);
         });
         let frames = if family == ModelFamily::LtxVideo {
@@ -292,7 +317,7 @@ impl Studio {
         } else {
             seconds * 24
         };
-        self.form.frames = field(frames, w, cx);
+        self.set_frames_value(frames, w, cx);
         cx.notify();
     }
 }

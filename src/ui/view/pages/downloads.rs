@@ -233,7 +233,7 @@ impl Studio {
             ModelDeleteTarget::MlxModel { id, .. } => {
                 let dir = self.settings.models.join("mlx").join(id);
                 if self.form.workflow.weights.as_deref() == Some(dir.as_path()) {
-                    self.form.workflow.weights = None;
+                    (self.form.workflow.weights, self.form.detected_seed_fp16) = (None, None);
                 }
             }
             ModelDeleteTarget::Lora { id, .. } => {
@@ -453,6 +453,7 @@ impl Studio {
                 if self.form.mode == mode || self.form.workflow.post_upscale == Some(mode) {
                     self.form.workflow.weights =
                         Some(self.settings.models.join("mlx").join(&model.id));
+                    self.probe_seedvr2_weights(cx);
                 }
             }
             Ok(v) => {

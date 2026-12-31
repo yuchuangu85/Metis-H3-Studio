@@ -9,7 +9,7 @@ impl Studio {
         let height = self.form.height.read(cx).value();
         let seconds_text = self.form.seconds.read(cx).value();
         let frames_text = self.form.frames.read(cx).value();
-        let summary = if self.form.mode == Mode::Image {
+        let summary = if self.form.is_still_output() {
             format!("{width}×{height} · {}", tr!("ui.still"))
         } else if timed {
             format!(
@@ -48,8 +48,15 @@ impl Studio {
         }
 
         let selected = seconds_text.trim().parse::<u32>().ok();
+        let max_preset = self
+            .form
+            .family
+            .max_preset_duration_seconds(self.form.mode, &self.form.workflow);
         let custom_duration = self.form.custom_duration
-            || selected.is_some_and(|seconds| !crate::timed::DURATIONS.contains(&seconds));
+            || selected.is_some_and(|seconds| {
+                !crate::timed::DURATIONS.contains(&seconds)
+                    || max_preset.is_some_and(|max| seconds > max)
+            });
         section = section.child(self.resolution_controls(cx));
         section = self.timing_fields(section, timed, custom_duration, cx);
         if self.form.supports_duration() {
@@ -156,7 +163,12 @@ impl Studio {
                 )
                 .into_any_element(),
             );
-            if custom_duration {
+            if custom_duration
+                && self
+                    .form
+                    .family
+                    .allows_custom_duration(self.form.mode, &self.form.workflow)
+            {
                 let unit = tr!("ui.seconds", @sec = "").trim().to_owned();
                 timing_fields.push(
                     inspector_field(
@@ -172,7 +184,7 @@ impl Studio {
                     .into_any_element(),
                 );
             }
-        } else if !matches!(self.form.mode, Mode::Image | Mode::LongClip) {
+        } else if !self.form.is_still_output() && self.form.mode != Mode::LongClip {
             timing_fields.push(
                 inspector_field(cx, tr!("ui.frames"), inspector_input(&self.form.frames))
                     .into_any_element(),
@@ -188,7 +200,38 @@ impl Studio {
                     .children(timing_fields),
             );
         }
+        if let Some(hint) = self.timing_limit_hint(timed) {
+            section = section.child(inline_hint(cx, hint));
+        }
         section
+    }
+
+    fn timing_limit_hint(&self, timed: bool) -> Option<String> {
+        if timed {
+            if let Some(max) = self.form.max_duration_seconds() {
+                return Some(tr!("ui.max_duration_hint", @sec = max));
+            }
+            if self
+                .form
+                .family
+                .max_single_shot_seconds(&self.form.workflow)
+                .is_some()
+            {
+                return Some(tr!("ui.ltx_single_shot_hint").to_owned());
+            }
+            return None;
+        }
+        if self.form.is_still_output() || self.form.mode == Mode::LongClip {
+            return None;
+        }
+        Some(match (self.form.family, self.form.max_frames()) {
+            (ModelFamily::H3, Some(max)) => tr!("ui.frames_grid_h3_max", @max = max),
+            (ModelFamily::H3, None) => tr!("ui.frames_grid_h3").to_owned(),
+            (ModelFamily::LtxVideo, _) => tr!("ui.frames_grid_ltx").to_owned(),
+            (ModelFamily::Wan22 | ModelFamily::HunyuanVideo15, _) => {
+                tr!("ui.frames_grid_4n1").to_owned()
+            }
+        })
     }
 
     fn canvas_toggle(&self, timed: bool, cx: &Context<Self>) -> Div {
@@ -225,8 +268,12 @@ impl Studio {
                         .trim()
                         .parse::<u32>()
                         .ok()
-                        .filter(|seconds| (5..=300).contains(seconds))
+                        .filter(|seconds| (1..=300).contains(seconds))
                         .unwrap_or(5);
+                    let seconds = u
+                        .form
+                        .max_duration_seconds()
+                        .map_or(seconds, |max| seconds.min(max));
                     if let Some(resolution) = selected.resolution {
                         u.timed_preset(seconds, resolution, w, cx);
                     } else {

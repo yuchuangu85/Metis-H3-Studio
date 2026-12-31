@@ -101,6 +101,7 @@ impl Studio {
             && (self.form.mode == model.mode || self.form.workflow.post_upscale == Some(model.mode))
         {
             self.form.workflow.weights = Some(weights);
+            self.probe_seedvr2_weights(cx);
         }
         if let Some((model, dir)) = self.models.pending_ltx_import.take()
             && model.files.iter().all(|file| {

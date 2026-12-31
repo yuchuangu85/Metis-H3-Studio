@@ -19,13 +19,53 @@ impl Studio {
         self.form.syncing_size = false;
     }
 
+    pub(in crate::ui) fn clamp_frames(
+        &mut self,
+        commit: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(frames) = self.form.frames.read(cx).value().trim().parse::<u32>() else {
+            return;
+        };
+        if let Some(max) = self.form.max_frames()
+            && frames > max
+        {
+            self.set_frames_value(max, w, cx);
+            return;
+        }
+        if commit
+            && self.form.mode != Mode::LongClip
+            && !self.form.family.valid_frames(frames, &self.form.workflow)
+        {
+            let snapped = self.form.family.snap_frames(frames, &self.form.workflow);
+            self.set_frames_value(snapped, w, cx);
+        }
+    }
+
+    pub(in crate::ui) fn clamp_custom_seconds(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Ok(seconds) = self.form.seconds.read(cx).value().trim().parse::<u32>() else {
+            return;
+        };
+        let max = self.form.max_duration_seconds().unwrap_or(300);
+        let clamped = seconds.clamp(1, max);
+        if clamped != seconds {
+            self.set_seconds_value(clamped, w, cx);
+        }
+        if clamped > ModelFamily::SINGLE_PASS_MAX_SECONDS {
+            self.form.workflow.draft_steps = 0;
+        }
+        cx.notify();
+    }
+
     pub(super) fn matching_resolution_preset(
         &self,
         width: u32,
         height: u32,
         timed: bool,
     ) -> CanvasPreset {
-        let presets = Self::resolution_presets(self.form.family, self.form.mode);
+        let presets =
+            Self::resolution_presets(self.form.family, self.form.mode, self.form.first_frame_size);
         if let Some(exact) = presets
             .iter()
             .copied()
@@ -69,7 +109,10 @@ impl Studio {
         let (width, height) = self.form.family.clamp_resolution(width, height);
         self.set_canvas_size(width, height, w, cx);
         let preset = self.matching_resolution_preset(width, height, timed);
+        let items =
+            Self::resolution_options(self.form.family, self.form.mode, self.form.first_frame_size);
         self.form.resolution_select.update(cx, |state, cx| {
+            state.set_items(items, w, cx);
             state.set_selected_value(&preset, w, cx);
         });
         cx.notify();
@@ -99,15 +142,16 @@ impl Studio {
                 {
                     let mut matched_h =
                         crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
+                    let multiple = self.form.family.resolution_multiple();
                     let valid = if timed {
                         crate::timed::sizes_for_output(cur_w, matched_h).is_some()
                     } else {
-                        cur_w.is_multiple_of(32)
-                            && matched_h.is_multiple_of(32)
+                        cur_w.is_multiple_of(multiple)
+                            && matched_h.is_multiple_of(multiple)
                             && self.form.family.allows_resolution(cur_w, matched_h)
                     };
                     if commit && !valid {
-                        cur_w = aligned_custom_canvas(cur_w, cur_w).0;
+                        cur_w = aligned_custom_canvas(self.form.family, cur_w, cur_w).0;
                         matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
                         (cur_w, matched_h) = self.form.family.clamp_resolution(cur_w, matched_h);
                         self.set_canvas_size(cur_w, matched_h, w, cx);
@@ -128,15 +172,16 @@ impl Studio {
                 && (32..=8192).contains(&cur_h)
             {
                 let mut matched_w = crate::timed::aspect_match_width(img_w, img_h, cur_h, timed);
+                let multiple = self.form.family.resolution_multiple();
                 let valid = if timed {
                     crate::timed::sizes_for_output(matched_w, cur_h).is_some()
                 } else {
-                    matched_w.is_multiple_of(32)
-                        && cur_h.is_multiple_of(32)
+                    matched_w.is_multiple_of(multiple)
+                        && cur_h.is_multiple_of(multiple)
                         && self.form.family.allows_resolution(matched_w, cur_h)
                 };
                 if commit && !valid {
-                    cur_h = aligned_custom_canvas(cur_h, cur_h).1;
+                    cur_h = aligned_custom_canvas(self.form.family, cur_h, cur_h).1;
                     matched_w = crate::timed::aspect_match_width(img_w, img_h, cur_h, timed);
                     (matched_w, cur_h) = self.form.family.clamp_resolution(matched_w, cur_h);
                     self.set_canvas_size(matched_w, cur_h, w, cx);
@@ -196,7 +241,7 @@ impl Studio {
             if preset.is_custom() {
                 let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
                 if let Some(cur_w) = width {
-                    let cur_w = aligned_custom_canvas(cur_w, cur_w).0;
+                    let cur_w = aligned_custom_canvas(self.form.family, cur_w, cur_w).0;
                     let matched_h = crate::timed::aspect_match_height(img_w, img_h, cur_w, timed);
                     let (cur_w, matched_h) = self.form.family.clamp_resolution(cur_w, matched_h);
                     self.set_canvas_size(cur_w, matched_h, w, cx);
@@ -212,7 +257,7 @@ impl Studio {
             let width = self.form.width.read(cx).value().trim().parse::<u32>().ok();
             let height = self.form.height.read(cx).value().trim().parse::<u32>().ok();
             if let (Some(width), Some(height)) = (width, height) {
-                let (width, height) = aligned_custom_canvas(width, height);
+                let (width, height) = aligned_custom_canvas(self.form.family, width, height);
                 let (width, height) = self.form.family.clamp_resolution(width, height);
                 self.set_canvas_size(width, height, w, cx);
             }

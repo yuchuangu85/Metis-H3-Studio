@@ -426,7 +426,7 @@ impl Studio {
                 div()
                     .text_size(px(10.5))
                     .text_color(theme.muted_foreground)
-                    .child(tr!("ui.prompt_editor_check_empty")),
+                    .child(prompt_templates::empty_hint(self.form.supports_timeline())),
             ),
             TimingCheck::Untimed => (
                 IconName::CircleCheck,
@@ -484,7 +484,7 @@ impl Studio {
                 message,
                 ..
             } => {
-                let can_sync = (5..=300).contains(&script_seconds) && self.form.supports_duration();
+                let can_sync = self.can_sync_script_duration(script_seconds);
                 let mut body = div()
                     .flex()
                     .flex_col()

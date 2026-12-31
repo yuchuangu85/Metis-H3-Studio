@@ -25,6 +25,7 @@ fn mode_duration_respects_live_seconds_and_manual_timeline_grid() {
     for (family, mode, timed, input, expected) in [
         (ModelFamily::H3, Mode::Reference, false, Some(7), Some(7)),
         (ModelFamily::H3, Mode::FirstLast, false, None, Some(5)),
+        (ModelFamily::H3, Mode::TextVideo, true, Some(2), Some(2)),
         (ModelFamily::H3, Mode::TextVideo, true, Some(301), Some(5)),
         (
             ModelFamily::LtxVideo,
@@ -47,7 +48,7 @@ fn mode_duration_respects_live_seconds_and_manual_timeline_grid() {
 fn mode_presets_distinguish_custom_sizes_from_viggle_area_choices() {
     let custom = CanvasPreset::custom();
     let standard = CanvasPreset::standard(Resolution::new(720, true));
-    let presets = super::Studio::resolution_presets(ModelFamily::H3, Mode::ViggleSwap);
+    let presets = super::Studio::resolution_presets(ModelFamily::H3, Mode::ViggleSwap, None);
     let viggle = |previous| mode_preset(Mode::ViggleSwap, previous, &presets);
     assert_eq!(viggle(custom), custom);
     assert_eq!(viggle(standard).canvas, (832, 480));
@@ -186,14 +187,26 @@ fn timed_and_manual_canvas_settings_round_trip_for_the_same_canvas() {
         Some((5, resolution))
     );
     assert_eq!(timed_canvas_from_manual(672, 384, 73, 5, resolution), None);
-    assert_eq!(manual_canvas_for_timed(4, resolution), None);
+    assert_eq!(
+        manual_canvas_for_timed(4, resolution),
+        Some((864, 480, 107))
+    );
+    assert_eq!(manual_canvas_for_timed(0, resolution), None);
 }
 
 #[test]
 fn custom_resolution_snaps_to_the_engine_grid() {
-    assert_eq!(aligned_custom_canvas(854, 480), (864, 480));
-    assert_eq!(aligned_custom_canvas(960, 544), (960, 544));
-    assert_eq!(aligned_custom_canvas(0, 10000), (32, 8192));
+    assert_eq!(aligned_custom_canvas(ModelFamily::H3, 854, 480), (864, 480));
+    assert_eq!(aligned_custom_canvas(ModelFamily::H3, 960, 544), (960, 544));
+    assert_eq!(aligned_custom_canvas(ModelFamily::H3, 0, 10000), (32, 8192));
+    assert_eq!(
+        aligned_custom_canvas(ModelFamily::HunyuanVideo15, 848, 480),
+        (848, 480)
+    );
+    assert_eq!(
+        aligned_custom_canvas(ModelFamily::HunyuanVideo15, 1280, 720),
+        (1280, 720)
+    );
 }
 
 #[test]
@@ -487,4 +500,68 @@ fn replay_preserves_h3_recipes_and_legacy_bake_source_order() {
         };
         assert_eq!(replay(&saved), saved);
     }
+}
+
+#[test]
+fn normalize_preserves_v2_int8_and_strips_video_outpaint_and_long_timed_draft() {
+    let v2 = normalize(Request {
+        steps: 8,
+        advanced: Options {
+            fasth3_v2: true,
+            attention_int8: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(v2.advanced.attention_int8);
+
+    let video_repaint = normalize(Request {
+        mode: Mode::Repaint,
+        advanced: Options {
+            source: Some("clip.mp4".into()),
+            outpaint: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(!video_repaint.advanced.outpaint);
+
+    let still_repaint = normalize(Request {
+        mode: Mode::Repaint,
+        advanced: Options {
+            source: Some("photo.png".into()),
+            outpaint: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(still_repaint.advanced.outpaint);
+
+    let long_timed = normalize(Request {
+        steps: 16,
+        advanced: Options {
+            duration_seconds: Some(20),
+            draft_steps: 10,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert_eq!(long_timed.advanced.draft_steps, 0);
+
+    let locked_landscape =
+        super::Studio::resolution_presets(ModelFamily::H3, Mode::FirstLast, Some((1920, 1080)));
+    assert!(
+        locked_landscape
+            .iter()
+            .filter_map(|p| p.resolution)
+            .all(|res| !res.portrait)
+    );
+    let locked_portrait =
+        super::Studio::resolution_presets(ModelFamily::H3, Mode::FirstLast, Some((1080, 1920)));
+    assert!(
+        locked_portrait
+            .iter()
+            .filter_map(|p| p.resolution)
+            .all(|res| res.portrait)
+    );
 }

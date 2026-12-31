@@ -23,14 +23,28 @@ pub(super) fn sampling_steps(fast: bool, workflow: &crate::model::Options, selec
 
 fn step_choices(fast: bool, workflow: &crate::model::Options, selected: u32) -> Vec<StepChoice> {
     let selected = sampling_steps(fast, workflow, selected);
-    let fixed = fast || workflow.pih3_dwd || workflow.fasth3_v2;
-    Mode::STEP_PRESETS
+    let values: Vec<u32> = if fast {
+        vec![Mode::FAST_STEPS]
+    } else if workflow.fasth3_v2 {
+        vec![8]
+    } else if workflow.pih3_dwd {
+        ModelFamily::PIH3_DWD_STEPS.to_vec()
+    } else {
+        let mut presets: Vec<u32> = Mode::STEP_PRESETS
+            .into_iter()
+            .filter(|&v| Mode::step_enabled(v, false))
+            .collect();
+        if !presets.contains(&selected) {
+            presets.push(selected);
+        }
+        presets
+    };
+    values
         .into_iter()
-        .chain((!Mode::STEP_PRESETS.contains(&selected)).then_some(selected))
         .map(|value| StepChoice {
             value: value.to_string(),
             title: value.to_string().into(),
-            disabled: value != selected && (fixed || !Mode::step_enabled(value, false)),
+            disabled: false,
         })
         .collect()
 }
@@ -46,6 +60,35 @@ fn resolution_title(resolution: Resolution) -> String {
     } else {
         base
     }
+}
+
+fn duration_choices(
+    family: ModelFamily,
+    mode: Mode,
+    workflow: &crate::model::Options,
+) -> Vec<DurationChoice> {
+    let max_preset = family.max_preset_duration_seconds(mode, workflow);
+    let mut choices: Vec<DurationChoice> = crate::timed::DURATIONS
+        .into_iter()
+        .filter(|&seconds| max_preset.is_none_or(|max| seconds <= max))
+        .map(|seconds| DurationChoice {
+            value: seconds.to_string(),
+            title: if seconds >= 120 {
+                tr!("ui.minutes", seconds / 60).into()
+            } else {
+                tr!("ui.seconds", @sec = seconds).into()
+            },
+            disabled: false,
+        })
+        .collect();
+    if family.allows_custom_duration(mode, workflow) {
+        choices.push(DurationChoice {
+            value: "custom".to_owned(),
+            title: tr!("ui.custom_duration").into(),
+            disabled: false,
+        });
+    }
+    choices
 }
 
 type ViggleGroup = (&'static str, [((u32, u32), &'static str); 5]);
@@ -83,6 +126,48 @@ fn viggle_presets() -> Vec<CanvasPreset> {
         .collect()
 }
 
+fn recipe_choices(
+    mode: Mode,
+    patch_present: bool,
+    pih3_dwd_present: bool,
+    fasth3_v2_present: bool,
+) -> Vec<RecipeChoice> {
+    let with_weight_hint = |label: &'static str, present: bool| -> SharedString {
+        if present {
+            label.into()
+        } else {
+            format!("{label} ({})", tr!("ui.option_needs_weights")).into()
+        }
+    };
+    let mut items = vec![RecipeChoice {
+        value: "base",
+        title: tr!("ui.base_recipe").into(),
+        disabled: false,
+    }];
+    if ModelFamily::H3.supports_fast(mode) {
+        items.push(RecipeChoice {
+            value: "fasth3",
+            title: with_weight_hint(tr!("ui.fast_recipe"), patch_present),
+            disabled: !patch_present,
+        });
+    }
+    if ModelFamily::H3.supports_fasth3_v2(mode) {
+        items.push(RecipeChoice {
+            value: "fasth3_v2",
+            title: with_weight_hint(tr!("ui.fasth3_v2_recipe"), fasth3_v2_present),
+            disabled: !fasth3_v2_present,
+        });
+    }
+    if ModelFamily::H3.supports_pih3_dwd(mode) {
+        items.push(RecipeChoice {
+            value: "pih3_dwd",
+            title: with_weight_hint(tr!("ui.pih3_dwd_recipe"), pih3_dwd_present),
+            disabled: !pih3_dwd_present,
+        });
+    }
+    items
+}
+
 impl Studio {
     pub(super) fn family_options() -> SearchableVec<FamilyChoice> {
         SearchableVec::new(
@@ -105,34 +190,29 @@ impl Studio {
         SearchableVec::new(step_choices(fast, workflow, selected))
     }
 
-    pub(super) fn duration_options(family: ModelFamily) -> SearchableVec<DurationChoice> {
-        SearchableVec::new(
-            crate::timed::DURATIONS
-                .into_iter()
-                .map(|seconds| DurationChoice {
-                    value: seconds.to_string(),
-                    title: if seconds >= 120 {
-                        tr!("ui.minutes", seconds / 60).into()
-                    } else {
-                        tr!("ui.seconds", @sec = seconds).into()
-                    },
-                    disabled: family == ModelFamily::LtxVideo && seconds > crate::ltx::MAX_SECONDS,
-                })
-                .chain(std::iter::once(DurationChoice {
-                    value: "custom".to_owned(),
-                    title: tr!("ui.custom_duration").into(),
-                    disabled: false,
-                }))
-                .collect::<Vec<_>>(),
-        )
+    pub(super) fn duration_options(
+        family: ModelFamily,
+        mode: Mode,
+        workflow: &crate::model::Options,
+    ) -> SearchableVec<DurationChoice> {
+        SearchableVec::new(duration_choices(family, mode, workflow))
     }
 
-    pub(super) fn resolution_presets(family: ModelFamily, mode: Mode) -> Vec<CanvasPreset> {
+    pub(super) fn resolution_presets(
+        family: ModelFamily,
+        mode: Mode,
+        first_frame_size: Option<(u32, u32)>,
+    ) -> Vec<CanvasPreset> {
+        let locked_portrait = (mode == Mode::FirstLast)
+            .then_some(first_frame_size)
+            .flatten()
+            .map(|(w, h)| h > w);
         let mut presets = if mode == Mode::ViggleSwap {
             viggle_presets()
         } else {
             crate::timed::RESOLUTIONS
                 .into_iter()
+                .filter(|res| locked_portrait.is_none_or(|portrait| res.portrait == portrait))
                 .map(CanvasPreset::standard)
                 .filter(|preset| family.allows_resolution(preset.canvas.0, preset.canvas.1))
                 .collect()
@@ -144,9 +224,10 @@ impl Studio {
     pub(super) fn resolution_options(
         family: ModelFamily,
         mode: Mode,
+        first_frame_size: Option<(u32, u32)>,
     ) -> SearchableVec<ResolutionChoice> {
         SearchableVec::new(
-            Self::resolution_presets(family, mode)
+            Self::resolution_presets(family, mode, first_frame_size)
                 .into_iter()
                 .map(|preset| ResolutionChoice {
                     title: match preset.resolution {
@@ -169,32 +250,17 @@ impl Studio {
     }
 
     pub(super) fn recipe_options(
+        mode: Mode,
         patch_present: bool,
         pih3_dwd_present: bool,
-        fasth3_v2_enabled: bool,
+        fasth3_v2_present: bool,
     ) -> SearchableVec<RecipeChoice> {
-        SearchableVec::new(vec![
-            RecipeChoice {
-                value: "base",
-                title: tr!("ui.base_recipe").into(),
-                disabled: false,
-            },
-            RecipeChoice {
-                value: "fasth3",
-                title: tr!("ui.fast_recipe").into(),
-                disabled: !patch_present,
-            },
-            RecipeChoice {
-                value: "fasth3_v2",
-                title: tr!("ui.fasth3_v2_recipe").into(),
-                disabled: !fasth3_v2_enabled,
-            },
-            RecipeChoice {
-                value: "pih3_dwd",
-                title: tr!("ui.pih3_dwd_recipe").into(),
-                disabled: !pih3_dwd_present,
-            },
-        ])
+        SearchableVec::new(recipe_choices(
+            mode,
+            patch_present,
+            pih3_dwd_present,
+            fasth3_v2_present,
+        ))
     }
 
     pub(super) fn post_options() -> SearchableVec<PostChoice> {
@@ -267,47 +333,80 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
-    use super::{sampling_steps, step_choices};
-    use crate::model::Options;
+    use super::{duration_choices, recipe_choices, sampling_steps, step_choices};
+    use crate::model::{Mode, ModelFamily, Options};
 
     #[test]
-    fn saved_steps_remain_selectable_without_unlocking_fixed_recipes() {
+    fn step_choices_hide_unsupported_steps_and_preserve_saved_values() {
         let base = Options::default();
         for n in [1, 2, 4, 6, 8, 12, 16, 20, 37, 200] {
             let choices = step_choices(false, &base, n);
-            assert_eq!(
+            assert!(
                 choices
                     .iter()
-                    .filter(|c| !c.disabled && c.value == n.to_string())
-                    .count(),
-                1
+                    .any(|c| !c.disabled && c.value == n.to_string())
             );
             assert_eq!(sampling_steps(false, &base, n), n);
         }
         assert!(
-            step_choices(false, &base, 20)
+            !step_choices(false, &base, 20)
                 .iter()
-                .find(|c| c.value == "4")
-                .unwrap()
-                .disabled
+                .any(|c| c.value == "4")
         );
         for (fast, dwd, v2, selected, expected) in [
-            (true, false, false, 37, 4),
-            (false, true, false, 2, 2),
-            (false, true, false, 37, 4),
-            (false, false, true, 20, 8),
+            (true, false, false, 37, vec!["4"]),
+            (false, true, false, 2, vec!["2", "4"]),
+            (false, true, false, 37, vec!["2", "4"]),
+            (false, false, true, 20, vec!["8"]),
         ] {
             let options = Options {
                 pih3_dwd: dwd,
                 fasth3_v2: v2,
                 ..Default::default()
             };
-            let enabled: Vec<_> = step_choices(fast, &options, selected)
+            let values: Vec<_> = step_choices(fast, &options, selected)
                 .into_iter()
-                .filter(|c| !c.disabled)
                 .map(|c| c.value)
                 .collect();
-            assert_eq!(enabled, [expected.to_string()]);
+            assert_eq!(values, expected);
         }
+    }
+
+    #[test]
+    fn duration_and_recipe_choices_hide_unsupported_options() {
+        let dwd = Options {
+            pih3_dwd: true,
+            ..Default::default()
+        };
+        let dwd_values: Vec<_> = duration_choices(ModelFamily::H3, Mode::TextVideo, &dwd)
+            .into_iter()
+            .map(|c| c.value)
+            .collect();
+        assert_eq!(dwd_values, ["5", "8", "10", "15", "20", "30", "custom"]);
+
+        let ltx_fl: Vec<_> =
+            duration_choices(ModelFamily::LtxVideo, Mode::FirstLast, &Options::default())
+                .into_iter()
+                .map(|c| c.value)
+                .collect();
+        assert!(ltx_fl.contains(&"30".to_owned()));
+        assert!(!ltx_fl.contains(&"45".to_owned()));
+        assert!(ltx_fl.contains(&"custom".to_owned()));
+
+        let first_last: Vec<_> = recipe_choices(Mode::FirstLast, true, true, true)
+            .into_iter()
+            .map(|c| c.value)
+            .collect();
+        assert_eq!(first_last, ["base", "fasth3", "pih3_dwd"]);
+
+        let longclip: Vec<_> = recipe_choices(Mode::LongClip, true, true, true)
+            .into_iter()
+            .map(|c| c.value)
+            .collect();
+        assert_eq!(longclip, ["base", "fasth3"]);
+
+        let missing = recipe_choices(Mode::TextVideo, false, false, false);
+        assert!(missing[1].disabled);
+        assert!(missing[1].title.contains(tr!("ui.option_needs_weights")));
     }
 }

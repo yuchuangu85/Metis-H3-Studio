@@ -85,6 +85,7 @@ pub(super) struct ModelManagerState {
     pub(super) fasth3_v2_model: bool,
     pub(super) pih3_dwd_patch: bool,
     pub(super) veda_patch: bool,
+    pub(super) ltx_pipelines: crate::ltx::PipelineSupport,
     pub(super) refresh_patch: bool,
     pub(super) recipe_scan: u64,
     pub(super) verifying_weights: bool,
@@ -107,6 +108,7 @@ impl ModelManagerState {
         let fast_patch = backend::file(&settings.models.join(backend::FAST));
         let fasth3_v2_model = backend::file(&settings.models.join(backend::FAST_V2));
         let pih3_dwd_patch = backend::file(&settings.models.join(backend::PIH3_DWD));
+        let ltx_pipelines = crate::ltx::supported_pipelines(&settings.ltx.model);
         Self {
             snapshot: Default::default(),
             engine_ready: Self::check_engine(settings),
@@ -114,6 +116,7 @@ impl ModelManagerState {
             fasth3_v2_model,
             pih3_dwd_patch,
             veda_patch: backend::file(&settings.models.join(backend::VEDA)),
+            ltx_pipelines,
             refresh_patch: false,
             recipe_scan: 0,
             downloads,

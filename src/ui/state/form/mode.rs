@@ -3,7 +3,7 @@ use super::*;
 
 impl GenerationForm {
     fn mode_steps(&self, cx: &Context<Studio>) -> Option<u32> {
-        if self.supports_fast()
+        if self.has_recipe_step_constraint()
             && let Some(steps) = self
                 .step_select
                 .read(cx)
@@ -76,24 +76,41 @@ impl Studio {
             self.restore_manual_canvas(previous_preset, seconds, w, cx);
         }
         self.reset_mode_workflow(m, recipe, w, cx);
-        let draft_size = if m == Mode::Repaint && self.mask_editor.unsaved {
-            self.mask_editor.output_size
-        } else {
-            None
-        };
+        self.apply_mode_canvas(previous_preset, timed_seconds, w, cx);
+    }
+
+    fn apply_mode_canvas(
+        &mut self,
+        previous_preset: CanvasPreset,
+        timed_seconds: Option<u32>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (family, m) = (self.form.family, self.form.mode);
+        let draft_size = (m == Mode::Repaint && self.mask_editor.unsaved)
+            .then_some(self.mask_editor.output_size)
+            .flatten();
         let selected = if let Some((width, height)) = draft_size {
             self.matching_resolution_preset(width, height, false)
         } else {
-            mode_preset(m, previous_preset, &Self::resolution_presets(family, m))
+            mode_preset(
+                m,
+                previous_preset,
+                &Self::resolution_presets(family, m, None),
+            )
         };
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(family, m), w, cx);
+            state.set_items(Self::resolution_options(family, m, None), w, cx);
             state.set_selected_value(&selected, w, cx);
         });
         if let Some(seconds) = timed_seconds {
+            let seconds = self
+                .form
+                .max_duration_seconds()
+                .map_or(seconds, |max| seconds.min(max));
             self.form.workflow.duration_seconds = Some(seconds);
             self.sync_duration(seconds, w, cx);
-            self.form.frames = field(seconds * 24, w, cx);
+            self.set_frames_value(seconds * 24, w, cx);
         }
         if m == Mode::FirstLast {
             if !self.form.family.supports_last_frame(m) {
@@ -124,13 +141,13 @@ impl Studio {
     ) {
         if preset.is_custom() {
             if let Ok(frames) = crate::timed::grid_frames(seconds) {
-                self.form.frames = field(frames, w, cx);
+                self.set_frames_value(frames, w, cx);
             }
         } else if let Some((width, height, frames)) =
             manual_canvas_for_timed(seconds, preset.resolution.unwrap_or_default())
         {
             self.set_canvas_size(width, height, w, cx);
-            self.form.frames = field(frames, w, cx);
+            self.set_frames_value(frames, w, cx);
         }
     }
 
@@ -163,6 +180,7 @@ impl Studio {
         self.form.refs.clear();
         workflow.helper = crate::upscale::built_helper(m);
         self.form.workflow = workflow;
+        self.form.detected_seed_fp16 = None;
         self.form.custom_duration = false;
         self.form.pins = field("", w, cx);
         self.form.window_frames = field(self.form.workflow.window, w, cx);

@@ -43,16 +43,13 @@ impl Studio {
             )
         });
         let recipe_select = cx.new(|cx| {
-            SelectState::new(
-                Self::recipe_options(
-                    models.fast_patch,
-                    models.pih3_dwd_patch && family.supports_pih3_dwd(r.mode),
-                    models.fasth3_v2_model && family.supports_fasth3_v2(r.mode),
-                ),
-                Some(gpui_kit::component::IndexPath::new(0)),
-                w,
-                cx,
-            )
+            let items = Self::recipe_options(
+                r.mode,
+                models.fast_patch,
+                models.pih3_dwd_patch,
+                models.fasth3_v2_model,
+            );
+            SelectState::new(items, Some(gpui_kit::component::IndexPath::new(0)), w, cx)
         });
         let post_select = cx.new(|cx| {
             SelectState::new(
@@ -63,23 +60,19 @@ impl Studio {
             )
         });
         let duration_select = cx.new(|cx| {
-            SelectState::new(
-                Self::duration_options(family),
-                Some(gpui_kit::component::IndexPath::new(0)),
-                w,
-                cx,
-            )
+            let items = Self::duration_options(family, r.mode, &r.advanced);
+            SelectState::new(items, Some(gpui_kit::component::IndexPath::new(0)), w, cx)
         });
         // Quality baseline (the A arm of the prompt/sampling comparison):
         // 5 s, 720p landscape with the 20-step base recipe and no LoRA.
         let baseline_resolution = CanvasPreset::standard(Resolution::new(720, false));
-        let baseline_index = Self::resolution_presets(family, r.mode)
+        let baseline_index = Self::resolution_presets(family, r.mode, None)
             .iter()
             .position(|preset| *preset == baseline_resolution)
             .unwrap_or(0);
         let resolution_select = cx.new(|cx| {
             SelectState::new(
-                Self::resolution_options(family, r.mode),
+                Self::resolution_options(family, r.mode, None),
                 Some(gpui_kit::component::IndexPath::new(if ltx_selected {
                     0
                 } else {
@@ -137,6 +130,7 @@ impl Studio {
             fast: false,
             lora: initial_lora,
             lora_enabled: false,
+            detected_seed_fp16: None,
             mask_job: 0,
             _subscriptions: Vec::new(),
         };

@@ -51,15 +51,8 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if r.prompt.trim().is_empty() || r.prompt.contains('\0') || r.prompt.len() > 65536 {
         return Err(tr!("backend.23").into());
     }
-    if !(32..=8192).contains(&r.width)
-        || !(32..=8192).contains(&r.height)
-        || !r.width.is_multiple_of(32)
-        || !r.height.is_multiple_of(32)
-    {
-        return Err(tr!("backend.24").into());
-    }
     if !ModelFamily::Wan22.allows_resolution(r.width, r.height) {
-        return Err(tr!("wan.max_area").into());
+        return Err(tr!("backend.24").into());
     }
     if !(1..=200).contains(&r.steps) {
         return Err(tr!("backend.25").into());
@@ -217,6 +210,9 @@ mod tests {
         r.last = Some(PathBuf::from("/missing.png"));
         assert!(validate(&r).is_err());
         let mut r = request();
+        r.width = 1280;
+        r.height = 736;
+        assert!(validate(&r).is_ok());
         r.width = 1280;
         r.height = 720;
         assert!(validate(&r).is_err());

@@ -68,7 +68,7 @@ pub(super) fn mode_duration(
         return None;
     }
     if was_timed || matches!(mode, Mode::FirstLast | Mode::Reference) {
-        return Some(seconds.filter(|n| (5..=300).contains(n)).unwrap_or(5));
+        return Some(seconds.filter(|n| (1..=300).contains(n)).unwrap_or(5));
     }
     if !family.supports_timeline(mode) {
         return None;
@@ -124,8 +124,9 @@ pub(super) fn timed_canvas_from_manual(
     ((width, height) == canvas && frames == grid).then_some((seconds, resolution))
 }
 
-pub(super) fn aligned_custom_canvas(width: u32, height: u32) -> (u32, u32) {
-    let align = |value: u32| value.clamp(32, 8192).div_ceil(32) * 32;
+pub(super) fn aligned_custom_canvas(family: ModelFamily, width: u32, height: u32) -> (u32, u32) {
+    let multiple = family.resolution_multiple();
+    let align = |value: u32| (value.clamp(32, 8192).div_ceil(multiple) * multiple).min(8192);
     (align(width), align(height))
 }
 
@@ -199,7 +200,7 @@ pub(super) fn switch_family(
             crate::timed::aspect_fit_for_image(img_w, img_h, timed)
         }
     } else if preset.is_custom() {
-        aligned_custom_canvas(current.width, current.height)
+        aligned_custom_canvas(family, current.width, current.height)
     } else {
         preset.size(timed)
     };
@@ -239,6 +240,14 @@ pub(super) fn replay(saved: &Request) -> Request {
 /// Shared by submit and replay. Strip incompatible hidden controls without
 /// correcting user-entered numbers or bypassing validation of visible inputs.
 pub(super) fn normalize(mut r: Request) -> Request {
+    strip_inputs(&mut r);
+    strip_workflow_fields(&mut r);
+    strip_recipes_and_lora(&mut r);
+    strip_attention_and_draft(&mut r);
+    r
+}
+
+fn strip_inputs(r: &mut Request) {
     let (family, mode) = (r.family, r.mode);
     let options = &mut r.advanced;
     if !family.supports_endpoints(mode) {
@@ -266,6 +275,11 @@ pub(super) fn normalize(mut r: Request) -> Request {
     if family == ModelFamily::H3 || options.ltx_pipeline == LtxPipeline::Distilled {
         options.negative_prompt.clear();
     }
+}
+
+fn strip_workflow_fields(r: &mut Request) {
+    let mode = r.mode;
+    let options = &mut r.advanced;
     if !mode.workflow() && !matches!(mode, Mode::RefModVideo | Mode::RefModBake) {
         options.source = None;
     }
@@ -276,11 +290,18 @@ pub(super) fn normalize(mut r: Request) -> Request {
         options.mask = None;
         options.outpaint = false;
         options.facefix = false;
+    } else if !mode.supports_outpaint(options.source.as_deref()) {
+        options.outpaint = false;
     }
     if mode != Mode::ViggleSwap {
         options.pins.clear();
         options.viggle_edit = false;
     }
+}
+
+fn strip_recipes_and_lora(r: &mut Request) {
+    let (family, mode) = (r.family, r.mode);
+    let options = &mut r.advanced;
     r.fast &= family.supports_fast(mode);
     options.pih3_dwd &= family.supports_pih3_dwd(mode) && !r.fast;
     options.fasth3_v2 &= family.supports_fasth3_v2(mode) && !r.fast && !options.pih3_dwd;
@@ -291,7 +312,15 @@ pub(super) fn normalize(mut r: Request) -> Request {
         options.lora_scale = None;
         options.extra_loras.clear();
     }
-    options.attention_int8 &= family.supports_attention_tuning(mode);
+    options.sol_turbo &= family == ModelFamily::H3 && mode == Mode::TextVideo && !r.fast && !fixed;
+    options.joint_window &= family == ModelFamily::H3 && !options.pih3_dwd;
+}
+
+fn strip_attention_and_draft(r: &mut Request) {
+    let (family, mode) = (r.family, r.mode);
+    let options = &mut r.advanced;
+    let fixed = options.pih3_dwd || options.fasth3_v2;
+    options.attention_int8 &= family.supports_int8_attention(mode, options);
     if !family.supports_veda(mode)
         || options.fasth3_v2
         || (options.pih3_dwd && options.attention == AttentionMode::Veda)
@@ -302,18 +331,24 @@ pub(super) fn normalize(mut r: Request) -> Request {
     if fixed || !family.supports_renoise(mode) {
         options.sampler = SamplerMode::Euler;
     }
-    options.sol_turbo &= family == ModelFamily::H3 && mode == Mode::TextVideo && !r.fast && !fixed;
-    options.joint_window &= family == ModelFamily::H3 && !options.pih3_dwd;
-    if fixed
+    strip_draft(r);
+}
+
+fn strip_draft(r: &mut Request) {
+    let options = &mut r.advanced;
+    let blocked = options.pih3_dwd
+        || options.fasth3_v2
         || r.fast
-        || !family.supports_draft_steps(mode)
+        || !r.family.supports_draft_steps(r.mode)
+        || options
+            .duration_seconds
+            .is_some_and(|s| s > ModelFamily::SINGLE_PASS_MAX_SECONDS)
         || !r.references.is_empty()
         || r.first.is_some()
-        || r.last.is_some()
-    {
-        options.draft_steps = 0;
+        || r.last.is_some();
+    options.draft_steps = if blocked {
+        0
     } else {
-        options.draft_steps = options.draft_steps.min(r.steps.saturating_sub(1));
-    }
-    r
+        options.draft_steps.min(r.steps.saturating_sub(1))
+    };
 }

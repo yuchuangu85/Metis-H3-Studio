@@ -1,6 +1,35 @@
 use super::*;
 
 impl Studio {
+    fn set_repaint_source(&mut self, path: PathBuf) {
+        if !self.form.mode.supports_outpaint(Some(path.as_path())) {
+            self.form.workflow.outpaint = false;
+        }
+        self.form.workflow.source = Some(path);
+    }
+
+    fn text_video_drop_warning(&self) -> &'static str {
+        match self.form.family {
+            ModelFamily::HunyuanVideo15 => tr!("ui.drop_unsupported_hunyuan"),
+            ModelFamily::LtxVideo | ModelFamily::Wan22 => tr!("ui.drop_switch_first_last"),
+            ModelFamily::H3 => tr!("ui.drop_switch_mode"),
+        }
+    }
+
+    fn append_references(&mut self, paths: Vec<PathBuf>) {
+        let limit = self.form.mode.max_references();
+        let remaining = limit.saturating_sub(self.form.refs.len());
+        self.form.refs.extend(paths.into_iter().take(remaining));
+    }
+
+    fn append_extra_modules(&mut self, paths: Vec<PathBuf>) {
+        let remaining = 8usize.saturating_sub(self.form.workflow.extra_modules.len());
+        self.form
+            .workflow
+            .extra_modules
+            .extend(paths.into_iter().take(remaining).map(|p| (p, 100)));
+    }
+
     pub(in crate::ui) fn choose(&mut self, slot: Slot, w: &mut Window, cx: &mut Context<Self>) {
         let dir = matches!(
             slot,
@@ -47,7 +76,7 @@ impl Studio {
                             }
                             Slot::Source | Slot::Mask => u.after_mask_close(cx, move |u, cx| {
                                 if matches!(slot, Slot::Source) {
-                                    u.form.workflow.source = Some(p);
+                                    u.set_repaint_source(p);
                                 } else {
                                     u.form.workflow.mask = Some(p);
                                 }
@@ -55,18 +84,17 @@ impl Studio {
                             }),
                             Slot::Character => u.form.refs = vec![p],
                             Slot::Helper => u.form.workflow.helper = Some(p),
-                            Slot::Modules => u
-                                .form
-                                .workflow
-                                .extra_modules
-                                .extend(paths.into_iter().map(|p| (p, 100))),
-                            Slot::Weights => u.form.workflow.weights = Some(p),
+                            Slot::Modules => u.append_extra_modules(paths),
+                            Slot::Weights => {
+                                u.form.workflow.weights = Some(p);
+                                u.probe_seedvr2_weights(cx);
+                            }
                             Slot::First => {
                                 u.form.first = Some(p.clone());
                                 u.sync_first_frame_resolution(&p, w, cx);
                             }
                             Slot::Last => u.form.last = Some(p),
-                            Slot::References => u.form.refs.extend(paths),
+                            Slot::References => u.append_references(paths),
                             Slot::Lora => {
                                 u.form.lora = Some(p);
                                 u.form.lora_enabled = true;
@@ -155,7 +183,7 @@ impl Studio {
                                 self.notify_warning(tr!("ui.drop_full"));
                             }
                         }
-                        "mp4" | "m4v" | "mov" => self.form.workflow.source = Some(p.clone()),
+                        "mp4" | "m4v" | "mov" => self.set_repaint_source(p.clone()),
                         "png" | "jpg" | "jpeg" if self.form.mode.upscale() => {
                             self.form.workflow.source = Some(p.clone())
                         }
@@ -186,7 +214,7 @@ impl Studio {
                 self.form.workflow.source = paths.first().cloned();
             }
             Mode::TextVideo => {
-                self.notify_warning(tr!("ui.drop_switch_mode"));
+                self.notify_warning(self.text_video_drop_warning());
             }
         }
         cx.notify()

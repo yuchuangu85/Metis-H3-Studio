@@ -2,6 +2,8 @@ use super::components::*;
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 
+mod upscale;
+
 impl Studio {
     pub(super) fn sr_mode(&self) -> Option<Mode> {
         if self.form.mode.upscale() {
@@ -12,41 +14,7 @@ impl Studio {
     }
 
     pub(super) fn source_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.form.supports_endpoints() {
-            let last_supported = self.form.family.supports_last_frame(self.form.mode);
-            prompt = prompt.child(self.choose_row(
-                Slot::First,
-                tr!("ui.choose_first"),
-                self.form.first.as_deref(),
-                cx,
-            ));
-            if last_supported {
-                prompt = prompt.child(self.choose_row(
-                    Slot::Last,
-                    tr!("ui.choose_last"),
-                    self.form.last.as_deref(),
-                    cx,
-                ));
-            }
-            if self.form.first.is_some() || self.form.last.is_some() {
-                prompt = prompt.child(btn(
-                    "clear-fl",
-                    if last_supported {
-                        tr!("ui.clear_keyframes")
-                    } else {
-                        tr!("ui.clear_first_frame")
-                    },
-                    false,
-                    cx,
-                    |u, _, cx| {
-                        u.form.first = None;
-                        u.form.last = None;
-                        u.form.first_frame_size = None;
-                        cx.notify()
-                    },
-                ));
-            }
-        }
+        prompt = self.endpoint_controls(prompt, cx);
         if matches!(
             self.form.mode,
             Mode::Repaint | Mode::Replace | Mode::ViggleSwap
@@ -54,7 +22,7 @@ impl Studio {
         {
             prompt = prompt.child(self.choose_row(
                 Slot::Source,
-                if self.form.mode.upscale() {
+                if self.form.mode.supports_still_source() {
                     tr!("ui.source_media")
                 } else {
                     tr!("ui.source_video")
@@ -117,54 +85,43 @@ impl Studio {
         prompt
     }
 
-    pub(super) fn sr_device_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        let sr_mode = self.sr_mode();
-        if let Some(m) = sr_mode {
-            prompt = prompt
-                .child(label(
-                    cx,
-                    if m == Mode::SeedVR2 {
-                        tr!("ui.seed_help")
-                    } else {
-                        tr!("ui.relay_help")
-                    },
-                ))
-                .child(self.choose_row(
-                    Slot::Helper,
-                    tr!("ui.mlx_executable"),
-                    self.form.workflow.helper.as_deref(),
-                    cx,
-                ))
-                .child(self.choose_row(
-                    Slot::Weights,
-                    tr!("ui.mlx_weights"),
-                    self.form.workflow.weights.as_deref(),
-                    cx,
-                ))
-                .child(
-                    row()
-                        .child(inspector_label(cx, tr!("ui.upscale_help")))
-                        .child(btn(
-                            "sr2",
-                            "2×",
-                            self.form.workflow.scale == 2,
-                            cx,
-                            |u, _, cx| {
-                                u.form.workflow.scale = 2;
-                                cx.notify()
-                            },
-                        ))
-                        .child(btn(
-                            "sr4",
-                            "4×",
-                            self.form.workflow.scale == 4,
-                            cx,
-                            |u, _, cx| {
-                                u.form.workflow.scale = 4;
-                                cx.notify()
-                            },
-                        )),
-                );
+    fn endpoint_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
+        if !self.form.supports_endpoints() {
+            return prompt;
+        }
+        let last_supported = self.form.family.supports_last_frame(self.form.mode);
+        prompt = prompt.child(self.choose_row(
+            Slot::First,
+            tr!("ui.choose_first"),
+            self.form.first.as_deref(),
+            cx,
+        ));
+        if last_supported {
+            prompt = prompt.child(self.choose_row(
+                Slot::Last,
+                tr!("ui.choose_last"),
+                self.form.last.as_deref(),
+                cx,
+            ));
+        }
+        if self.form.first.is_some() || self.form.last.is_some() {
+            prompt = prompt.child(btn(
+                "clear-fl",
+                if last_supported {
+                    tr!("ui.clear_keyframes")
+                } else {
+                    tr!("ui.clear_first_frame")
+                },
+                false,
+                cx,
+                |u, w, cx| {
+                    u.form.first = None;
+                    u.form.last = None;
+                    u.form.first_frame_size = None;
+                    u.refresh_resolution_items(w, cx);
+                    cx.notify()
+                },
+            ));
         }
         prompt
     }
@@ -193,13 +150,22 @@ impl Studio {
             }
             prompt = prompt.child(weights);
             if self.form.mode == Mode::RefModVideo {
-                prompt = prompt.child(btn(
-                    "more-refmods",
-                    tr!("ui.add_modules"),
-                    false,
-                    cx,
-                    |u, w, cx| u.choose(Slot::Modules, w, cx),
-                ));
+                if self.form.workflow.extra_modules.len() >= 8 {
+                    prompt = prompt.child(disabled_btn(
+                        "more-refmods",
+                        tr!("ui.add_modules"),
+                        tr!("ui.modules_at_limit"),
+                        cx,
+                    ));
+                } else {
+                    prompt = prompt.child(btn(
+                        "more-refmods",
+                        tr!("ui.add_modules"),
+                        false,
+                        cx,
+                        |u, w, cx| u.choose(Slot::Modules, w, cx),
+                    ));
+                }
                 for (i, (p, level)) in self.form.workflow.extra_modules.iter().enumerate() {
                     let mut r = row().child(inspector_label(cx, p.display().to_string()));
                     for n in [15, 40, 70, 100] {
@@ -235,7 +201,16 @@ impl Studio {
     }
 
     pub(super) fn repaint_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        if self.form.mode == Mode::Repaint {
+        if self.form.mode != Mode::Repaint {
+            return prompt;
+        }
+        let has_source = self.form.workflow.source.is_some();
+        let still_source = self
+            .form
+            .mode
+            .supports_outpaint(self.form.workflow.source.as_deref());
+        let has_mask = self.form.workflow.mask.is_some() || self.mask_editor.unsaved;
+        if still_source {
             prompt = prompt.child(btn(
                 "outpaint",
                 tr!("ui.outpaint"),
@@ -246,6 +221,17 @@ impl Studio {
                     cx.notify();
                 },
             ));
+        } else {
+            prompt = prompt
+                .child(disabled_btn(
+                    "outpaint",
+                    tr!("ui.outpaint"),
+                    tr!("ui.outpaint_still_only"),
+                    cx,
+                ))
+                .child(inline_hint(cx, tr!("ui.outpaint_still_only")));
+        }
+        if has_mask {
             prompt = prompt.child(btn(
                 "facefix",
                 tr!("ui.facefix"),
@@ -256,25 +242,46 @@ impl Studio {
                     cx.notify()
                 },
             ));
-            let mut r = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("ui.denoise")));
-            for n in [25, 50, 75, 85, 100] {
-                r = r.child(btn(
-                    format!("denoise-{n}"),
-                    format!("{n}%"),
-                    self.form.workflow.denoise == n,
+        } else {
+            prompt = prompt
+                .child(disabled_btn(
+                    "facefix",
+                    tr!("ui.facefix"),
+                    tr!("ui.facefix_needs_mask"),
                     cx,
-                    move |u, _, cx| {
-                        u.form.workflow.denoise = n;
-                        cx.notify()
-                    },
-                ));
-            }
-            prompt = prompt.child(r);
-            let mut auto = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("mask.tools")));
+                ))
+                .child(inline_hint(cx, tr!("ui.facefix_needs_mask")));
+        }
+        let mut r = row()
+            .flex_wrap()
+            .child(inspector_label(cx, tr!("ui.denoise")));
+        for n in [25, 50, 75, 85, 100] {
+            r = r.child(btn(
+                format!("denoise-{n}"),
+                format!("{n}%"),
+                self.form.workflow.denoise == n,
+                cx,
+                move |u, _, cx| {
+                    u.form.workflow.denoise = n;
+                    cx.notify()
+                },
+            ));
+        }
+        prompt = prompt.child(r);
+        self.repaint_mask_tools(prompt, has_source, still_source, cx)
+    }
+
+    fn repaint_mask_tools(
+        &self,
+        mut prompt: Div,
+        has_source: bool,
+        still_source: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut auto = row()
+            .flex_wrap()
+            .child(inspector_label(cx, tr!("mask.tools")));
+        if has_source {
             auto = auto
                 .child(btn(
                     "detect-face-mask",
@@ -289,14 +296,39 @@ impl Studio {
                     false,
                     cx,
                     |u, _, cx| u.detect_subject_mask(false, cx),
-                ))
-                .child(btn(
-                    "outpaint-mask",
-                    tr!("mask.outpaint_border"),
-                    false,
-                    cx,
-                    |u, _, cx| u.generate_outpaint_mask(cx),
                 ));
+        } else {
+            auto = auto
+                .child(disabled_btn(
+                    "detect-face-mask",
+                    tr!("mask.auto_face"),
+                    tr!("ui.mask_needs_source"),
+                    cx,
+                ))
+                .child(disabled_btn(
+                    "detect-person-mask",
+                    tr!("mask.auto_person"),
+                    tr!("ui.mask_needs_source"),
+                    cx,
+                ));
+        }
+        if !has_source || still_source {
+            auto = auto.child(btn(
+                "outpaint-mask",
+                tr!("mask.outpaint_border"),
+                false,
+                cx,
+                |u, _, cx| u.generate_outpaint_mask(cx),
+            ));
+        } else {
+            auto = auto.child(disabled_btn(
+                "outpaint-mask",
+                tr!("mask.outpaint_border"),
+                tr!("ui.outpaint_still_only"),
+                cx,
+            ));
+        }
+        if has_source {
             auto = auto.child(btn(
                 "mask-brush",
                 tr!("ui.mask_brush"),
@@ -304,21 +336,32 @@ impl Studio {
                 cx,
                 |u, _, cx| u.toggle_mask_editor(cx),
             ));
-            prompt = prompt.child(auto);
-            if self.form.workflow.mask.is_some() {
-                prompt = prompt.child(btn(
-                    "clear-mask",
-                    tr!("ui.clear_mask"),
-                    false,
-                    cx,
-                    |u, _, cx| {
-                        u.after_mask_close(cx, |u, cx| {
-                            u.form.workflow.mask = None;
-                            cx.notify();
-                        });
-                    },
-                ));
-            }
+        } else {
+            auto = auto.child(disabled_btn(
+                "mask-brush",
+                tr!("ui.mask_brush"),
+                tr!("ui.mask_needs_source"),
+                cx,
+            ));
+        }
+        prompt = prompt.child(auto);
+        if !has_source {
+            prompt = prompt.child(inline_hint(cx, tr!("ui.mask_needs_source")));
+        }
+        if self.form.workflow.mask.is_some() {
+            prompt = prompt.child(btn(
+                "clear-mask",
+                tr!("ui.clear_mask"),
+                false,
+                cx,
+                |u, _, cx| {
+                    u.after_mask_close(cx, |u, cx| {
+                        u.form.workflow.mask = None;
+                        u.form.workflow.facefix = false;
+                        cx.notify();
+                    });
+                },
+            ));
         }
         prompt
     }
@@ -379,128 +422,35 @@ impl Studio {
                         },
                     )),
             );
+            let has_pins = !self.form.pins.read(cx).value().trim().is_empty();
             let mut opts = row()
                 .flex_wrap()
                 .child(inspector_label(cx, tr!("ui.pin_release")));
             for n in [0, 50, 85, 90, 100] {
-                opts = opts.child(btn(
-                    format!("pin-until-{n}"),
-                    format!("{n}%"),
-                    self.form.workflow.keyframe_until == n,
-                    cx,
-                    move |u, _, cx| {
-                        u.form.workflow.keyframe_until = n;
-                        cx.notify()
-                    },
-                ));
+                if has_pins {
+                    opts = opts.child(btn(
+                        format!("pin-until-{n}"),
+                        format!("{n}%"),
+                        self.form.workflow.keyframe_until == n,
+                        cx,
+                        move |u, _, cx| {
+                            u.form.workflow.keyframe_until = n;
+                            cx.notify()
+                        },
+                    ));
+                } else {
+                    opts = opts.child(disabled_btn(
+                        format!("pin-until-{n}"),
+                        format!("{n}%"),
+                        tr!("ui.pin_release_needs_pins"),
+                        cx,
+                    ));
+                }
             }
             prompt = prompt.child(opts);
-        }
-        prompt
-    }
-
-    pub(super) fn sr_params_controls(&self, mut prompt: Div, cx: &Context<Self>) -> Div {
-        let sr_mode = self.sr_mode();
-        if sr_mode == Some(Mode::RelayVSR) {
-            let mut presets = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("ui.keyframe_interval")));
-            for n in [1, 7, 15, 31] {
-                presets = presets.child(btn(
-                    format!("relay-{n}"),
-                    tr!("ui.frames_unit", @n = n),
-                    self.form.workflow.relay_interval == n,
-                    cx,
-                    move |u, _, cx| {
-                        u.form.workflow.relay_interval = n;
-                        cx.notify()
-                    },
-                ));
+            if !has_pins {
+                prompt = prompt.child(inline_hint(cx, tr!("ui.pin_release_needs_pins")));
             }
-            let mut detail = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("ui.residual_detail")));
-            for n in [0, 50, 85, 100] {
-                detail = detail.child(btn(
-                    format!("detail-{n}"),
-                    format!("{n}%"),
-                    self.form.workflow.relay_detail == n,
-                    cx,
-                    move |u, _, cx| {
-                        u.form.workflow.relay_detail = n;
-                        cx.notify()
-                    },
-                ));
-            }
-            prompt = prompt.child(presets).child(detail).child(num(
-                cx,
-                tr!("ui.upscale_seed"),
-                &self.form.seed,
-            ));
-        } else if sr_mode == Some(Mode::SeedVR2) {
-            let mut windows = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("ui.temporal_window")));
-            for n in [1, 5, 9, 13] {
-                windows = windows.child(btn(
-                    format!("srw-{n}"),
-                    n.to_string(),
-                    self.form.workflow.sr_window == n,
-                    cx,
-                    move |u, _, cx| {
-                        u.form.workflow.sr_window = n;
-                        cx.notify()
-                    },
-                ));
-            }
-            let mut tiles = row()
-                .flex_wrap()
-                .child(inspector_label(cx, tr!("ui.tiles")));
-            for (n, k) in [(128, 16), (256, 32), (512, 64)] {
-                tiles = tiles.child(btn(
-                    format!("srt-{n}"),
-                    format!("{n}/{k}"),
-                    self.form.workflow.tile_size == n,
-                    cx,
-                    move |u, _, cx| {
-                        u.form.workflow.tile_size = n;
-                        u.form.workflow.tile_overlap = k;
-                        cx.notify()
-                    },
-                ));
-            }
-            prompt = prompt.child(windows).child(tiles).child(num(
-                cx,
-                tr!("ui.upscale_seed"),
-                &self.form.seed,
-            ));
-            prompt = prompt.child(
-                row()
-                    .child(btn(
-                        "seed-quant",
-                        if self.form.workflow.seed_fp16 {
-                            tr!("ui.fp16")
-                        } else {
-                            tr!("ui.int8")
-                        },
-                        true,
-                        cx,
-                        |u, _, cx| {
-                            u.form.workflow.seed_fp16 = !u.form.workflow.seed_fp16;
-                            cx.notify()
-                        },
-                    ))
-                    .child(btn(
-                        "seed-color",
-                        tr!("ui.color_correction"),
-                        !self.form.workflow.no_color_correct,
-                        cx,
-                        |u, _, cx| {
-                            u.form.workflow.no_color_correct = !u.form.workflow.no_color_correct;
-                            cx.notify()
-                        },
-                    )),
-            );
         }
         prompt
     }
@@ -510,30 +460,39 @@ impl Studio {
             self.form.mode,
             Mode::Reference | Mode::Image | Mode::RefModBake | Mode::ViggleSwap | Mode::Repaint
         ) {
+            let max_refs = self.form.mode.max_references();
+            let at_limit = self.form.refs.len() >= max_refs;
+            let add_control = if at_limit {
+                disabled_btn(
+                    "add-ref",
+                    tr!("ui.add_refs"),
+                    tr!("ui.refs_at_limit", @max = max_refs),
+                    cx,
+                )
+                .into_any_element()
+            } else {
+                btn("add-ref", tr!("ui.add_refs"), false, cx, |u, w, cx| {
+                    u.choose(Slot::References, w, cx)
+                })
+                .into_any_element()
+            };
             prompt = prompt.child(
-                row()
-                    .items_start()
-                    .child(btn("add-ref", tr!("ui.add_refs"), false, cx, |u, w, cx| {
-                        u.choose(Slot::References, w, cx)
-                    }))
-                    .child(
-                        label(
-                            cx,
-                            if self.form.mode == Mode::Image {
-                                tr!("ui.optional_images")
-                            } else {
-                                if self.form.mode == Mode::Repaint {
-                                    tr!("ui.repaint_refs")
-                                } else if self.form.mode == Mode::ViggleSwap {
-                                    tr!("ui.viggle_refs")
-                                } else {
-                                    tr!("ui.numbered_refs")
-                                }
-                            },
-                        )
-                        .flex_1()
-                        .min_w_0(),
-                    ),
+                row().items_start().child(add_control).child(
+                    label(
+                        cx,
+                        if self.form.mode == Mode::Image {
+                            tr!("ui.optional_images")
+                        } else if self.form.mode == Mode::Repaint {
+                            tr!("ui.repaint_refs")
+                        } else if self.form.mode == Mode::ViggleSwap {
+                            tr!("ui.viggle_refs")
+                        } else {
+                            tr!("ui.numbered_refs")
+                        },
+                    )
+                    .flex_1()
+                    .min_w_0(),
+                ),
             );
             for (i, p) in self.form.refs.iter().enumerate() {
                 prompt = prompt.child(

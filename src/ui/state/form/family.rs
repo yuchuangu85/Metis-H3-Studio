@@ -71,10 +71,11 @@ impl Studio {
         self.form.seed = field(r.seed, w, cx);
         self.form.ltx_negative = field(&r.advanced.negative_prompt, w, cx);
         if r.advanced.duration_seconds.is_none() {
-            self.form.seconds = field(5, w, cx);
+            self.set_seconds_value(5, w, cx);
+            let items = Self::duration_options(r.family, r.mode, &r.advanced);
             self.form.duration_select.update(cx, |state, cx| {
-                state.set_items(Self::duration_options(r.family), w, cx);
-                state.set_selected_value(&"custom".to_owned(), w, cx);
+                state.set_items(items, w, cx);
+                state.set_selected_value(&"5".to_owned(), w, cx);
             });
         }
         self.apply_form_request(r, w, cx);
@@ -83,12 +84,25 @@ impl Studio {
         cx.notify()
     }
 
-    pub(super) fn sync_duration(&mut self, seconds: u32, w: &mut Window, cx: &mut Context<Self>) {
-        self.form.custom_duration = !crate::timed::DURATIONS.contains(&seconds);
-        self.form.seconds = field(seconds, w, cx);
+    pub(in crate::ui::state) fn sync_duration(
+        &mut self,
+        seconds: u32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let max_preset = self
+            .form
+            .family
+            .max_preset_duration_seconds(self.form.mode, &self.form.workflow);
+        let in_presets = crate::timed::DURATIONS.contains(&seconds)
+            && max_preset.is_none_or(|max| seconds <= max);
+        self.form.custom_duration = !in_presets;
+        self.set_seconds_value(seconds, w, cx);
         let family = self.form.family;
+        let mode = self.form.mode;
+        let items = Self::duration_options(family, mode, &self.form.workflow);
         self.form.duration_select.update(cx, |state, cx| {
-            state.set_items(Self::duration_options(family), w, cx);
+            state.set_items(items, w, cx);
             let value = if self.form.custom_duration {
                 "custom".to_owned()
             } else {
@@ -125,9 +139,6 @@ impl Studio {
             state.set_selected_value(&r.advanced.post_upscale, w, cx);
         });
         self.form.custom_duration = false;
-        if let Some(seconds) = r.advanced.duration_seconds {
-            self.sync_duration(seconds, w, cx);
-        }
         self.form.pins = field(&r.advanced.pins, w, cx);
         self.form.window_frames = field(r.advanced.window, w, cx);
         self.form.overlap = field(r.advanced.overlap, w, cx);
@@ -140,15 +151,21 @@ impl Studio {
         self.set_canvas_size(r.width, r.height, w, cx);
         let timed = r.family.supports_duration(r.mode) && r.advanced.duration_seconds.is_some();
         let selected = self.matching_resolution_preset(r.width, r.height, timed);
+        let res_items = Self::resolution_options(r.family, r.mode, self.form.first_frame_size);
         self.form.resolution_select.update(cx, |state, cx| {
-            state.set_items(Self::resolution_options(r.family, r.mode), w, cx);
+            state.set_items(res_items, w, cx);
             state.set_selected_value(&selected, w, cx);
         });
         self.form.steps = field(r.steps, w, cx);
         self.form.workflow = r.advanced;
+        if let Some(seconds) = self.form.workflow.duration_seconds {
+            self.sync_duration(seconds, w, cx);
+        }
+        self.form.detected_seed_fp16 = None;
         self.sync_recipe(w, cx);
         self.form.sync_steps(r.steps, w, cx);
-        self.form.frames = field(r.frames, w, cx);
+        self.set_frames_value(r.frames, w, cx);
+        self.probe_seedvr2_weights(cx);
     }
 
     fn check_family_setup(&mut self, family: ModelFamily) {
