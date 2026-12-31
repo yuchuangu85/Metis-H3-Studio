@@ -2,6 +2,8 @@
 # Install the external Python/MLX runners for Wan 2.2 and HunyuanVideo 1.5
 # and point Metis H3 Studio's settings.json at them.
 # Models are NOT downloaded here: use the Wan 2.2 / HunyuanVideo pages in the app.
+# HunyuanVideo's optional PocketAI Q8 package is gated and self-contained; install it
+# manually as described in docs/wan22_hunyuan_video.md.
 set -euo pipefail
 
 which="${1:-all}"
@@ -66,4 +68,3 @@ with open(settings, 'w') as f:
 print('Updated runner paths in', settings)
 PY
 echo "Runners ready. Restart Metis H3 Studio if it is open; models still need downloading from the Wan 2.2 / HunyuanVideo pages."
-

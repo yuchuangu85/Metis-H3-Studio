@@ -1,5 +1,4 @@
 use super::*;
-use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::FluentBuilder};
 
 #[derive(Clone)]
 pub(super) enum ModelDeleteTarget {
@@ -174,6 +173,7 @@ impl Studio {
             let _ = this.update(cx, move |u, cx| {
                 u.models.deleting_model = false;
                 if let Some(result) = result {
+                    u.models.refresh_patch = true;
                     match result {
                         Ok(()) => {
                             u.after_model_deleted(&target_for_update, cx);
@@ -192,7 +192,6 @@ impl Studio {
     }
 
     fn after_model_deleted(&mut self, target: &ModelDeleteTarget, cx: &mut Context<Self>) {
-        self.models.refresh_patch = true;
         match target {
             ModelDeleteTarget::Weight { .. }
             | ModelDeleteTarget::Pih3Dwd { .. }
@@ -260,6 +259,12 @@ impl Studio {
 }
 
 impl Studio {
+    fn notify_download_ready(&mut self) {
+        // The live plan may have found files installed outside Studio since the last scan.
+        self.models.refresh_patch = true;
+        self.notify_notice(tr!("ui.download_ready"));
+    }
+
     /// Download the pinned Wan or HunyuanVideo pack into its fixed model directory.
     pub(super) fn download_external_model(
         &mut self,
@@ -286,7 +291,7 @@ impl Studio {
         match crate::download::plan_ltx_model(&self.settings.models, &model) {
             Ok(v) if v.is_empty() => {
                 self.apply_external_model_path(family, target.clone(), cx);
-                self.notify_notice(tr!("ui.download_ready"));
+                self.notify_download_ready();
             }
             Ok(v) => {
                 self.models.download_review = None;
@@ -322,7 +327,7 @@ impl Studio {
             return;
         };
         match crate::download::plan_entries(&self.settings.models, &model.files) {
-            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) if v.is_empty() => self.notify_download_ready(),
             Ok(v) => {
                 self.models.download_review = None;
                 match self.models.downloads.start(self.settings.models.clone(), v) {
@@ -341,10 +346,6 @@ impl Studio {
             Err(e) => self.notify_error(e),
         }
         cx.notify()
-    }
-    /// Display-only pack hint; never spawns a checksum process during render.
-    pub(super) fn active_ltx_pack(&self) -> Option<crate::download::LtxModel> {
-        crate::download::resolve_ltx_pack(&self.settings.models, &self.settings.ltx.model, false)
     }
     pub(super) fn download_ltx_file(&mut self, name: &str, cx: &mut Context<Self>) {
         let Some(pack) = crate::download::resolve_ltx_pack(
@@ -374,7 +375,7 @@ impl Studio {
             self.settings.models.clone()
         };
         match crate::download::plan_entries(&root, &[entry]) {
-            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) if v.is_empty() => self.notify_download_ready(),
             Ok(v) => {
                 self.models.download_review = None;
                 match self.models.downloads.start(root, v) {
@@ -401,7 +402,7 @@ impl Studio {
         match crate::download::plan_ltx_model(&self.settings.models, &model) {
             Ok(v) if v.is_empty() => {
                 self.apply_ltx_model_path(&model, target_dir, cx);
-                self.notify_notice(tr!("ui.download_ready"));
+                self.notify_download_ready();
             }
             Ok(v) => {
                 self.models.download_review = None;
@@ -448,7 +449,7 @@ impl Studio {
         let mode = model.mode;
         match crate::download::plan_model(&self.settings.models, &model) {
             Ok(v) if v.is_empty() => {
-                self.notify_notice(tr!("ui.download_ready"));
+                self.notify_download_ready();
                 if self.form.mode == mode || self.form.workflow.post_upscale == Some(mode) {
                     self.form.workflow.weights =
                         Some(self.settings.models.join("mlx").join(&model.id));
@@ -474,7 +475,7 @@ impl Studio {
     }
     pub(in crate::ui::view) fn download_weight(&mut self, path: &str, cx: &mut Context<Self>) {
         match crate::download::plan_path(&self.settings.models, path) {
-            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+            Ok(v) if v.is_empty() => self.notify_download_ready(),
             Ok(v) => {
                 self.models.download_review = None;
                 if let Err(e) = self.models.downloads.start(self.settings.models.clone(), v) {
@@ -486,222 +487,13 @@ impl Studio {
         cx.notify()
     }
     pub(in crate::ui::view) fn review_download(&mut self, cx: &mut Context<Self>) {
-        match crate::download::plan(
-            &self.settings.models,
-            &Request {
-                mode: self.form.mode,
-                fast: self.form.fast,
-                advanced: self.form.workflow.clone(),
-                references: self.form.refs.clone(),
-                ..Default::default()
-            },
-        ) {
-            Ok(v) if v.is_empty() => self.notify_notice(tr!("ui.download_ready")),
+        match crate::download::plan(&self.settings.models, &self.model_requirements()) {
+            Ok(v) if v.is_empty() => self.notify_download_ready(),
             Ok(v) => {
                 self.models.download_review = Some((self.settings.models.clone(), v));
             }
             Err(e) => self.notify_error(e),
         }
         cx.notify()
-    }
-    pub(super) fn download_panel(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        let state = self.models.downloads.snapshot();
-        let active = state.active;
-        let paused = state.paused;
-        let msg = state.text;
-        let mut body = div().px(px(14.)).py(px(12.)).flex().flex_col().gap(px(9.));
-        if active {
-            body = body.child(
-                row()
-                    .flex_wrap()
-                    .child(btn(
-                        "pause-download",
-                        tr!("ui.pause_download"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            u.models.downloads.pause();
-                            cx.notify()
-                        },
-                    ))
-                    .child(btn(
-                        "cancel-download",
-                        tr!("common.cancel"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            u.models.downloads.cancel();
-                            cx.notify()
-                        },
-                    )),
-            );
-        } else if paused {
-            body = body.child(
-                row()
-                    .flex_wrap()
-                    .child(btn(
-                        "resume-download",
-                        tr!("ui.resume_download"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            if let Err(e) = u.models.downloads.resume() {
-                                u.notify_error(e);
-                            }
-                            cx.notify()
-                        },
-                    ))
-                    .child(btn(
-                        "cancel-download",
-                        tr!("common.cancel"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            u.models.downloads.cancel();
-                            cx.notify()
-                        },
-                    )),
-            );
-        } else if let Some((root, items)) = &self.models.download_review {
-            let root = root.clone();
-            let items = items.clone();
-            let size = items.iter().map(|e| e.bytes).sum::<u64>();
-            body = body.child(label(
-                cx,
-                tr!(
-                    "ui.download_review",
-                    root.display(),
-                    items.len(),
-                    format!("{:.2}", size as f64 / 1e9)
-                ),
-            ));
-            let mut preview = div()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .p(px(8.))
-                .flex()
-                .flex_col()
-                .gap(px(3.));
-            for e in &items {
-                preview = preview.child(label(cx, e.path.clone()));
-            }
-            body = body.child(preview);
-            let has_viggle = items
-                .iter()
-                .any(|e| e.path == backend::VIGGLE || e.path == backend::VIGGLE_EDIT);
-            body = body.child(
-                row()
-                    .flex_wrap()
-                    .when(has_viggle, |r| {
-                        r.child(btn(
-                            "viggle-license",
-                            tr!("ui.viggle_license"),
-                            false,
-                            cx,
-                            |_, _, _| {
-                                if let Ok(mut c) = Command::new("/usr/bin/open")
-                                    .arg("https://huggingface.co/Viggle/Viggle-Remake")
-                                    .spawn()
-                                {
-                                    std::thread::spawn(move || c.wait());
-                                }
-                            },
-                        ))
-                    })
-                    .child(btn(
-                        "download-license",
-                        tr!("ui.model_license"),
-                        false,
-                        cx,
-                        |_, _, _| {
-                            if let Ok(mut c) = Command::new("/usr/bin/open")
-                                .arg(
-                                    "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
-                                )
-                                .spawn()
-                            {
-                                std::thread::spawn(move || c.wait());
-                            }
-                        },
-                    ))
-                    .child(primary_btn(
-                        "confirm-download",
-                        tr!("ui.confirm_download"),
-                        cx,
-                        move |u, _, cx| {
-                            u.models.download_review = None;
-                            if let Err(e) = u.models.downloads.start(root.clone(), items.clone()) {
-                                u.notify_error(e);
-                            }
-                            cx.notify()
-                        },
-                    ))
-                    .child(btn(
-                        "skip-download",
-                        tr!("ui.back"),
-                        false,
-                        cx,
-                        |u, _, cx| {
-                            u.models.download_review = None;
-                            cx.notify()
-                        },
-                    )),
-            );
-        }
-        let profile = match self.form.mode {
-            Mode::TextVideo | Mode::FirstLast | Mode::LongClip if self.form.fast => Some("fasth3"),
-            Mode::TextVideo if !self.form.fast => Some("h3"),
-            Mode::ViggleSwap if self.form.workflow.viggle_edit => Some("edit"),
-            Mode::ViggleSwap => Some("swap"),
-            _ => None,
-        };
-        if !active
-            && !paused
-            && !self.models.verifying_weights
-            && let Some(profile) = profile
-        {
-            body = body.child(btn(
-                "verify-production",
-                tr!("ui.verify_weights", @profile = profile),
-                false,
-                cx,
-                move |u, _, cx| u.verify_weights(profile, cx),
-            ));
-        }
-        if self.models.verifying_weights
-            && let Some(profile) = profile
-        {
-            body = body.child(label(
-                cx,
-                tr!(
-                    "state.verifying",
-                    @profile = profile,
-                    self.settings.models.display()
-                ),
-            ));
-        } else if let Some(result) = &self.models.verify_result {
-            body = body.child(label(cx, result.clone()));
-        }
-        if !msg.is_empty() {
-            body = body.child(label(cx, msg))
-        };
-        settings_panel(cx)
-            .child(
-                div()
-                    .px(px(14.))
-                    .py(px(13.))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(settings_header(
-                        cx,
-                        IconName::Download,
-                        tr!("ui.download_status"),
-                        tr!("ui.download_status_help"),
-                    )),
-            )
-            .child(body)
     }
 }

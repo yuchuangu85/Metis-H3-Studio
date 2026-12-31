@@ -6,7 +6,7 @@ use crate::storage::lock;
 use chrono::{DateTime, Local};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -24,11 +24,10 @@ mod tests;
 mod validate;
 mod worker;
 
-use delete::recover_delete;
 pub use job::{Job, Status};
 use job::{STATUS_ORDER, status_index};
 pub(crate) use list::QueueSnapshot;
-use store::{recover_published, save};
+use store::save;
 use validate::generated_video;
 use worker::worker;
 
@@ -38,17 +37,44 @@ fn date_time_id(at: DateTime<Local>) -> String {
 
 type Build = fn(&Settings, &Request, &Path) -> Result<Command, String>;
 struct State {
-    jobs: Vec<Job>,
+    jobs: Vec<Arc<Job>>,
+    // FIFO: earlier slots are finished. The worker either owns this slot
+    // (Running) or will scan from here when it next wakes.
+    cursor: usize,
     cancel: Option<String>,
     stop: bool,
     fault: Option<String>,
 }
+struct QueueLock(File);
+
+impl QueueLock {
+    fn acquire(dir: &Path) -> Result<Self, String> {
+        let guard = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("queue.lock"))
+            .map_err(err)?;
+        guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
+        Ok(Self(guard))
+    }
+}
+
+impl Drop for QueueLock {
+    fn drop(&mut self) {
+        // Also runs if restore or thread startup fails before an Owner exists.
+        // Closing alone can leave the lock held by a concurrent spawn until exec.
+        let _ = self.0.unlock();
+    }
+}
+
 struct Shared {
     dir: PathBuf,
     state: Mutex<State>,
     wake: Condvar,
     changes: Changes,
-    _lock: File,
+    _lock: QueueLock,
     build: Build,
 }
 struct Owner {
@@ -74,9 +100,6 @@ impl Owner {
 impl Drop for Owner {
     fn drop(&mut self) {
         self.stop();
-        // Release our open-file-description lock after joining the worker; do not
-        // rely on close timing if a concurrent spawn temporarily inherited the fd.
-        let _ = self.shared._lock.unlock();
     }
 }
 impl Queue {
@@ -93,30 +116,13 @@ impl Queue {
     }
     fn start(dir: PathBuf, home: &Path, build: Build) -> Result<(Self, Settings, String), String> {
         fs::create_dir_all(&dir).map_err(err)?;
-        let guard = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join("queue.lock"))
-            .map_err(err)?;
-        guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
-        let mut jobs: Vec<Job> =
-            crate::storage::read_json(&dir.join("queue.json"))?.unwrap_or_default();
-        recover_delete(&dir, &jobs)?;
-        let (settings, warning) = store::startup_settings(home, &dir, &mut jobs)?;
-        recover_published(&mut jobs);
-        for j in &mut jobs {
-            if j.status == Status::Running {
-                j.status = Status::Interrupted;
-                j.output = None;
-                j.message = tr!("queue.interrupted").into()
-            }
-        }
+        let guard = QueueLock::acquire(&dir)?;
+        let (jobs, settings, warning) = store::restore(&dir, home)?;
         let sh = Arc::new(Shared {
             dir,
             state: Mutex::new(State {
                 jobs,
+                cursor: 0,
                 cancel: None,
                 stop: false,
                 fault: None,
@@ -126,7 +132,6 @@ impl Queue {
             wake: Condvar::new(),
             changes: Changes::default(),
         });
-        save(&sh, &lock(&sh.state).jobs)?;
         let w = sh.clone();
         let h = thread::Builder::new()
             .name("metis-render".into())
@@ -176,8 +181,16 @@ impl Queue {
         }
         let old = s.jobs.len();
         let base = date_time_id(Local::now());
+        // Serial numbers only increase within this batch. Scan the history
+        // just once for pre-existing IDs from the same second.
+        let reserved: HashSet<_> = s
+            .jobs
+            .iter()
+            .filter(|job| job.id.starts_with(&base))
+            .map(|job| job.id.clone())
+            .collect();
         let mut serial = 1u32;
-        let mut ids = Vec::new();
+        let mut ids = Vec::with_capacity(requests.len());
         for request in requests {
             let id = loop {
                 let candidate = if serial == 1 {
@@ -190,13 +203,13 @@ impl Queue {
                     "metis-{candidate}.{}",
                     backend::extension(&request)
                 ));
-                if s.jobs.iter().any(|j| j.id == candidate) || output.exists() {
+                if reserved.contains(&candidate) || output.exists() {
                     continue;
                 }
                 break candidate;
             };
             ids.push(id.clone());
-            s.jobs.push(Job {
+            s.jobs.push(Arc::new(Job {
                 id,
                 settings: settings.clone(),
                 request: Arc::new(request),
@@ -204,7 +217,7 @@ impl Queue {
                 message: tr!("queue.waiting").into(),
                 output: None,
                 elapsed_ms: None,
-            });
+            }));
         }
         if let Err(e) = save(sh, &s.jobs) {
             s.jobs.truncate(old);
@@ -223,7 +236,7 @@ impl Queue {
             .jobs
             .iter()
             .rev()
-            .cloned()
+            .map(|j| j.as_ref().clone())
             .collect()
     }
     pub fn cancel(&self, id: &str) -> Result<(), String> {
@@ -237,8 +250,9 @@ impl Queue {
         match s.jobs[idx].status {
             Status::Queued => {
                 let old = s.jobs[idx].clone();
-                s.jobs[idx].status = Status::Cancelled;
-                s.jobs[idx].message = tr!("queue.cancelled_waiting").into();
+                let job = Arc::make_mut(&mut s.jobs[idx]);
+                job.status = Status::Cancelled;
+                job.message = tr!("queue.cancelled_waiting").into();
                 if let Err(e) = save(sh, &s.jobs) {
                     s.jobs[idx] = old;
                     return Err(e);

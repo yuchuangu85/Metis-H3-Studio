@@ -1,4 +1,4 @@
-//! Request validation and cross-workflow policy checks.
+//! H3 request validation and cross-workflow policy checks.
 use crate::{
     backend::{self, bake_sources, file, flag},
     model::{Mode, Request},
@@ -6,15 +6,28 @@ use crate::{
     tools::{input, local_tool, mask, source},
 };
 
-pub(crate) fn validate(r: &Request) -> Result<(), String> {
-    match r.family {
-        crate::model::ModelFamily::LtxVideo => return crate::ltx::validate(r),
-        crate::model::ModelFamily::Wan22 => return crate::wan::validate(r),
-        crate::model::ModelFamily::HunyuanVideo15 => return crate::hunyuan::validate(r),
-        crate::model::ModelFamily::H3 => {}
+pub(crate) fn validate_h3(r: &Request) -> Result<(), String> {
+    validate_timing(r)?;
+    match r.mode {
+        Mode::RefModBake => return validate_bake(r),
+        Mode::RefModVideo => validate_modules(r)?,
+        _ => {}
     }
-    let timed = r.advanced.duration_seconds.is_some();
-    if timed {
+    validate_mode_options(r)?;
+    if r.mode.workflow() {
+        check_workflow(r)?;
+    }
+    if r.mode.upscale() {
+        return Ok(());
+    }
+    validate_generation(r)?;
+    validate_sampling(r)?;
+    validate_references(r)?;
+    validate_loras(r)
+}
+
+fn validate_timing(r: &Request) -> Result<(), String> {
+    if r.advanced.duration_seconds.is_some() {
         validate_timed(r)?;
     } else if r.mode.supports_duration() || r.mode.supports_endpoints() {
         if !timeline::parse(&r.prompt)?.is_empty() {
@@ -24,55 +37,60 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
             return Err(tr!("longclip.03").into());
         }
     }
-    if r.mode == Mode::RefModBake {
-        if r.advanced.ref_strength > 100 {
-            return Err(tr!("backend.14").into());
-        }
-        let p = bake_sources(r);
-        if !(1..=r.mode.max_references()).contains(&p.len()) {
-            return Err(tr!("backend.15").into());
-        }
-        for path in p {
-            flag(path)?;
-            if !path.is_absolute() || !file(path) {
-                return Err(tr!("backend.16").into());
-            }
-        }
-        return Ok(());
+    Ok(())
+}
+
+fn validate_bake(r: &Request) -> Result<(), String> {
+    if r.advanced.ref_strength > 100 {
+        return Err(tr!("backend.14").into());
     }
-    if r.mode == Mode::RefModVideo {
-        let path = r
-            .advanced
-            .source
-            .as_deref()
-            .filter(|p| {
-                p.is_absolute() && file(p) && p.extension().is_some_and(|e| e == "safetensors")
-            })
-            .ok_or(tr!("backend.17"))?;
-        if r.advanced.extra_modules.len() > 8 {
-            return Err(tr!("backend.18").into());
-        }
-        let mut bytes = 0;
-        let mut active = 0;
-        for (f, n) in std::iter::once((path, r.advanced.ref_strength)).chain(
-            r.advanced
-                .extra_modules
-                .iter()
-                .map(|(p, n)| (p.as_path(), *n)),
-        ) {
-            if !f.is_absolute() || n > 100 {
-                return Err(tr!("backend.19").into());
-            }
-            bytes += f.metadata().map_err(|e| e.to_string())?.len();
-            if bytes > 256 << 20 {
-                return Err(tr!("backend.20").into());
-            }
-            active += crate::refmod::active_members(f, n)?;
-        }
-        if !(1..=16).contains(&active) {
-            return Err(tr!("backend.21").into());
+    let p = bake_sources(r);
+    if !(1..=r.mode.max_references()).contains(&p.len()) {
+        return Err(tr!("backend.15").into());
+    }
+    for path in p {
+        flag(path)?;
+        if !path.is_absolute() || !file(path) {
+            return Err(tr!("backend.16").into());
         }
     }
+    Ok(())
+}
+
+fn validate_modules(r: &Request) -> Result<(), String> {
+    let path = r
+        .advanced
+        .source
+        .as_deref()
+        .filter(|p| p.is_absolute() && file(p) && p.extension().is_some_and(|e| e == "safetensors"))
+        .ok_or(tr!("backend.17"))?;
+    if r.advanced.extra_modules.len() > 8 {
+        return Err(tr!("backend.18").into());
+    }
+    let mut bytes = 0;
+    let mut active = 0;
+    for (f, n) in std::iter::once((path, r.advanced.ref_strength)).chain(
+        r.advanced
+            .extra_modules
+            .iter()
+            .map(|(p, n)| (p.as_path(), *n)),
+    ) {
+        if !f.is_absolute() || n > 100 {
+            return Err(tr!("backend.19").into());
+        }
+        bytes += f.metadata().map_err(|e| e.to_string())?.len();
+        if bytes > 256 << 20 {
+            return Err(tr!("backend.20").into());
+        }
+        active += crate::refmod::active_members(f, n)?;
+    }
+    if !(1..=16).contains(&active) {
+        return Err(tr!("backend.21").into());
+    }
+    Ok(())
+}
+
+fn validate_mode_options(r: &Request) -> Result<(), String> {
     if r.mode == Mode::ViggleSwap
         && (r.steps != r.mode.default_steps() || r.fast || (r.lora_enabled && r.lora.is_some()))
     {
@@ -86,12 +104,11 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("backend.43").into());
     }
-    if r.mode.workflow() {
-        check_workflow(r)?;
-    }
-    if r.mode.upscale() {
-        return Ok(());
-    }
+    Ok(())
+}
+
+fn validate_generation(r: &Request) -> Result<(), String> {
+    let timed = r.advanced.duration_seconds.is_some();
     if r.prompt.trim().is_empty() || r.prompt.contains('\0') || r.prompt.len() > 65536 {
         return Err(tr!("backend.23").into());
     }
@@ -112,6 +129,11 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     {
         return Err(tr!("backend.26").into());
     }
+    Ok(())
+}
+
+fn validate_sampling(r: &Request) -> Result<(), String> {
+    let timed = r.advanced.duration_seconds.is_some();
     if r.fast && (!r.mode.supports_fast() || !Mode::step_enabled(r.steps, true))
         || (r.lora_enabled && r.lora.is_some() && !r.mode.supports_lora(r.fast))
     {
@@ -133,45 +155,61 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if r.advanced.attention == crate::model::AttentionMode::Veda && r.fast {
         return Err(tr!("backend.44").into());
     }
-    if r.advanced.pih3_dwd
-        && (!matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
-            || !matches!(r.steps, 2 | 4)
-            || r.fast
-            || r.advanced.fasth3_v2
-            || (r.lora_enabled && r.lora.is_some())
-            || !r.advanced.extra_loras.is_empty()
-            || r.advanced.draft_steps > 0
-            || r.advanced.sampler == crate::model::SamplerMode::Renoise
-            || r.advanced.attention == crate::model::AttentionMode::Veda
-            || r.advanced.sol_turbo
-            || r.advanced.joint_window
-            || r.advanced.duration_seconds.is_some_and(|s| s > 5)
-            || (!timed && r.frames > 124))
-    {
-        return Err(tr!("backend.27").into());
+    if r.advanced.pih3_dwd {
+        validate_pih3(r)?;
     }
-    if r.advanced.fasth3_v2
-        && (r.mode != Mode::TextVideo
-            || r.steps != 8
-            || r.fast
-            || r.advanced.pih3_dwd
-            || r.first.is_some()
-            || r.last.is_some()
-            || !r.references.is_empty()
-            || r.advanced.source.is_some()
-            || r.advanced.mask.is_some()
-            || (r.lora_enabled && r.lora.is_some())
-            || !r.advanced.extra_loras.is_empty()
-            || r.advanced.draft_steps > 0
-            || r.advanced.sampler == crate::model::SamplerMode::Renoise
-            || r.advanced.attention != crate::model::AttentionMode::Auto
-            || r.advanced.sol_turbo)
-    {
-        return Err(tr!("backend.27").into());
+    if r.advanced.fasth3_v2 {
+        validate_fasth3_v2(r)?;
     }
     if r.advanced.outpaint && r.mode != Mode::Repaint {
         return Err(tr!("backend.27").into());
     }
+    Ok(())
+}
+
+fn validate_pih3(r: &Request) -> Result<(), String> {
+    if !matches!(r.mode, Mode::TextVideo | Mode::FirstLast)
+        || !matches!(r.steps, 2 | 4)
+        || r.fast
+        || r.advanced.fasth3_v2
+        || (r.lora_enabled && r.lora.is_some())
+        || !r.advanced.extra_loras.is_empty()
+        || r.advanced.draft_steps > 0
+        || r.advanced.sampler == crate::model::SamplerMode::Renoise
+        || r.advanced.attention == crate::model::AttentionMode::Veda
+        || r.advanced.sol_turbo
+        || r.advanced.joint_window
+        || r.advanced.duration_seconds.is_some_and(|s| s > 5)
+        || (r.advanced.duration_seconds.is_none() && r.frames > 124)
+    {
+        return Err(tr!("backend.27").into());
+    }
+    Ok(())
+}
+
+fn validate_fasth3_v2(r: &Request) -> Result<(), String> {
+    if r.mode != Mode::TextVideo
+        || r.steps != 8
+        || r.fast
+        || r.advanced.pih3_dwd
+        || r.first.is_some()
+        || r.last.is_some()
+        || !r.references.is_empty()
+        || r.advanced.source.is_some()
+        || r.advanced.mask.is_some()
+        || (r.lora_enabled && r.lora.is_some())
+        || !r.advanced.extra_loras.is_empty()
+        || r.advanced.draft_steps > 0
+        || r.advanced.sampler == crate::model::SamplerMode::Renoise
+        || r.advanced.attention != crate::model::AttentionMode::Auto
+        || r.advanced.sol_turbo
+    {
+        return Err(tr!("backend.27").into());
+    }
+    Ok(())
+}
+
+fn validate_references(r: &Request) -> Result<(), String> {
     if r.mode == Mode::FirstLast && r.first.is_none() && r.last.is_none() {
         return Err(tr!("backend.28").into());
     }
@@ -209,6 +247,10 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     if images > max_images || r.references.len() > r.mode.max_references() {
         return Err(tr!("backend.35").into());
     }
+    Ok(())
+}
+
+fn validate_loras(r: &Request) -> Result<(), String> {
     if r.lora_enabled
         && let Some(p) = &r.lora
         && (!file(p) || p.extension().is_none_or(|e| e != "safetensors"))
@@ -236,6 +278,7 @@ pub(crate) fn validate(r: &Request) -> Result<(), String> {
     }
     Ok(())
 }
+
 fn check_workflow(r: &Request) -> Result<(), String> {
     if !(r.mode.upscale() && backend::image_output(r)) {
         local_tool("ffmpeg")?;
@@ -322,7 +365,7 @@ fn validate_timed(r: &Request) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Mode, Request, validate_h3 as validate};
     use serde_json::{Value, json};
     use std::{fs, path::Path};
 
@@ -351,20 +394,17 @@ mod tests {
     }
 
     #[test]
-    fn validation_dispatches_ltx_requests_to_the_ltx_grid() {
+    fn refmod_bake_accepts_legacy_source_without_generation_parameters() {
         let mut r = Request {
-            prompt: "test".into(),
-            width: 704,
-            height: 480,
-            frames: 121,
-            steps: 30,
-            family: crate::model::ModelFamily::LtxVideo,
+            mode: Mode::RefModBake,
+            steps: 0,
+            frames: 0,
             ..Default::default()
         };
+        r.advanced.source = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/Metis.png"));
         assert!(validate(&r).is_ok());
-        // The same frame count is off the MiniMax-H3 17n+5 grid.
-        r.family = crate::model::ModelFamily::H3;
-        assert!(validate(&r).is_err());
+        r.advanced.ref_strength = 101;
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.14"));
     }
 
     #[test]

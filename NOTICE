@@ -8,5 +8,6 @@ Third-party components and model weights remain under their own licenses;
 see README.md "License and third parties" and the notices bundled with the app.
 This includes the MiniMax-H3 weights, FastH3 patches/checkpoints, the 3D neural
 latent upscaler (Apache-2.0), Veda-Sparse, Viggle, LTX-Video, Wan 2.2/UMT5,
-HunyuanVideo 1.5, RelayVSR and SeedVR2, the external MLX runtime forks, and any
+HunyuanVideo 1.5, PocketAI weight conversions, RelayVSR and SeedVR2, the external
+MLX runtime forks, and any
 LoRA files used with the app.

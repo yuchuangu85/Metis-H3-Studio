@@ -1,25 +1,44 @@
-use crate::{model::Settings, tools::execute};
+use crate::{
+    backend,
+    model::{Mode, Request, Settings},
+    tools::execute,
+};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
+    net::Shutdown,
+    os::fd::{AsRawFd, OwnedFd},
     os::unix::{
-        fs::PermissionsExt,
+        fs::{MetadataExt, PermissionsExt},
         net::{UnixListener, UnixStream},
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
-        mpsc,
+        atomic::{AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
 };
 
 pub(crate) const SESSION_SOCK_ENV: &str = "METIS_SESSION_SOCK";
+pub(crate) const DIRECT_ENV: &str = "METIS_SESSION_DIRECT";
 static NEXT_SOCK_ID: AtomicU64 = AtomicU64::new(1);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
+// Only bound control traffic. Loading and generation can be silent for hours.
+const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) fn direct_only() -> bool {
+    ["METIS_DIT_PROFILE", DIRECT_ENV]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| v == "1"))
+}
+
+pub(crate) fn reuse_requested(settings: &Settings) -> bool {
+    settings.reuse_model || std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1")
+}
 
 /// Lazy, serial child in the workflow's existing cancellation process group,
 /// or a client connected to a queue-owned resident session via `METIS_SESSION_SOCK`.
@@ -31,18 +50,19 @@ pub(crate) struct EngineSession {
 
 struct Session {
     child: Child,
-    output: BufReader<ChildStdout>,
+    own_group: bool,
+    input: UnixStream,
+    output: BufReader<UnixStream>,
 }
 
 impl EngineSession {
     pub fn new(enabled: bool, settings: &Settings) -> Self {
-        let env_enabled = std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1");
         let socket = std::env::var_os(SESSION_SOCK_ENV)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
         Self {
             child: None,
-            enabled: (enabled && (settings.reuse_model || env_enabled)) || socket.is_some(),
+            enabled: (enabled && reuse_requested(settings)) || socket.is_some(),
             socket,
         }
     }
@@ -53,7 +73,7 @@ impl EngineSession {
         mut cmd: Command,
         stage: &str,
     ) -> Result<(), String> {
-        if !self.enabled {
+        if !self.enabled || direct_only() {
             return execute(&mut cmd, stage);
         }
         // An older engine can still receive its normal OS-native argv, including
@@ -73,11 +93,12 @@ impl EngineSession {
             self.child.take();
             return execute(&mut cmd, stage);
         }
-        if let Some(sock) = self.socket.clone() {
-            match request_over_socket(&sock, &args) {
+        if let Some(sock) = &self.socket {
+            match request_over_socket(sock, &args) {
                 Ok(()) => return Ok(()),
-                Err(SocketError::Connect) => {
-                    // Resident server is gone; fall back to local session/direct exec.
+                Err(SocketError::Connect(error)) => {
+                    // No bytes were sent, so a task-local session is still safe.
+                    log_fallback("connect", &error);
                     self.socket = None;
                 }
                 Err(SocketError::Engine(e)) => {
@@ -86,29 +107,42 @@ impl EngineSession {
             }
         }
         if self.child.is_none() {
-            self.child = Session::start(settings);
-            if self.child.is_none() {
-                self.enabled = false;
-                return execute(&mut cmd, stage);
-            }
+            self.child = Session::start(settings, false)
+                .inspect_err(|e| log_fallback("local engine", e))
+                .ok();
         }
         let Some(session) = self.child.as_mut() else {
             self.enabled = false;
             return execute(&mut cmd, stage);
         };
-        session
-            .request(&args, |line| print!("{line}"))
-            .map_err(|e| tr!("common.stage_error", @stage = stage, @detail = e))
+        // Never replay a submitted request; the engine may already have written output.
+        if let Err(e) = session.request(&args, |line| {
+            print!("{line}");
+            Ok(())
+        }) {
+            self.child.take();
+            return Err(tr!("common.stage_error", @stage = stage, @detail = e));
+        }
+        Ok(())
     }
+}
+
+// Diagnostics must not pollute batch stdout or include the prompt / command line.
+fn log_fallback(stage: &str, error: &io::Error) {
+    let _ = writeln!(
+        io::stderr().lock(),
+        "Metis H3 Studio: session fallback ({stage}): {error}"
+    );
 }
 
 #[derive(Debug)]
 enum SocketError {
-    Connect,
+    Connect(io::Error),
     Engine(std::io::Error),
 }
 
-fn write_frame(out: &mut impl Write, args: &[&str]) -> std::io::Result<()> {
+fn write_frame(out: &mut impl Write, args: &[&str]) -> io::Result<()> {
+    let mut out = BufWriter::new(out);
     out.write_all(&(args.len() as u32).to_le_bytes())?;
     for arg in args {
         out.write_all(&(arg.len() as u32).to_le_bytes())?;
@@ -146,312 +180,361 @@ fn read_frame(input: &mut impl Read) -> std::io::Result<Option<Vec<String>>> {
 }
 
 fn request_over_socket(sock: &Path, args: &[&str]) -> Result<(), SocketError> {
-    let mut stream = UnixStream::connect(sock).map_err(|_| SocketError::Connect)?;
+    let mut stream = UnixStream::connect(sock).map_err(SocketError::Connect)?;
+    stream
+        .set_write_timeout(Some(FRAME_TIMEOUT))
+        .map_err(SocketError::Engine)?;
     write_frame(&mut stream, args).map_err(SocketError::Engine)?;
-    let mut reader = BufReader::new(stream);
+    read_response(&mut BufReader::new(stream), |line| {
+        print!("{line}");
+        Ok(())
+    })
+    .map_err(SocketError::Engine)
+}
+
+fn read_response(
+    reader: &mut impl BufRead,
+    mut on_line: impl FnMut(&str) -> io::Result<()>,
+) -> io::Result<()> {
     let mut line = String::new();
     loop {
         line.clear();
-        if reader.read_line(&mut line).map_err(SocketError::Engine)? == 0 {
-            return Err(SocketError::Engine(std::io::Error::other(
-                "resident engine session closed",
-            )));
+        if reader.read_line(&mut line)? == 0 {
+            // Closing stdout does not imply exit. The session owner kills before waiting.
+            return Err(io::Error::other("local engine session closed"));
         }
         if line.trim_end() == "METIS_LOCAL_OK_V1" {
             return Ok(());
         }
         if let Some(detail) = line.strip_prefix("METIS_LOCAL_ERROR_V1 ") {
-            return Err(SocketError::Engine(std::io::Error::other(
-                detail.trim_end().to_owned(),
-            )));
+            return Err(io::Error::other(detail.trim_end().to_owned()));
         }
-        print!("{line}");
+        on_line(&line)?;
     }
+}
+
+// The engine keys its DiT and prompt caches by path. Follow symlinks and
+// detect both atomic replacements and in-place changes without reading GBs.
+#[derive(PartialEq, Eq)]
+struct FileIdentity {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl FileIdentity {
+    fn read(path: PathBuf) -> Option<Self> {
+        let meta = path.metadata().ok()?;
+        if !meta.is_file()
+            || meta.len() == 0
+            || meta.ino() == 0
+            || !path.is_absolute()
+            || path.to_str().is_none()
+        {
+            return None;
+        }
+        Some(Self {
+            path,
+            device: meta.dev(),
+            inode: meta.ino(),
+            length: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
+    }
+}
+
+fn session_files(s: &Settings, r: &Request) -> Option<Vec<FileIdentity>> {
+    // Timed shots keep the preflighted recipe even on a joint grid.
+    let mut paths = vec![s.engine.clone()];
+    paths.extend(
+        backend::components(s, r)
+            .into_iter()
+            .map(|name| s.models.join(name)),
+    );
+    // Timed and relay shots preserve the same active stack as engine_command.
+    paths.extend(backend::active_loras(r).into_iter().map(|(path, _)| path));
+    if r.mode == Mode::RefModVideo {
+        paths.push(r.advanced.source.clone()?);
+        paths.extend(
+            r.advanced
+                .extra_modules
+                .iter()
+                .map(|(path, _)| path.clone()),
+        );
+    }
+    if r.advanced.draft_steps > 0 && backend::latent_upscaler_supported() {
+        paths.extend(backend::latent_upscaler(&s.models));
+    }
+    paths.into_iter().map(FileIdentity::read).collect()
 }
 
 /// Queue-owned resident `mmh3 metis-local-session-v1` process shared across
 /// consecutive jobs (both direct `generate` runs and `--local-workflow`
 /// subprocesses via a private Unix domain socket).
 pub(crate) struct ResidentSession {
-    engine: PathBuf,
+    files: Vec<FileIdentity>,
     sock_path: PathBuf,
-    stop: Arc<AtomicBool>,
-    child_pid: Arc<AtomicI32>,
-    session: Arc<Mutex<Option<Session>>>,
+    // The proxy owns the child. Shutdown never waits on a lock held during I/O.
+    control: Arc<Mutex<Control>>,
     proxy: Option<JoinHandle<()>>,
 }
 
+struct Control {
+    stopping: bool,
+    client: Option<UnixStream>,
+    input: UnixStream,
+    output: UnixStream,
+}
+
 impl ResidentSession {
-    pub fn start(settings: &Settings) -> Option<Self> {
-        let session = Session::start(settings)?;
-        let pid = session.child.id() as i32;
+    pub fn prepare(slot: &mut Option<Self>, settings: &Settings, request: &Request) {
+        let Some(files) = session_files(settings, request) else {
+            *slot = None;
+            return;
+        };
+        if slot
+            .as_ref()
+            .is_some_and(|r| r.files == files && r.running())
+        {
+            return;
+        }
+        // Reap before spawning to avoid overlapping GPU allocations.
+        drop(slot.take());
+        *slot = Self::start(settings, files)
+            .inspect_err(|e| log_fallback("resident engine", e))
+            .ok();
+    }
+
+    fn start(settings: &Settings, files: Vec<FileIdentity>) -> io::Result<Self> {
+        let mut session = Session::start(settings, true)?;
+        let control = Arc::new(Mutex::new(Control {
+            stopping: false,
+            client: None,
+            input: session.input.try_clone()?,
+            output: session.output.get_ref().try_clone()?,
+        }));
         let id = NEXT_SOCK_ID.fetch_add(1, Ordering::Relaxed);
         let sock_path =
             std::env::temp_dir().join(format!("metis-session-{}-{id}.sock", std::process::id()));
-        let _ = fs::remove_file(&sock_path);
-        let listener = UnixListener::bind(&sock_path).ok()?;
-        let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
-        listener.set_nonblocking(true).ok()?;
-
-        let stop = Arc::new(AtomicBool::new(false));
-        let child_pid = Arc::new(AtomicI32::new(pid));
-        let shared = Arc::new(Mutex::new(Some(session)));
-
-        let stop_flag = stop.clone();
-        let shared_proxy = shared.clone();
-        let proxy = thread::spawn(move || {
-            while !stop_flag.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let Ok(Some(args)) = read_frame(&mut stream) else {
-                            continue;
-                        };
-                        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                        let mut guard = shared_proxy.lock().unwrap_or_else(|e| e.into_inner());
-                        let result = match guard.as_mut() {
-                            Some(sess) => sess.request(&refs, |line| {
-                                let _ = stream.write_all(line.as_bytes());
-                                let _ = stream.flush();
-                            }),
-                            None => Err(std::io::Error::other("resident session unavailable")),
-                        };
-                        match result {
-                            Ok(()) => {
-                                let _ = stream.write_all(b"METIS_LOCAL_OK_V1\n");
-                                let _ = stream.flush();
-                            }
-                            Err(e) => {
-                                guard.take();
-                                let msg = e.to_string().replace(['\r', '\n'], " ");
-                                let _ = writeln!(stream, "METIS_LOCAL_ERROR_V1 {msg}");
-                                let _ = stream.flush();
-                            }
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(25));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-
-        Some(Self {
-            engine: settings.engine.clone(),
+        let listener = UnixListener::bind(&sock_path)?;
+        let mut resident = Self {
+            files,
             sock_path,
-            stop,
-            child_pid,
-            session: shared,
-            proxy: Some(proxy),
-        })
+            control: control.clone(),
+            proxy: None,
+        };
+        fs::set_permissions(&resident.sock_path, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        resident.proxy =
+            Some(thread::Builder::new().spawn(move || serve(listener, &mut session, control))?);
+        Ok(resident)
     }
 
-    pub fn matches(&self, engine: &Path) -> bool {
-        self.engine == engine
-            && self
-                .session
+    fn running(&self) -> bool {
+        self.proxy.as_ref().is_some_and(|p| !p.is_finished())
+            && !self
+                .control
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .is_some()
+                .stopping
     }
 
     pub fn socket_path(&self) -> &Path {
         &self.sock_path
     }
 
-    pub fn kill_child(&self) {
-        let pid = self.child_pid.swap(0, Ordering::SeqCst);
-        if pid > 0 {
-            unsafe extern "C" {
-                fn kill(pid: i32, sig: i32) -> i32;
-            }
-            unsafe {
-                kill(-pid, 9);
-            }
+    fn kill_child(&self) {
+        let mut state = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        state.stopping = true;
+        // Interrupt blocked reads/writes. Only the owning proxy signals and reaps
+        // the process group, so a completed child cannot leave a stale PID here.
+        let _ = state.input.shutdown(Shutdown::Both);
+        let _ = state.output.shutdown(Shutdown::Both);
+        if let Some(client) = &state.client {
+            let _ = client.shutdown(Shutdown::Both);
         }
     }
 }
 
 impl Drop for ResidentSession {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
         self.kill_child();
         if let Some(proxy) = self.proxy.take() {
             let _ = proxy.join();
         }
-        self.session
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
         let _ = fs::remove_file(&self.sock_path);
     }
 }
 
-impl Session {
-    fn start(settings: &Settings) -> Option<Self> {
-        let mut child = Command::new(&settings.engine)
-            .arg("metis-local-session-v1")
-            .process_group(0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut output = BufReader::new(child.stdout.take()?);
-        let (send, recv) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let mut hello = String::new();
-            if output.read_line(&mut hello).is_ok() && hello.trim_end() == "METIS_LOCAL_SESSION_V1"
+// Block in the kernel until a request arrives or the child closes stdout.
+// Shutdown also wakes poll via the duplicated output socket, even if the
+// listener path has been removed or the process cannot open any more FDs.
+fn wait_for_client(listener: &UnixListener, output: &UnixStream) -> io::Result<bool> {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    unsafe extern "C" {
+        fn poll(fds: *mut PollFd, count: u32, timeout: i32) -> i32;
+    }
+    let mut fds = [listener.as_raw_fd(), output.as_raw_fd()].map(|fd| PollFd {
+        fd,
+        events: 1,
+        revents: 0,
+    });
+    // Darwin poll(2): nfds_t is u32, POLLIN is 1; both descriptors live through this call.
+    if unsafe { poll(fds.as_mut_ptr(), 2, -1) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(fds[0].revents == 1 && fds[1].revents == 0)
+}
+
+fn serve(listener: UnixListener, session: &mut Session, control: Arc<Mutex<Control>>) {
+    loop {
+        match wait_for_client(&listener, session.output.get_ref()) {
+            Ok(true) => (),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            _ => return,
+        }
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) =>
             {
-                let _ = send.send(output);
+                continue;
             }
-        });
-        match recv.recv_timeout(Duration::from_secs(2)) {
-            Ok(output) => Some(Self { child, output }),
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                None
+            Err(_) => return,
+        };
+        {
+            let mut state = control.lock().unwrap_or_else(|e| e.into_inner());
+            if state.stopping {
+                return;
             }
+            let Ok(client) = stream.try_clone() else {
+                continue;
+            };
+            state.client = Some(client);
+        }
+        let result = forward(&mut stream, session);
+        let mut state = control.lock().unwrap_or_else(|e| e.into_inner());
+        state.client = None;
+        if result.is_err() || state.stopping {
+            state.stopping = true;
+            return;
         }
     }
+}
 
-    fn request(&mut self, args: &[&str], mut on_line: impl FnMut(&str)) -> std::io::Result<()> {
-        let Some(input) = self.child.stdin.as_mut() else {
-            return Err(std::io::Error::other(
-                "local engine session stdin is closed",
-            ));
-        };
-        write_frame(input, args)?;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if self.output.read_line(&mut line)? == 0 {
-                let status = self.child.wait()?;
-                return Err(std::io::Error::other(format!(
-                    "local engine session ended: {status}"
-                )));
-            }
-            if line.trim_end() == "METIS_LOCAL_OK_V1" {
-                return Ok(());
-            }
-            if let Some(detail) = line.strip_prefix("METIS_LOCAL_ERROR_V1 ") {
-                return Err(std::io::Error::other(detail.trim_end().to_owned()));
-            }
-            on_line(&line);
+fn client_request(stream: &mut UnixStream) -> io::Result<Option<Vec<String>>> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(FRAME_TIMEOUT))?;
+    stream.set_write_timeout(Some(FRAME_TIMEOUT))?;
+    read_frame(&mut BufReader::new(stream))
+}
+
+fn forward(stream: &mut UnixStream, session: &mut Session) -> io::Result<()> {
+    let Ok(Some(args)) = client_request(stream) else {
+        // A disconnected client can fail even in setsockopt on Darwin.
+        // No work was submitted, so the engine remains reusable.
+        return Ok(());
+    };
+    let refs: Vec<_> = args.iter().map(String::as_str).collect();
+    if let Err(e) = session.request(&refs, |line| stream.write_all(line.as_bytes())) {
+        let msg = e.to_string().replace(['\r', '\n'], " ");
+        let _ = writeln!(stream, "METIS_LOCAL_ERROR_V1 {msg}");
+        return Err(e);
+    }
+    stream.write_all(b"METIS_LOCAL_OK_V1\n")
+}
+
+impl Session {
+    fn start(settings: &Settings, own_group: bool) -> io::Result<Self> {
+        let mut command = Command::new(&settings.engine);
+        command.arg("metis-local-session-v1");
+        Self::spawn(command, own_group, HANDSHAKE_TIMEOUT)
+    }
+
+    fn spawn(mut command: Command, own_group: bool, timeout: Duration) -> io::Result<Self> {
+        // Keep stdin and stdout independent: closing just stdout must signal EOF.
+        // Socket timeouts avoid leaving a handshake reader thread behind.
+        let (input, stdin) = UnixStream::pair()?;
+        let (output, stdout) = UnixStream::pair()?;
+        input.set_write_timeout(Some(FRAME_TIMEOUT))?;
+        if own_group {
+            command.process_group(0);
         }
+        let child = command
+            .stdin(OwnedFd::from(stdin))
+            .stdout(OwnedFd::from(stdout))
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        drop(command);
+        let mut session = Self {
+            child,
+            own_group,
+            input,
+            output: BufReader::new(output),
+        };
+        let start = std::time::Instant::now();
+        // Keep the original CRLF/trailing-space tolerance, but bound a malformed
+        // greeting by both bytes and total elapsed time (not time per byte).
+        let mut hello = Vec::new();
+        while hello.len() < 64 {
+            if session.output.buffer().is_empty() {
+                let remaining = timeout
+                    .checked_sub(start.elapsed())
+                    .ok_or(io::ErrorKind::TimedOut)?;
+                session.output.get_ref().set_read_timeout(Some(remaining))?;
+            }
+            let mut byte = [0];
+            session.output.read_exact(&mut byte)?;
+            if byte[0] == b'\n' {
+                if hello.trim_ascii_end() == b"METIS_LOCAL_SESSION_V1" {
+                    session.output.get_ref().set_read_timeout(None)?;
+                    return Ok(session);
+                }
+                break;
+            }
+            hello.push(byte[0]);
+        }
+        Err(io::Error::other("invalid local session handshake"))
+    }
+
+    fn request(
+        &mut self,
+        args: &[&str],
+        on_line: impl FnMut(&str) -> io::Result<()>,
+    ) -> io::Result<()> {
+        write_frame(&mut self.input, args)?;
+        read_response(&mut self.output, on_line)
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // No request is in flight when this owner drops. Kill and reap even
-        // if the external runner ignores EOF; never leave models resident.
-        let _ = self.child.kill();
+        if self.own_group {
+            unsafe extern "C" {
+                fn kill(pid: i32, sig: i32) -> i32;
+            }
+            // PGID set atomically at spawn, and wait is only called below.
+            unsafe {
+                kill(-(self.child.id() as i32), 9);
+            }
+        } else {
+            let _ = self.child.kill();
+        }
         let _ = self.child.wait();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reuse_requires_the_setting_or_environment() {
-        let enabled = Settings {
-            reuse_model: true,
-            ..Default::default()
-        };
-        assert!(EngineSession::new(true, &enabled).enabled);
-        assert!(!EngineSession::new(false, &enabled).enabled);
-        if std::env::var_os("METIS_MODEL_REUSE").is_none() {
-            assert!(!EngineSession::new(true, &Settings::default()).enabled);
-        }
-    }
-
-    #[test]
-    fn missing_session_handshake_falls_back_to_native_joint_command() {
-        let settings = Settings {
-            engine: "/usr/bin/true".into(),
-            reuse_model: true,
-            ..Default::default()
-        };
-        let mut session = EngineSession::new(true, &settings);
-        let mut cmd = Command::new(&settings.engine);
-        cmd.args([
-            "generate",
-            "--metis-joint-window",
-            "22",
-            "--metis-overlap",
-            "5",
-        ]);
-        session.execute(&settings, cmd, "joint").unwrap();
-        assert!(!session.enabled && session.child.is_none());
-    }
-
-    #[test]
-    fn one_child_accepts_multiple_requests_and_reports_errors() {
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", r#"
-                for result in METIS_LOCAL_OK_V1 METIS_LOCAL_OK_V1 'METIS_LOCAL_ERROR_V1 fixture error'; do
-                    dd bs=1 count=9 of=/dev/null 2>/dev/null || exit 1
-                    printf '%s\n' "$result"
-                done
-            "#])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let output = BufReader::new(child.stdout.take().unwrap());
-        let mut session = Session { child, output };
-        session.request(&["a"], |_| {}).unwrap();
-        session.request(&["b"], |_| {}).unwrap();
-        assert_eq!(
-            session.request(&["c"], |_| {}).unwrap_err().to_string(),
-            "fixture error"
-        );
-    }
-
-    #[test]
-    fn resident_session_forwards_multiple_socket_clients_to_one_engine() {
-        let dir = std::env::temp_dir().join(format!("metis-resident-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let engine = dir.join("engine");
-        fs::write(
-            &engine,
-            r#"#!/usr/bin/env python3
-import struct, sys
-if sys.argv[1:] != ["metis-local-session-v1"]:
-    sys.exit(2)
-print("METIS_LOCAL_SESSION_V1", flush=True)
-def number():
-    raw = sys.stdin.buffer.read(4)
-    if not raw:
-        sys.exit(0)
-    return struct.unpack("<I", raw)[0]
-count = 0
-while True:
-    argc = number()
-    args = [sys.stdin.buffer.read(number()).decode() for _ in range(argc)]
-    count += 1
-    print(f"served {count} {' '.join(args)}", flush=True)
-    print("METIS_LOCAL_OK_V1", flush=True)
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700)).unwrap();
-        let settings = Settings {
-            engine: engine.clone(),
-            reuse_model: true,
-            ..Default::default()
-        };
-        let resident = ResidentSession::start(&settings).unwrap();
-        assert!(resident.matches(&engine));
-        request_over_socket(resident.socket_path(), &["--seed", "1"]).unwrap();
-        request_over_socket(resident.socket_path(), &["--seed", "2"]).unwrap();
-        drop(resident);
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

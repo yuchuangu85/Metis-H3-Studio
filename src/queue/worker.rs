@@ -1,34 +1,49 @@
 use super::store::save;
 use super::validate::validate_output;
 use super::*;
-use crate::engine_session::{ResidentSession, SESSION_SOCK_ENV};
+use crate::engine_session::{
+    DIRECT_ENV, ResidentSession, SESSION_SOCK_ENV, direct_only, reuse_requested,
+};
+use crate::runtime::timing::Profile;
 
 const RESIDENT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub(super) fn worker(sh: &Shared) {
     let mut resident: Option<ResidentSession> = None;
     loop {
-        let job = {
+        let (job, mut profile) = {
             let mut s = lock(&sh.state);
             loop {
                 if s.stop || s.fault.is_some() {
+                    drop(s);
                     drop(resident);
                     return;
                 }
-                if let Some(i) = s.jobs.iter().position(|j| j.status == Status::Queued) {
-                    s.jobs[i].status = Status::Running;
-                    s.jobs[i].message = tr!("queue.loading").into();
+                if let Some(offset) = s.jobs[s.cursor..]
+                    .iter()
+                    .position(|j| j.status == Status::Queued)
+                {
+                    s.cursor += offset;
+                    let i = s.cursor;
+                    let profile = Profile::new("queue", None, "start_history");
+                    let next = Arc::make_mut(&mut s.jobs[i]);
+                    next.status = Status::Running;
+                    next.message = tr!("queue.loading").into();
                     if let Err(e) = save(sh, &s.jobs) {
-                        s.jobs[i].status = Status::Failed;
-                        s.jobs[i].message = e.clone();
+                        let next = Arc::make_mut(&mut s.jobs[i]);
+                        next.status = Status::Failed;
+                        next.message = e.clone();
                         s.fault = Some(e);
                         sh.changes.mark(JOBS);
+                        drop(s);
+                        profile.finish("failed");
                         drop(resident);
                         return;
                     }
                     sh.changes.mark(JOBS);
-                    break s.jobs[i].clone();
+                    break (s.jobs[i].clone(), profile);
                 }
+                s.cursor = s.jobs.len();
                 if resident.is_some() {
                     let (guard, timeout) = sh
                         .wake
@@ -36,30 +51,33 @@ pub(super) fn worker(sh: &Shared) {
                         .unwrap_or_else(|e| e.into_inner());
                     s = guard;
                     if timeout.timed_out() {
+                        // Joining the proxy can wait on child teardown. Never hold
+                        // the queue lock across it; the loop rechecks the queue.
+                        drop(s);
                         resident = None;
+                        s = lock(&sh.state);
                     }
                 } else {
                     s = sh.wake.wait(s).unwrap_or_else(|e| e.into_inner());
                 }
             }
         };
-        let wants_reuse = job.request.family == crate::model::ModelFamily::H3
-            && !job.request.mode.upscale()
-            && (job.settings.reuse_model
-                || std::env::var_os("METIS_MODEL_REUSE").is_some_and(|v| v == "1"));
-        if wants_reuse {
-            if resident
-                .as_ref()
-                .is_none_or(|r| !r.matches(&job.settings.engine))
-            {
-                resident = ResidentSession::start(&job.settings);
-            }
-        } else {
+        profile.stage("worker_prepare");
+        let wants_reuse = runtime::supports_session(&job.request)
+            && reuse_requested(&job.settings)
+            && !direct_only();
+        if !wants_reuse {
             resident = None;
         }
         let timer = std::time::Instant::now();
-        let result = render(sh, &job, &mut resident);
+        let result = render(sh, &job, wants_reuse, &mut resident, &mut profile);
+        // A workflow can exit while its proxy is waiting for an engine reply.
+        // Reap before reporting failure or taking the queue lock, never replay.
+        if result.is_err() {
+            resident = None;
+        }
         let elapsed = timer.elapsed();
+        profile.end_stage();
         let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let mut s = lock(&sh.state);
         let cancelled = s.cancel.take().as_deref() == Some(&job.id);
@@ -69,11 +87,15 @@ pub(super) fn worker(sh: &Shared) {
         // the process and there is no record left to update. Require Running
         // so a newly queued entry that reused the same second-based id is not
         // mistaken for the deleted render.
+        let i = s.cursor;
         let Some(j) = s
             .jobs
-            .iter_mut()
-            .find(|j| j.id == job.id && j.status == Status::Running)
+            .get_mut(i)
+            .filter(|j| j.id == job.id && j.status == Status::Running)
+            .map(Arc::make_mut)
         else {
+            drop(s);
+            profile.finish("cancelled");
             continue;
         };
         j.elapsed_ms = Some(elapsed_ms);
@@ -85,7 +107,12 @@ pub(super) fn worker(sh: &Shared) {
             };
             j.message = tr!("queue.stopped").into()
         } else {
-            match result.and_then(|t| t.publish(j)) {
+            match result.and_then(|t| {
+                profile.stage("publish");
+                let published = t.publish(j);
+                profile.end_stage();
+                published
+            }) {
                 Ok(p) => {
                     j.status = Status::Done;
                     j.output = Some(p);
@@ -98,14 +125,24 @@ pub(super) fn worker(sh: &Shared) {
             }
         }
         let pages = JOBS | if j.status == Status::Done { GALLERY } else { 0 };
-        if let Err(e) = save(sh, &s.jobs) {
-            s.jobs.iter_mut().find(|j| j.id == job.id).unwrap().message =
-                tr!("queue.history_error", @e = e);
+        let status = match j.status {
+            Status::Done => "ok",
+            Status::Interrupted => "interrupted",
+            Status::Cancelled => "cancelled",
+            _ => "failed",
+        };
+        if let Err(e) = profile.save_history(|| save(sh, &s.jobs)) {
+            Arc::make_mut(&mut s.jobs[i]).message = tr!("queue.history_error", @e = e);
             s.fault = Some(e);
             sh.changes.mark(pages);
+            drop(s);
+            profile.finish("history_error");
             return;
         }
+        s.cursor += 1;
         sh.changes.mark(pages);
+        drop(s);
+        profile.finish(status);
     }
 }
 struct Temp {
@@ -176,12 +213,42 @@ fn kill_job(c: &mut std::process::Child) {
     let _ = c.wait();
 }
 
-fn render(sh: &Shared, j: &Job, resident: &mut Option<ResidentSession>) -> Result<Temp, String> {
+fn render(
+    sh: &Shared,
+    j: &Job,
+    wants_reuse: bool,
+    resident: &mut Option<ResidentSession>,
+    profile: &mut Profile,
+) -> Result<Temp, String> {
     let temp = Temp::new(j)?;
+    profile.stage("preflight_command");
     let mut cmd = (sh.build)(&j.settings, &j.request, &temp.path)?;
-    if let Some(sess) = resident.as_ref() {
-        cmd.env(SESSION_SOCK_ENV, sess.socket_path());
+    // Never probe the session protocol for invalid jobs or non-session commands.
+    let first = cmd.get_args().next();
+    let generate = cmd.get_program() == j.settings.engine && first.is_some_and(|a| a == "generate");
+    let workflow = first.is_some_and(|a| a == "--local-workflow");
+    if wants_reuse && (generate || workflow) {
+        ResidentSession::prepare(resident, &j.settings, &j.request);
+    } else {
+        *resident = None;
     }
+    if let Some(sess) = resident.as_ref() {
+        // Only the Studio workflow client speaks the resident socket protocol.
+        // Keep the workflow subprocess so cancellation still owns a process group.
+        if generate {
+            cmd = runtime::dispatch(&j.settings, &j.request, &temp.path)?;
+        }
+        cmd.env(SESSION_SOCK_ENV, sess.socket_path());
+    } else if workflow {
+        // Only the queue can lend its socket. A post-upscale job may still
+        // reuse a task-local engine that drops before starting the upscaler.
+        cmd.env_remove(SESSION_SOCK_ENV);
+        if wants_reuse {
+            // Missing identity or failed handshake: do not probe twice.
+            cmd.env(DIRECT_ENV, "1");
+        }
+    }
+    profile.stage("execute");
     let mut c = cmd
         .process_group(0)
         .stdin(Stdio::null())
@@ -198,17 +265,18 @@ fn render(sh: &Shared, j: &Job, resident: &mut Option<ResidentSession>) -> Resul
             if s.stop || s.cancel.as_deref() == Some(&j.id) {
                 drop(s);
                 kill_job(&mut c);
-                if let Some(sess) = resident.take() {
-                    sess.kill_child();
-                }
                 return Err(tr!("queue.cancelled").into());
             }
             let msg = tail(&b);
+            let i = s.cursor;
             if !msg.is_empty()
-                && let Some(it) = s.jobs.iter_mut().find(|it| it.id == j.id)
+                && let Some(it) = s
+                    .jobs
+                    .get_mut(i)
+                    .filter(|it| it.id == j.id && it.status == Status::Running)
                 && it.message != msg
             {
-                it.message = msg;
+                Arc::make_mut(it).message = msg;
                 sh.changes.mark(crate::changes::PROGRESS);
             }
         }
@@ -230,6 +298,7 @@ fn render(sh: &Shared, j: &Job, resident: &mut Option<ResidentSession>) -> Resul
     if !rc.success() {
         return Err(tr!("queue.exit_error", @rc = rc, tail(&b)));
     }
+    profile.stage("media_validate");
     validate_output(
         &j.request,
         &temp.path,

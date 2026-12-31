@@ -13,7 +13,7 @@ def probe(path):
 
 def image_output(req):
     return req.get("mode") == "Image" or (
-        req.get("mode") in {"SeedVR2", "RelayVSR"} and
+        req.get("mode") in {"SeedVR2", "RelayVSR", "Repaint"} and
         Path(req["advanced"]["source"]).suffix.lower() in {".jpg", ".jpeg", ".png"}
     )
 
@@ -43,8 +43,9 @@ def verify_media(result, req):
             duration = float(original["duration"])
     else:
         width, height = req["width"], req["height"]
-        expected_audio = not still
-        audio_duration = None if still else req["frames"] / 24
+        # Match ModelFamily::has_audio, including after chained upscaling.
+        expected_audio = not still and req.get("family", "H3") not in {"Wan22", "HunyuanVideo15"}
+        audio_duration = req["frames"] / 24 if expected_audio else None
         if not still:
             frames, fps, duration = req["frames"], 24, req["frames"] / 24
 

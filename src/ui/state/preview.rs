@@ -1,7 +1,8 @@
-use gpui_kit::{ScrollHandle, point, px};
+use gpui_kit::{Entity, RenderImage, ScrollHandle, point, px};
 use std::{
     cell::Cell,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 pub(in crate::ui) const IMAGE_ZOOM_MAX: f32 = 8.0;
 
@@ -17,7 +18,11 @@ pub(in crate::ui) struct PreviewState {
     pub(in crate::ui) player: Option<crate::video::Player>,
     pub(in crate::ui) path: Option<PathBuf>,
     pub(in crate::ui) frame: Option<crate::video::Frame>,
+    // User intent is independent of temporary coverage by the viewer.
     pub(in crate::ui) playing: bool,
+    covered: Cell<bool>,
+    duration_known: bool,
+    fps_known: bool,
     pub(in crate::ui) muted: bool,
     pub(in crate::ui) time: f64,
     pub(in crate::ui) duration: f64,
@@ -33,8 +38,7 @@ pub(in crate::ui) struct PreviewState {
     pub(in crate::ui) image_width: Cell<f32>,
     pub(in crate::ui) image_height: Cell<f32>,
     pub(in crate::ui) compare_width: std::rc::Rc<Cell<f32>>,
-    pub(in crate::ui) compare_source_frame: Option<PathBuf>,
-    pub(in crate::ui) compare_key: Option<PathBuf>,
+    pub(in crate::ui) compare_frame: Option<(PathBuf, Entity<Option<Arc<RenderImage>>>)>,
 }
 
 impl Default for PreviewState {
@@ -44,6 +48,9 @@ impl Default for PreviewState {
             path: None,
             frame: None,
             playing: false,
+            covered: Cell::new(false),
+            duration_known: false,
+            fps_known: false,
             muted: false,
             time: 0.,
             duration: 0.,
@@ -59,13 +66,56 @@ impl Default for PreviewState {
             image_width: Cell::new(0.),
             image_height: Cell::new(0.),
             compare_width: std::rc::Rc::new(Cell::new(0.)),
-            compare_source_frame: None,
-            compare_key: None,
+            compare_frame: None,
+        }
+    }
+}
+
+fn resolve_metadata(value: &mut f64, known: &mut bool, read: impl FnOnce() -> f64) {
+    if !*known {
+        let observed = read();
+        if observed.is_finite() && observed > 0.0 {
+            *value = observed;
+            *known = true;
         }
     }
 }
 
 impl PreviewState {
+    pub(in crate::ui) fn refresh_metadata(&mut self) {
+        if let Some(player) = &self.player {
+            resolve_metadata(&mut self.duration, &mut self.duration_known, || {
+                player.duration()
+            });
+            resolve_metadata(&mut self.fps, &mut self.fps_known, || player.fps());
+        }
+    }
+
+    pub(in crate::ui) fn video_visible(&self) -> bool {
+        self.path.is_some() && !self.covered.get()
+    }
+
+    pub(in crate::ui) fn needs_frame(&self) -> bool {
+        self.video_visible() && (self.playing || self.refresh > 0)
+    }
+
+    /// The viewer alone can tell whether an asynchronous comparison actually
+    /// rendered. Pause in place without changing the transport intent.
+    pub(in crate::ui) fn set_covered(&self, covered: bool) {
+        if self.covered.replace(covered) == covered {
+            return;
+        }
+        if self.playing
+            && let Some(player) = &self.player
+        {
+            if covered {
+                player.pause();
+            } else if !player.ended() {
+                player.play();
+            }
+        }
+    }
+
     pub(in crate::ui) fn stop(&mut self) {
         // Muting and compare mode are user preferences that survive clip changes.
         *self = Self {
@@ -143,6 +193,60 @@ impl PreviewState {
 #[cfg(test)]
 mod tests {
     use super::PreviewState;
+
+    #[test]
+    fn coverage_preserves_transport_and_wakes_only_on_reveal() {
+        let mut preview = PreviewState {
+            path: Some("a.mp4".into()),
+            playing: true,
+            time: 2.5,
+            refresh: 7,
+            compare: super::CompareMode::Split,
+            ..Default::default()
+        };
+        // A selected but not yet rendered comparison doesn't cover the video.
+        preview.set_covered(false);
+        assert!(preview.needs_frame());
+        preview.set_covered(true);
+        preview.set_covered(true);
+        assert!(!preview.needs_frame() && preview.playing);
+        assert_eq!((preview.time, preview.refresh), (2.5, 7));
+        preview.set_covered(false);
+        assert!(preview.needs_frame() && preview.playing);
+        preview.set_covered(true);
+        preview.playing = false;
+        assert!(!preview.needs_frame());
+        preview.set_covered(false);
+        assert!(preview.needs_frame() && !preview.playing);
+        preview.refresh = 0;
+        assert!(!preview.needs_frame());
+        preview.set_covered(true);
+        preview.set_target(Some(("b.mp4".into(), 4.)));
+        assert!(preview.video_visible() && !preview.playing);
+    }
+
+    #[test]
+    fn metadata_retries_only_missing_values_and_resets_per_clip() {
+        let mut preview = PreviewState::default();
+        preview.set_target(Some(("a.mp4".into(), 5.)));
+        let update = |p: &mut PreviewState, duration: fn() -> f64, fps: fn() -> f64| {
+            super::resolve_metadata(&mut p.duration, &mut p.duration_known, duration);
+            super::resolve_metadata(&mut p.fps, &mut p.fps_known, fps);
+        };
+        update(&mut preview, || f64::NAN, || 30.);
+        assert_eq!((preview.duration, preview.fps), (5., 30.));
+        update(&mut preview, || 6., || panic!("fps already known"));
+        update(
+            &mut preview,
+            || panic!("duration already known"),
+            || panic!("fps already known"),
+        );
+        assert_eq!((preview.duration, preview.fps), (6., 30.));
+        preview.set_target(Some(("b.mp4".into(), 4.)));
+        update(&mut preview, || 3., || 0.);
+        update(&mut preview, || panic!("duration already known"), || 60.);
+        assert_eq!((preview.duration, preview.fps), (3., 60.));
+    }
 
     #[test]
     fn changing_clips_clears_transport_but_preserves_mute() {

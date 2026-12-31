@@ -397,7 +397,11 @@ void *metis_video_open(const char *path) {
 void metis_video_close(void *handle) {
   if (!handle) return;
   MetisInlineVideo *video = (__bridge_transfer MetisInlineVideo *)handle;
+  [[NSNotificationCenter defaultCenter] removeObserver:video];
   [video.player pause];
+  [video.item cancelPendingSeeks];
+  [video.item removeOutput:video.output];
+  [video.player replaceCurrentItemWithPlayerItem:nil];
   video.player = nil;
   video.item = nil;
   video.output = nil;
@@ -420,8 +424,7 @@ void metis_video_seek(void *handle, double seconds) {
   CMTime target = CMTimeMakeWithSeconds(seconds, 600);
   [video.player seekToTime:target
             toleranceBefore:kCMTimeZero
-             toleranceAfter:kCMTimeZero
-          completionHandler:nil];
+             toleranceAfter:kCMTimeZero];
 }
 
 void metis_video_set_muted(void *handle, int muted) {

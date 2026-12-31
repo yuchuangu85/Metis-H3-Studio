@@ -110,8 +110,16 @@ fn finish_delete(dir: &Path, files: &WorkFiles, restore: bool) -> Result<(), Str
     fs::remove_file(dir.join(format!("{DELETION}.json"))).map_err(err)
 }
 
-pub(super) fn recover_delete(dir: &Path, jobs: &[Job]) -> Result<(), String> {
+pub(super) fn recover_delete(dir: &Path, history: Option<&[Arc<Job>]>) -> Result<(), String> {
     if let Some(job) = crate::storage::read_json::<Job>(&dir.join(format!("{DELETION}.json")))? {
+        // Only an existing, readable queue can prove that removal committed.
+        // A missing queue is not an empty queue: keep the intent and both files.
+        let jobs = history.ok_or_else(|| {
+            tr!(
+                "queue.delete_missing_history",
+                dir.join("queue.json").display()
+            )
+        })?;
         let files = WorkFiles::from_job(&job)?;
         let existing = jobs.iter().find(|j| j.id == job.id);
         if existing.is_some_and(|j| j.status != Status::Done || j.output != job.output) {
@@ -134,7 +142,7 @@ impl Queue {
         if let Some(e) = &s.fault {
             return Err(e.clone());
         }
-        recover_delete(&sh.dir, &s.jobs)?;
+        recover_delete(&sh.dir, Some(&s.jobs))?;
         let index = s
             .jobs
             .iter()
@@ -145,7 +153,7 @@ impl Queue {
         files.check()?;
         // Do not delete source material from a job that is still active.
         let canonical = fs::canonicalize(&files.output).ok();
-        if s.jobs
+        if s.jobs[s.cursor..]
             .iter()
             .filter(|j| matches!(j.status, Status::Queued | Status::Running))
             .any(|j| {
@@ -193,6 +201,7 @@ impl Queue {
                 return Err(e);
             }
         };
+        s.cursor -= usize::from(index < s.cursor);
         sh.changes.mark(JOBS | GALLERY);
         if let Durability::Unconfirmed(e) = durability {
             // Keep both the intent and staged files for recovery. Do not undo a visible commit.
@@ -233,6 +242,7 @@ impl Queue {
             s.cancel = previous_cancel;
             return Err(e);
         }
+        s.cursor -= usize::from(index < s.cursor);
         if running {
             sh.wake.notify_all();
         }

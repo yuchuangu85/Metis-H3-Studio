@@ -11,7 +11,6 @@ use crate::{
 };
 use std::{path::Path, process::Command};
 
-pub const DEFAULT_STEPS: u32 = 40;
 pub const MIN_FRAMES: u32 = 5;
 pub const MAX_FRAMES: u32 = 1025;
 pub const REQUIRED_WEIGHTS: [&str; 5] = [
@@ -36,7 +35,7 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if r.family != ModelFamily::Wan22 {
         return Ok(());
     }
-    if !matches!(r.mode, Mode::TextVideo | Mode::FirstLast) {
+    if !r.family.supports_mode(r.mode) {
         return Err(tr!("wan.unsupported_mode").into());
     }
     if r.fast
@@ -96,24 +95,24 @@ pub fn validate(r: &Request) -> Result<(), String> {
     Ok(())
 }
 
-fn missing_weights(model: &Path) -> Vec<&'static str> {
-    REQUIRED_WEIGHTS
-        .into_iter()
-        .filter(|name| !backend::file(&model.join(name)))
-        .collect()
+pub(crate) fn installation(s: &Settings) -> (bool, backend::installation::Pack) {
+    (
+        backend::installation::engine_ready(s, ModelFamily::Wan22),
+        backend::installation::Pack::scan(&s.wan.model, &REQUIRED_WEIGHTS),
+    )
 }
 
 pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     validate(r)?;
-    if !backend::executable(&s.wan.engine) {
+    let (engine, pack) = installation(s);
+    if !engine {
         return Err(tr!("wan.engine_missing").into());
     }
-    if !s.wan.model.is_absolute() || !s.wan.model.is_dir() {
+    if !pack.directory {
         return Err(tr!("wan.model_missing").into());
     }
-    let missing = missing_weights(&s.wan.model);
-    if !missing.is_empty() {
-        let names = missing.join(tr!("common.list_separator"));
+    if !pack.ready() {
+        let names = pack.missing().join(tr!("common.list_separator"));
         return Err(tr!("wan.weights_missing", @names = names));
     }
     if let Some(first) = &r.first
@@ -199,7 +198,7 @@ mod tests {
             width: 832,
             height: 480,
             frames: 81,
-            steps: DEFAULT_STEPS,
+            steps: ModelFamily::Wan22.default_steps(Mode::TextVideo),
             ..Default::default()
         }
     }

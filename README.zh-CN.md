@@ -70,7 +70,7 @@ Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Espa�
 - **进阶本地工作流**：Viggle 六步换人（Swap / Edit，实验）、蒙版重绘与局部精修、RefMod 编译 / 生成、Ref2VA 参考换人、跨窗联合去噪与音视频 latent 接力。
 - **MLX 超分**：RelayVSR 与 SeedVR2（3B / 7B / 7B Sharp）可独立使用，也可作为生成后的自动超分；随包提供两款 MLX Swift 执行器，权重需另行选择。
 - **速度与画质选项**：FastH3 四步配方、「质量基线」与「高速高质量预设」一键切换；Sol-Attn、INT8-FP16 注意力、两阶段草稿采样、可选极速模式；H.264 High 码率随分辨率提升，AAC 音轨为 192 kbps。
-- **LoRA、LTX-Video、Wan 2.2、HunyuanVideo 1.5 与模型切换**：可按需添加 LoRA；通过工具栏「模型」菜单在 MiniMax H3、LTX-Video、Wan 2.2（MLX-Ultra Q8）与 HunyuanVideo 1.5（480p T2V distilled MLX）间切换，历史任务保留自己的模型族。LTX/Wan/Hunyuan 都需要各自的外部运行器与模型，详见 [docs/ltx_video.md](docs/ltx_video.md) 与 [docs/wan22_hunyuan_video.md](docs/wan22_hunyuan_video.md)。
+- **LoRA、LTX-Video、Wan 2.2、HunyuanVideo 1.5 与模型切换**：可按需添加 LoRA；通过工具栏「模型」菜单在 MiniMax H3、LTX-Video、Wan 2.2（MLX-Ultra Q8）与 HunyuanVideo 1.5（480p T2V distilled MLX，可选 PocketAI Q8 量化后端）间切换，历史任务保留自己的模型族。LTX/Wan/Hunyuan 都需要各自的外部运行器与模型，详见 [docs/ltx_video.md](docs/ltx_video.md) 与 [docs/wan22_hunyuan_video.md](docs/wan22_hunyuan_video.md)。
 - **队列、历史与作品**：任务串行执行，可取消、恢复上次运行、在历史中复用参数；作品可预览播放（暂停、逐帧、拖动、静音、窗口内最大化），也可从系统播放器打开。缺失、不可解码或尺寸不符的文件不会作为成功作品发布。
 - **模型复用与缓存**：在「引擎与模型」开启「模型复用（实验）」，或设置 `METIS_MODEL_REUSE=1`；连续任务可复用已加载的模型，并缓存最近 16 条提示词上下文。空闲 5 分钟或取消 / 退出时释放。
 - **模型与权重管理**：本地目录清单、按模式下载、SHA-256 校验和许可确认；`--verify-production-weights` 可离线校验，`--install-production-weights ... --accept-model-licenses` 可命令行安装。权重清单见 [assets/checkpoints.json](assets/checkpoints.json)。
@@ -117,9 +117,9 @@ cargo clippy --all-targets --locked -- -D warnings
 - [Veda-Sparse](https://huggingface.co/Veda-Sparse/Minimax-H3-T2VA-Veda-8NFE-600Step-Preview) — 学习型稀疏注意力预测器。
 - [FastVideo-FastH3-Comfy](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) — FastH3 8 步 v2 权重。
 - [Wan 2.2](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) 与 [Wan2.2-TI2V-5B-MLX-Ultra](https://huggingface.co/ronovatr/Wan2.2-TI2V-5B-MLX-Ultra) — Wan 2.2 权重与混合精度 MLX 转换；运行器 [mlx-video-ultra](https://github.com/ronovatr/mlx-video-ultra)。
-- [HunyuanVideo 1.5](https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled) 与 [hunyuanvideo-1.5-mlx](https://github.com/fredriklindstrom/hunyuanvideo-1.5-mlx) — HunyuanVideo 1.5 权重与 MLX 运行器。
+- [HunyuanVideo 1.5](https://huggingface.co/hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_t2v_distilled)、[hunyuanvideo-1.5-mlx](https://github.com/fredriklindstrom/hunyuanvideo-1.5-mlx) 与 [PocketAI HunyuanVideo 1.5 MLX](https://huggingface.co/PocketAiHub/HunyuanVideo-1.5-Distilled-MLX) — HunyuanVideo 1.5 权重、官方 MLX 运行器以及可选的社区 Q8 转换权重/运行器。
 - [Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) — 工作流与交互的参照项目。
 
 ## 许可与第三方
 
-Metis H3 Studio 以 Apache License 2.0 发布（见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁/权重、神经隐空间超分、Veda-Sparse、Viggle、LTX-Video、Wan 2.2/UMT5、HunyuanVideo 1.5、RelayVSR、SeedVR2、MLX 运行器分支及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。
+Metis H3 Studio 以 Apache License 2.0 发布（见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)）。随包的 mmh3 的许可与声明位于 App 的 `Contents/Resources/mmh3-LICENSE` 与 `mmh3-NOTICE`；MiniMax-H3 权重、FastH3 补丁/权重、神经隐空间超分、Veda-Sparse、Viggle、LTX-Video、Wan 2.2/UMT5、HunyuanVideo 1.5、PocketAI 权重转换、RelayVSR、SeedVR2、MLX 运行器分支及所用 LoRA 各自遵循其上游许可。商业分发 / 再发布前，请自行审查所有依赖、权重与素材的许可。

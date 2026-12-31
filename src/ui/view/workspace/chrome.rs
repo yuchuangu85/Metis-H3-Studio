@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::{WindowExt, notification::Notification};
 
-fn notification_tone(kind: NotificationKind, cx: &Context<Studio>) -> (IconName, Hsla) {
+fn notification_tone(kind: NotificationKind, cx: &App) -> (IconName, Hsla) {
     let theme = cx.theme();
     match kind {
         NotificationKind::Notice => (IconName::Info, theme.success),
@@ -13,12 +13,7 @@ fn notification_tone(kind: NotificationKind, cx: &Context<Studio>) -> (IconName,
 impl Studio {
     pub(super) fn status_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let ready = backend::executable(match self.settings.family {
-            ModelFamily::LtxVideo => &self.settings.ltx.engine,
-            ModelFamily::Wan22 => &self.settings.wan.engine,
-            ModelFamily::HunyuanVideo15 => &self.settings.hunyuan.engine,
-            ModelFamily::H3 => &self.settings.engine,
-        });
+        let ready = self.models.engine_ready;
         let engine_label = if ready {
             tr!("studio.local")
         } else {
@@ -234,11 +229,7 @@ impl Studio {
         let theme = cx.theme();
         let active = self.notifications.open;
         let severity = self.notifications.highest_kind();
-        let severity_color = severity.map(|kind| match kind {
-            NotificationKind::Notice => theme.success,
-            NotificationKind::Warning => theme.warning,
-            NotificationKind::Error => theme.danger,
-        });
+        let severity_color = severity.map(|kind| notification_tone(kind, cx).1);
         let color = severity_color.unwrap_or(if active {
             theme.link
         } else {
@@ -305,107 +296,11 @@ impl Studio {
 
     pub(super) fn notification_overlay(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let mut list = div()
-            .id("notification-list")
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .max_h(px(390.))
-            .overflow_y_scroll();
-        if self.notifications.items.is_empty() {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(7.))
-                    .px(px(16.))
-                    .py(px(38.))
-                    .child(glyph(IconName::Bell, 24., theme.muted_foreground))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme.muted_foreground)
-                            .child(tr!("ui.notifications_empty")),
-                    ),
-            );
-        } else {
-            for (index, item) in self.notifications.items.iter().enumerate().rev() {
-                let (icon, color) = notification_tone(item.kind, cx);
-                let message = item.message.clone();
-                let level = tr!(item.kind.label_key());
-                let mut message_box = div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme.foreground)
-                            .child(message.clone()),
-                    );
-                if !item.downloads.is_empty() {
-                    let mut actions = div().flex().flex_wrap().gap(px(4.));
-                    for (download_index, download) in item.downloads.iter().enumerate() {
-                        let entries = download.entries.clone();
-                        actions = actions.child(btn(
-                            format!("notification-download-{index}-{download_index}"),
-                            download.label.clone(),
-                            false,
-                            cx,
-                            move |u, _, cx| u.start_missing_download(entries.clone(), cx),
-                        ));
-                    }
-                    message_box = message_box.child(actions);
-                }
-                list = list.child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(9.))
-                        .px(px(12.))
-                        .py(px(10.))
-                        .when(index != 0, |p| p.border_b_1().border_color(theme.border))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .px(px(6.))
-                                .py(px(4.))
-                                .rounded(px(4.))
-                                .bg(color.opacity(0.12))
-                                .child(glyph(icon, 12., color))
-                                .child(
-                                    div()
-                                        .text_size(px(9.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(color)
-                                        .child(level),
-                                ),
-                        )
-                        .child(message_box)
-                        .child(small_icon_button(
-                            format!("notification-copy-{index}"),
-                            IconName::Copy,
-                            tr!("ui.copy"),
-                            cx,
-                            move |_, _, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(message.clone()));
-                                window.push_notification(
-                                    Notification::success(tr!("ui.copied")).id::<CopiedToast>(),
-                                    cx,
-                                );
-                                cx.notify();
-                            },
-                        )),
-                );
-            }
-        }
+        let list = notification_list(&self.notifications, cx, Self::start_missing_download);
+        let close = |u: &mut Studio, cx: &mut Context<Studio>| {
+            u.notifications.close();
+            cx.notify();
+        };
         let panel = div()
             .id("notification-panel")
             .absolute()
@@ -422,46 +317,11 @@ impl Studio {
             .overflow_hidden()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .h(px(38.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(12.))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(glyph(
-                        IconName::Bell,
-                        14.,
-                        self.notifications
-                            .highest_kind()
-                            .map(|kind| notification_tone(kind, cx).1)
-                            .unwrap_or(theme.link),
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr!("ui.notifications")),
-                    )
-                    .when(!self.notifications.items.is_empty(), |p| {
-                        p.child(badge(cx, self.notifications.items.len().to_string()))
-                    })
-                    .child(icon_button(
-                        "notifications-close",
-                        IconName::X,
-                        false,
-                        tr!("ui.close"),
-                        cx,
-                        |u, _, _, cx| {
-                            u.notifications.close();
-                            cx.notify();
-                        },
-                    )),
-            )
+            .child(notification_header(
+                &self.notifications,
+                cx,
+                move |u, _, _, cx| close(u, cx),
+            ))
             .child(list);
         div()
             .id("notification-backdrop")
@@ -470,10 +330,7 @@ impl Studio {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|u, _, _, cx| {
-                    u.notifications.close();
-                    cx.notify();
-                }),
+                cx.listener(move |u, _, _, cx| close(u, cx)),
             )
             .child(panel)
     }
@@ -534,239 +391,181 @@ impl Studio {
         })
         .collect()
     }
+}
 
-    pub(super) fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {
-        match self.workspace.page {
-            Page::Create => self.generate_toolbar(width, cx),
-            Page::Board => self.storyboard_toolbar(width, cx),
-            Page::Library => self.gallery_toolbar(cx),
-            // Settings pages have their own sidebar title; keep the titlebar as the way back.
-            Page::Setup | Page::Preferences => div(),
-            _ => self.aux_toolbar(cx),
-        }
-    }
+fn notification_header(
+    notifications: &state::NotificationsState,
+    cx: &Context<Studio>,
+    on_close: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
+) -> Div {
+    let theme = cx.theme();
+    div()
+        .h(px(38.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(12.))
+        .border_b_1()
+        .border_color(theme.border)
+        .child(glyph(
+            IconName::Bell,
+            14.,
+            notifications
+                .highest_kind()
+                .map(|kind| notification_tone(kind, cx).1)
+                .unwrap_or(theme.link),
+        ))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr!("ui.notifications")),
+        )
+        .when(!notifications.items.is_empty(), |p| {
+            p.child(badge(cx, notifications.items.len().to_string()))
+        })
+        .child(icon_button(
+            "notifications-close",
+            IconName::X,
+            false,
+            tr!("ui.close"),
+            cx,
+            on_close,
+        ))
+}
 
-    fn toolbar_root(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        div()
-            .h(px(TOOLBAR_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(10.))
-            .bg(header_bg(cx))
-            .border_b_1()
-            .border_color(theme.border)
-    }
-
-    fn generate_toolbar(&self, _width: f32, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        self.toolbar_root(cx)
-            .child(
-                // A bare Select fills the whole free toolbar width. The row
-                // wrapper keeps it content-sized and vertically centred.
-                row().child(
-                    Select::new(&self.form.family_select)
-                        .id("family-select")
-                        .appearance(false)
-                        .small()
-                        .h(px(28.))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.foreground)
-                        .bg(theme.transparent)
-                        .border_1()
-                        .border_color(theme.border)
-                        .rounded(px(4.))
-                        .accessibility_label(tr!("family.label"))
-                        // Wide enough for the longest label both in the trigger
-                        // and in the menu row (which adds a check icon).
-                        .w(px(126.)),
+fn notification_list(
+    notifications: &state::NotificationsState,
+    cx: &Context<Studio>,
+    on_download: fn(&mut Studio, Vec<crate::download::Entry>, &mut Context<Studio>),
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let mut list = div()
+        .id("notification-list")
+        .flex()
+        .flex_col()
+        .min_h_0()
+        .max_h(px(390.))
+        .overflow_y_scroll();
+    if notifications.items.is_empty() {
+        return list.child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .px(px(16.))
+                .py(px(38.))
+                .child(glyph(IconName::Bell, 24., theme.muted_foreground))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("ui.notifications_empty")),
                 ),
-            )
-            .child(divider(cx))
-            .child(
-                row()
-                    .gap(px(4.))
-                    .child(glyph(IconName::Clapperboard, 13., theme.muted_foreground))
-                    .child(
-                        Select::new(&self.form.mode_select)
-                            .id("mode-select")
-                            .appearance(false)
-                            .small()
-                            .h(px(28.))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.foreground)
-                            .bg(theme.transparent)
-                            .border_1()
-                            .border_color(theme.border)
-                            .rounded(px(4.))
-                            .accessibility_label(tr!("ui.mode_label"))
-                            .w(px(220.)),
-                    ),
-            )
-            .child(div().flex_1())
-            .child(icon_button(
-                "toolbar-save",
-                IconName::BookmarkPlus,
-                false,
-                tr!("ui.save_shot"),
-                cx,
-                |u, _, _, cx| u.save_current_shot(cx),
-            ))
-            .when(
-                !self.form.mode.upscale() && self.form.mode != Mode::RefModBake,
-                |bar| {
-                    bar.child(btn(
-                        "submit-seed-batch",
-                        tr!("ui.seed_batch_4"),
-                        false,
-                        cx,
-                        |u, _, cx| u.submit_seed_matrix(4, cx),
-                    ))
-                },
-            )
-            .child(primary_action(
-                "submit",
-                IconName::Sparkles,
-                tr!("ui.submit"),
-                !self.jobs.submitting,
-                cx,
-                |u, _, _, cx| u.submit(cx),
-            ))
-            .child(self.panel_toggles(cx))
+        );
     }
-
-    fn storyboard_toolbar(&self, _width: f32, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        self.toolbar_root(cx)
-            .child(
-                row()
-                    .gap(px(7.))
-                    .child(glyph(IconName::Layers, 13., theme.muted_foreground)),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr!("ui.storyboard")),
-            )
-            .child(badge(cx, self.board.shots.len().to_string()))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(10.5))
-                    .text_color(theme.muted_foreground)
-                    .child(tr!("ui.storyboard_note")),
-            )
-            .child(div().flex_1())
-            .when(self.convertible_keyframe_count() > 0, |bar| {
-                bar.child(btn(
-                    "board-convert-video",
-                    tr!("ui.keyframes_to_video"),
+    for (index, item) in notifications.items.iter().enumerate().rev() {
+        let mut message_box = notification_message(&item.message, cx);
+        if !item.downloads.is_empty() {
+            let mut actions = div().flex().flex_wrap().gap(px(4.));
+            for (download_index, download) in item.downloads.iter().enumerate() {
+                let entries = download.entries.clone();
+                actions = actions.child(btn(
+                    format!("notification-download-{index}-{download_index}"),
+                    download.label.clone(),
                     false,
                     cx,
-                    |u, _, cx| u.convert_board_keyframes_to_video(cx),
-                ))
-            })
-            .child(icon_button(
-                "board-save",
-                IconName::BookmarkPlus,
-                false,
-                tr!("ui.save_shot"),
-                cx,
-                |u, _, _, cx| u.save_current_shot(cx),
-            ))
-            .child(primary_action(
-                "board-submit",
-                IconName::ListVideo,
-                tr!("ui.queue_board"),
-                self.can_submit_board(),
-                cx,
-                |u, _, _, cx| u.submit_board(cx),
-            ))
-            .child(self.panel_toggles(cx))
+                    move |u, _, cx| on_download(u, entries.clone(), cx),
+                ));
+            }
+            message_box = message_box.child(actions);
+        }
+        list = list.child(notification_row(
+            index,
+            item.kind,
+            message_box,
+            notification_copy(index, item.message.clone(), cx),
+            cx,
+        ));
     }
-
-    fn gallery_toolbar(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        let (count, _) = self.jobs.snapshot.recent_jobs(0, true);
-        self.toolbar_root(cx)
-            .child(
-                row()
-                    .gap(px(7.))
-                    .child(glyph(IconName::Image, 13., theme.muted_foreground)),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr!("ui.all_works")),
-            )
-            .child(badge(cx, count.to_string()))
-            .child(div().flex_1())
-            .child(tooltip_slot(cx, tr!("ui.gallery_summary")))
-            .child(self.panel_toggles(cx))
-    }
-
-    fn panel_toggles(&self, cx: &Context<Self>) -> Div {
-        row()
-            .gap(px(2.))
-            .child(divider(cx))
-            .child(icon_button(
-                "panel-browser",
-                IconName::PanelLeft,
-                self.workspace.browser_open,
-                tr!("ui.panel_browser"),
-                cx,
-                |u, _, _, cx| {
-                    u.workspace.browser_open = !u.workspace.browser_open;
-                    cx.notify();
-                },
-            ))
-            .child(icon_button(
-                "panel-queue",
-                IconName::PanelBottom,
-                self.workspace.queue_open,
-                tr!("ui.panel_queue"),
-                cx,
-                |u, _, _, cx| {
-                    u.workspace.queue_open = !u.workspace.queue_open;
-                    cx.notify();
-                },
-            ))
-            .child(icon_button(
-                "panel-inspector",
-                IconName::PanelRight,
-                self.workspace.inspector_open,
-                tr!("ui.panel_inspector"),
-                cx,
-                |u, _, _, cx| {
-                    u.workspace.inspector_open = !u.workspace.inspector_open;
-                    cx.notify();
-                },
-            ))
-    }
-
-    fn aux_toolbar(&self, cx: &Context<Self>) -> Div {
-        self.toolbar_root(cx)
-            .child(icon_button(
-                "aux-back",
-                IconName::ArrowLeft,
-                false,
-                tr!("ui.back"),
-                cx,
-                |u, _, _, cx| u.back_to_workspace(cx),
-            ))
-            .child(divider(cx))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.page_title()),
-            )
-            .child(div().flex_1())
-    }
+    list
 }
+
+fn notification_message(message: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(5.))
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(theme.foreground)
+                .child(message.to_owned()),
+        )
+}
+
+fn notification_row(
+    index: usize,
+    kind: NotificationKind,
+    message_box: Div,
+    copy: impl IntoElement,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    let (icon, color) = notification_tone(kind, cx);
+    let level = tr!(kind.label_key());
+    div()
+        .flex()
+        .items_start()
+        .gap(px(9.))
+        .px(px(12.))
+        .py(px(10.))
+        .when(index != 0, |p| p.border_b_1().border_color(theme.border))
+        .child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(6.))
+                .py(px(4.))
+                .rounded(px(4.))
+                .bg(color.opacity(0.12))
+                .child(glyph(icon, 12., color))
+                .child(
+                    div()
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(level),
+                ),
+        )
+        .child(message_box)
+        .child(copy)
+}
+
+fn notification_copy(index: usize, message: String, cx: &Context<Studio>) -> impl IntoElement {
+    small_icon_button(
+        format!("notification-copy-{index}"),
+        IconName::Copy,
+        tr!("ui.copy"),
+        cx,
+        move |_, _, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(message.clone()));
+            window.push_notification(
+                Notification::success(tr!("ui.copied")).id::<CopiedToast>(),
+                cx,
+            );
+            cx.notify();
+        },
+    )
+}
+
+mod toolbar;

@@ -1,6 +1,6 @@
 use crate::{
     backend,
-    model::{Mode, Request, Settings},
+    model::{Mode, Options, Request, Settings},
     tools::*,
 };
 use std::path::{Path, PathBuf};
@@ -98,6 +98,19 @@ pub fn fit_joint_window(r: &Request) -> Result<u32, String> {
     }
     Err(tr!("longclip.02", @limit = 16))
 }
+/// Sampling shared by timed grids and relay parts. Delivery, windows and
+/// mode-specific recipes belong to the caller, not the derived part mode.
+pub(crate) fn sampling_options(options: Options) -> Options {
+    Options {
+        attention: options.attention,
+        attention_int8: options.attention_int8,
+        sampler: options.sampler,
+        lora_scale: options.lora_scale,
+        extra_loras: options.extra_loras,
+        ..Default::default()
+    }
+}
+
 pub fn run(s: &Settings, r: &Request, work: &Path, out: &Path) -> Result<(), String> {
     run_to(
         s,
@@ -151,9 +164,7 @@ pub fn run_to(
     for (i, &(_, n)) in spans.iter().enumerate() {
         leprintln!("longclip.07", @n = n, i + 1, spans.len());
         let mut part = r.clone();
-        part.advanced = Default::default();
-        part.advanced.attention = r.advanced.attention;
-        part.advanced.attention_int8 = r.advanced.attention_int8;
+        part.advanced = sampling_options(part.advanced);
         part.frames = n;
         part.prompt = beats[i].to_string();
         if i > 0 {
@@ -306,6 +317,66 @@ fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn h3_argv_keeps_relay_sampling_without_text_only_options() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("metis-relay-argv-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let engine = dir.join("engine");
+        fs::write(
+            &engine,
+            r#"#!/bin/sh
+printf '%s\n' "$@" > "${0%/*}/args"
+exit 1
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&engine, fs::Permissions::from_mode(0o700)).unwrap();
+        let settings = Settings {
+            engine,
+            ..Default::default()
+        };
+        let mut r = Request {
+            mode: Mode::LongClip,
+            frames: 39,
+            prompt: "one || two".into(),
+            lora: Some("a.safetensors".into()),
+            ..Default::default()
+        };
+        r.advanced.window = 22;
+        r.advanced.overlap = 5;
+        r.advanced.lora_scale = Some(0.5);
+        r.advanced.sampler = crate::model::SamplerMode::Renoise;
+        r.advanced.attention = crate::model::AttentionMode::Sol;
+        r.advanced.sol_turbo = true;
+        r.advanced.draft_steps = 2;
+        let mut session = crate::engine_session::EngineSession::new(false, &settings);
+        run_to(
+            &settings,
+            &r,
+            &dir,
+            &dir.join("out.mp4"),
+            None,
+            &mut session,
+        )
+        .unwrap_err();
+        let argv = fs::read_to_string(dir.join("args")).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let args: Vec<_> = argv.lines().collect();
+        for pair in [
+            ["--frames", "22"],
+            ["--metis-overlap", "5"],
+            ["--attention", "sol"],
+            ["--sampler", "renoise"],
+            ["--lora-strength", "0.5"],
+        ] {
+            assert!(args.windows(2).any(|w| w == pair), "{pair:?}");
+        }
+        assert!(args.contains(&"--metis-tail-out"));
+        assert!(!args.contains(&"--draft-steps"));
+        assert!(!args.contains(&"--sparse-tau"));
+    }
+
     #[test]
     fn joint_shot_uses_the_existing_short_shot_session() {
         use std::{fs, os::unix::fs::PermissionsExt, process::Command};

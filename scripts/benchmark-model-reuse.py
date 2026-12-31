@@ -57,10 +57,13 @@ def tiny_benchmark(engine, short, joint, packet, evidence, rounds):
     evidence.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="metis-tiny-reuse-", dir=evidence)).resolve()
     env = dict(os.environ, HF_HUB_OFFLINE="1", LC_ALL="C")
+    env.pop("METIS_SESSION_SOCK", None)
     env.pop("METIS_DIT_PROFILE", None)
     env.pop("METIS_MODEL_REUSE", None)
     report = {
-        "scope": "64x64, two steps, precomputed context, tiny/synthetic weights; direct Metal engine",
+        "scope": "64x64, two steps, precomputed context, tiny/synthetic weights; direct Metal engine. "
+                 "Off: fresh process per request; on: one fresh process per pair. "
+                 "OS caches are not flushed. Excludes the Studio queue and socket proxy.",
         "rss_scope": "Maximum of sequential mmh3 process peaks, bytes from macOS time -lp. "
                      "Not aggregate system or GPU memory.",
         "scenarios": {},
@@ -87,6 +90,7 @@ def tiny_benchmark(engine, short, joint, packet, evidence, rounds):
                     else:
                         commands = [(["generate", *shot], None) for shot in args]
                     measurements = []
+                    actual = []
                     start = time.monotonic()
                     for i, (command, payload) in enumerate(commands):
                         logfile = work / f"engine-{i}.log"
@@ -94,13 +98,27 @@ def tiny_benchmark(engine, short, joint, packet, evidence, rounds):
                             subprocess.run(["/usr/bin/time", "-lp", engine, *map(str, command)],
                                            input=payload, env=env, stdout=log,
                                            stderr=subprocess.STDOUT, check=True)
-                        measurements.append(timings(logfile.read_text()))
+                        log_text = logfile.read_text()
+                        actual.extend(list(match) for match in re.findall(
+                            r"^64×64, ([0-9]+) frames .*?, ([0-9]+) steps, seed ([0-9]+)$",
+                            log_text, re.MULTILINE))
+                        lines = log_text.splitlines()
+                        completed = lines.count("METIS_LOCAL_OK_V1")
+                        if variant == "on" and (lines[:1] != ["METIS_LOCAL_SESSION_V1"]
+                                                or completed != len(args)):
+                            raise ValueError(f"Incomplete session responses: {logfile}")
+                        measurements.append(dict(timings(log_text), session_acks=completed))
                     wall = time.monotonic() - start
+                    expected = [[str(shot[shot.index(flag) + 1]) for flag in ("--frames", "--steps", "--seed")]
+                                for shot in args]
+                    if actual != expected:
+                        raise ValueError(f"Unexpected frames/steps/seed: {actual} != {expected} in {work}")
                     hashes = [
                         media(output, dict(width=64, height=64, frames=shot[shot.index("--frames") + 1]))
                         for shot, output in zip(args, outputs)
                     ]
                     runs.append(dict(round=index + 1, variant=variant, wall_seconds=wall,
+                                     requests=[list(map(str, shot)) for shot in args],
                                      processes=measurements, decoded_hashes=hashes,
                                      max_rss_bytes=max(m["max_rss_bytes"] for m in measurements),
                                      dit_load_count=sum(m["dit_load_count"] for m in measurements),
@@ -109,6 +127,13 @@ def tiny_benchmark(engine, short, joint, packet, evidence, rounds):
             result["paired_decoded_matches"] = [
                 a["decoded_hashes"] == b["decoded_hashes"] for a, b in zip(runs[::2], runs[1::2])
             ]
+            if not all(result["paired_decoded_matches"]):
+                raise ValueError(f"Decoded audio/video mismatch: {case}")
+            # Low-memory hosts may deliberately skip DiT retention despite a valid session.
+            result["all_pairs_reused_dit"] = all(
+                r["dit_load_count"] == (1 if r["variant"] == "on" else 2)
+                and r["reused_dit"] == (1 if r["variant"] == "on" else 0) for r in runs
+            )
     finally:
         path.write_text(json.dumps(report, indent=2) + "\n")
         print(path, flush=True)
@@ -130,6 +155,7 @@ def main():
     args.evidence.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="metis-reuse-ab-", dir=args.evidence)).resolve()
     env = dict(os.environ, HF_HUB_OFFLINE="1", LC_ALL="C")
+    env.pop("METIS_SESSION_SOCK", None)
     env.pop("METIS_MODEL_REUSE", None)
     env.pop("METIS_DIT_PROFILE", None)
     variants = ("off", "on")

@@ -7,14 +7,14 @@ import sys
 
 LAYERS = (
     "backend changes config engine_session i18n json media model storage tools video",
-    "facefix longclip ltx refmod repaint timed timeline upscale",
+    "facefix hunyuan longclip ltx refmod repaint timed timeline upscale wan",
     "runtime validation",
     "board download production prompt_templates queue",
     "ui",
 )
 LEVEL = {name: level for level, names in enumerate(LAYERS) for name in names.split()}
 # These foundational modules must also avoid cycles inside their layer.
-ALLOWED = {"json": set(), "model": set(), "i18n": {"json", "model"}}
+ALLOWED = {"json": set(), "model": set(), "i18n": {"json", "model"}, "tools": {"model", "i18n"}}
 
 # Consume literals and comments before inspecting path segments. A lifetime such as
 # 'a remains a normal token rather than starting an unterminated character literal.
@@ -109,11 +109,27 @@ def check(path, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src", nargs="?", type=Path, default=Path(__file__).resolve().parents[1] / "src")
-    src = parser.parse_args().src
+    parser.add_argument("--sizes", action="store_true",
+                        help="report physical line counts (including tests, comments and blank lines)")
+    args = parser.parse_args()
+    src = args.src
     files = sorted(src.rglob("*.rs"))
     if not files:
         parser.error(f"no Rust files under {src}")
-    errors = [issue for path in files for issue in check(path.relative_to(src), path.read_text())]
+    errors, sizes = [], []
+    for path in files:
+        source = path.read_text()
+        relative = path.relative_to(src)
+        errors.extend(check(relative, source))
+        if args.sizes:
+            sizes.append((len(source.splitlines()), relative))
+    if args.sizes:
+        # Size prompts a review, not a layer violation or an automatic split.
+        print(f"{sum(n for n, _ in sizes)} lines; "
+              f"{sum(n > 500 for n, _ in sizes)} over 500; "
+              f"{sum(n > 1000 for n, _ in sizes)} over 1000")
+        for count, path in sorted(sizes, key=lambda item: (-item[0], item[1])):
+            print(f"{count:5}  {path}")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

@@ -26,10 +26,15 @@ mod chrome;
 mod gallery;
 mod inspector;
 mod jobs;
+mod presentation;
 mod preview;
 mod prompt_editor;
 mod queue;
 mod storyboard;
+mod widgets;
+
+use presentation::*;
+use widgets::*;
 
 const BROWSER_WIDTH: f32 = 228.;
 const BROWSER_COMPACT_WIDTH: f32 = 196.;
@@ -149,554 +154,6 @@ fn viewer_controls_bg(cx: &Context<Studio>) -> Hsla {
     }
 }
 
-fn gcd(mut a: u32, mut b: u32) -> u32 {
-    while b != 0 {
-        let r = a % b;
-        a = b;
-        b = r;
-    }
-    a.max(1)
-}
-
-fn aspect_ratio_label(width: u32, height: u32) -> String {
-    if width == 0 || height == 0 {
-        return "—".into();
-    }
-    let ratio = width as f64 / height as f64;
-    const COMMON: &[(u32, u32)] = &[
-        (16, 9),
-        (9, 16),
-        (21, 9),
-        (9, 21),
-        (4, 3),
-        (3, 4),
-        (3, 2),
-        (2, 3),
-        (5, 4),
-        (4, 5),
-        (1, 1),
-    ];
-    if let Some((w, h)) = COMMON.iter().find(|(w, h)| {
-        let candidate = *w as f64 / *h as f64;
-        (ratio - candidate).abs() / candidate < 0.025
-    }) {
-        return format!("{w}:{h}");
-    }
-    let divisor = gcd(width, height);
-    format!("{}:{}", width / divisor, height / divisor)
-}
-
-fn video_timecode(seconds: f64, fps: f64) -> String {
-    let seconds = if seconds.is_finite() && seconds > 0.0 {
-        seconds
-    } else {
-        0.0
-    };
-    let fps = if fps.is_finite() && fps > 0.5 {
-        fps.round() as u64
-    } else {
-        24
-    };
-    let total = (seconds * fps as f64).round() as u64;
-    let frames = total % fps;
-    let whole = total / fps;
-    let secs = whole % 60;
-    let mins = (whole / 60) % 60;
-    let hours = whole / 3600;
-    format!("{hours:02}:{mins:02}:{secs:02}:{frames:02}")
-}
-
-fn video_output(job: &Job) -> Option<PathBuf> {
-    if backend::image_output(&job.request) || job.request.mode == Mode::RefModBake {
-        None
-    } else {
-        job.output.clone()
-    }
-}
-
-fn still_image_output(job: &Job) -> Option<PathBuf> {
-    backend::image_output(&job.request)
-        .then(|| job.output.clone())
-        .flatten()
-}
-
-fn video_duration_hint(job: &Job) -> f64 {
-    if job.request.mode.upscale() {
-        return 0.0;
-    }
-    if let Some(seconds) = job.request.advanced.duration_seconds {
-        seconds as f64
-    } else if job.request.frames > 0 {
-        job.request.frames as f64 / 24.0
-    } else {
-        0.0
-    }
-}
-
-fn mode_icon(mode: Mode) -> IconName {
-    match mode {
-        Mode::Image => IconName::Image,
-        Mode::RefModBake | Mode::RefModVideo => IconName::Layers,
-        Mode::SeedVR2 | Mode::RelayVSR => IconName::Sparkles,
-        _ => IconName::Clapperboard,
-    }
-}
-
-fn status_color(status: Status, cx: &Context<Studio>) -> Hsla {
-    match status {
-        Status::Done => cx.theme().success,
-        Status::Running => cx.theme().link,
-        Status::Queued => cx.theme().muted_foreground,
-        Status::Failed => cx.theme().danger,
-        Status::Cancelled => cx.theme().muted_foreground,
-        Status::Interrupted => cx.theme().warning,
-    }
-}
-
-fn poster_fit(job: &Job) -> ObjectFit {
-    if job.request.width < job.request.height {
-        ObjectFit::Contain
-    } else {
-        ObjectFit::Cover
-    }
-}
-
-fn title_from_prompt(prompt: &str, mode: Mode) -> String {
-    let trimmed = prompt.trim_start();
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            let description = value
-                .get("scenes")
-                .and_then(|scenes| scenes.as_array())
-                .and_then(|scenes| scenes.first())
-                .and_then(|scene| scene.get("description"))
-                .and_then(|description| description.as_str())
-                .or_else(|| {
-                    value
-                        .get("description")
-                        .and_then(|description| description.as_str())
-                });
-            if let Some(description) = description
-                && let Some(line) = description
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-            {
-                return line.chars().take(48).collect();
-            }
-        }
-        return mode.name().to_owned();
-    }
-    let line = prompt.lines().map(str::trim).find(|line| {
-        !line.is_empty()
-            && !line.starts_with('{')
-            && !line.starts_with('[')
-            && !line.starts_with('"')
-            && !line.starts_with("```")
-    });
-    match line {
-        Some(line) => {
-            let cleaned = line.trim_start_matches('#').trim_start_matches('*').trim();
-            if cleaned.is_empty() {
-                mode.name().to_owned()
-            } else {
-                cleaned.chars().take(48).collect()
-            }
-        }
-        None => mode.name().to_owned(),
-    }
-}
-
-fn job_title(job: &Job) -> String {
-    title_from_prompt(&job.request.prompt, job.request.mode)
-}
-
-fn duration_label(job: &Job) -> Option<String> {
-    let r = &job.request;
-    if r.mode == Mode::Image || r.mode.upscale() || r.mode == Mode::RefModBake {
-        return None;
-    }
-    if let Some(seconds) = r.advanced.duration_seconds {
-        Some(tr!("ui.seconds", @sec = seconds))
-    } else if r.frames > 0 {
-        Some(tr!("ui.frames_unit", @n = r.frames))
-    } else {
-        None
-    }
-}
-
-fn elapsed_label(job: &Job) -> Option<String> {
-    let milliseconds = match job.elapsed_ms {
-        Some(milliseconds) => milliseconds,
-        None if job.status == Status::Done => elapsed_ms_from_message(&job.message)?,
-        None => return None,
-    };
-    let seconds = milliseconds / 1000;
-    Some(format!("{:02}:{:02}", seconds / 60, seconds % 60))
-}
-
-fn elapsed_ms_from_message(message: &str) -> Option<u64> {
-    let seconds: f64 = message.split_whitespace().find_map(|word| {
-        word.trim_matches(|c: char| !c.is_ascii_digit() && c != '.')
-            .parse()
-            .ok()
-    })?;
-    (seconds.is_finite() && seconds >= 0.).then(|| (seconds * 1000.).round() as u64)
-}
-
-fn section_label(cx: &Context<Studio>, text: impl Into<SharedString>, count: Option<usize>) -> Div {
-    let theme = cx.theme();
-    let mut label = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .px(px(6.))
-        .pt(px(8.))
-        .pb(px(4.))
-        .child(
-            div()
-                .text_size(px(10.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(text.into()),
-        );
-    if let Some(count) = count {
-        label = label.child(
-            div()
-                .text_size(px(10.))
-                .text_color(theme.muted_foreground)
-                .child(count.to_string()),
-        );
-    }
-    label
-}
-
-fn icon_button(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    active: bool,
-    label: impl Into<SharedString>,
-    cx: &Context<Studio>,
-    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let label = label.into();
-    let color = if active {
-        theme.link
-    } else {
-        theme.muted_foreground
-    };
-    div()
-        .id(id.into())
-        .size(px(26.))
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .cursor_pointer()
-        .text_color(color)
-        .aria_label(label.clone())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .when(active, |p| p.bg(theme.link.opacity(0.14)))
-        .hover(move |s| s.bg(theme.button_secondary_hover))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
-        .child(glyph(icon, 14., color))
-}
-
-fn small_icon_button(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    label: impl Into<SharedString>,
-    cx: &Context<Studio>,
-    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let label = label.into();
-    let color = theme.muted_foreground;
-    div()
-        .id(id.into())
-        .size(px(22.))
-        .rounded(px(3.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .cursor_pointer()
-        .text_color(color)
-        .aria_label(label.clone())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .hover(move |s| s.bg(theme.button_secondary_hover))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
-        .child(glyph(icon, 12., color))
-}
-
-fn viewer_play_button(
-    playing: bool,
-    cx: &Context<Studio>,
-    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let label: SharedString = if playing {
-        tr!("ui.pause_video").into()
-    } else {
-        tr!("ui.play_video").into()
-    };
-    let icon = if playing {
-        IconName::Pause
-    } else {
-        IconName::Play
-    };
-    div()
-        .id("viewer-play")
-        .size(px(26.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .cursor_pointer()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.button_secondary)
-        .text_color(theme.foreground)
-        .aria_label(label.clone())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .hover(move |s| s.bg(theme.button_secondary_hover))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
-        .child(glyph(icon, 11., theme.foreground))
-}
-
-fn transport_icon_button(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    active: bool,
-    label: impl Into<SharedString>,
-    cx: &Context<Studio>,
-    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let label = label.into();
-    let color = if active {
-        theme.link
-    } else {
-        theme.muted_foreground
-    };
-    div()
-        .id(id.into())
-        .size(px(24.))
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .cursor_pointer()
-        .aria_label(label.clone())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .when(active, |p| p.bg(theme.link.opacity(0.14)))
-        .hover(move |s| s.bg(theme.button_secondary_hover))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
-        .child(glyph(icon, 12., color))
-}
-
-fn primary_action(
-    id: impl Into<SharedString>,
-    icon: IconName,
-    text: impl Into<SharedString>,
-    enabled: bool,
-    cx: &Context<Studio>,
-    f: impl Fn(&mut Studio, &ClickEvent, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let bg = if enabled {
-        theme.button_primary
-    } else {
-        theme.button_secondary
-    };
-    let fg = if enabled {
-        theme.button_primary_foreground
-    } else {
-        theme.muted_foreground
-    };
-    let hover = if enabled {
-        theme.button_primary_hover
-    } else {
-        theme.button_secondary_hover
-    };
-    div()
-        .id(id.into())
-        .h(px(28.))
-        .px(px(10.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .flex_shrink_0()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(if enabled {
-            theme.button_primary
-        } else {
-            theme.border
-        })
-        .bg(bg)
-        .text_color(fg)
-        .text_size(px(11.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .opacity(if enabled { 1. } else { 0.65 })
-        .when(enabled, |p| p.cursor_pointer())
-        .when(enabled, |p| {
-            p.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        })
-        .when(enabled, |p| {
-            p.hover(move |s| s.bg(hover))
-                .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
-        })
-        .child(glyph(icon, 13., fg))
-        .child(text.into())
-}
-
-fn tooltip_slot(cx: &Context<Studio>, text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(px(10.))
-        .text_color(cx.theme().muted_foreground)
-        .child(text.into())
-}
-
-fn inspector_head(cx: &Context<Studio>, title: impl Into<SharedString>) -> Div {
-    div()
-        .h(px(20.))
-        .flex()
-        .items_center()
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(cx.theme().muted_foreground)
-        .child(title.into())
-}
-
-fn inspector_collapsible_head(
-    id: &'static str,
-    title: impl Into<SharedString>,
-    summary: impl Into<SharedString>,
-    open: bool,
-    cx: &Context<Studio>,
-    on_toggle: impl Fn(&mut Studio, &mut Window, &mut Context<Studio>) + 'static,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let icon = if open {
-        IconName::ChevronDown
-    } else {
-        IconName::ChevronRight
-    };
-    div()
-        .id(id)
-        .h(px(22.))
-        .px(px(2.))
-        .mx(px(-2.))
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(theme.button_secondary.opacity(0.6)))
-        .on_click(cx.listener(move |u, _, w, cx| on_toggle(u, w, cx)))
-        .child(glyph(icon, 12., theme.muted_foreground))
-        .child(
-            div()
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if open {
-                    theme.button_secondary_foreground
-                } else {
-                    theme.muted_foreground
-                })
-                .child(title.into()),
-        )
-        .child(div().flex_1())
-        .child(
-            div()
-                .text_size(px(10.))
-                .text_color(theme.muted_foreground)
-                .truncate()
-                .child(summary.into()),
-        )
-}
-
-fn inspector_field(
-    cx: &Context<Studio>,
-    label: impl Into<SharedString>,
-    control: impl IntoElement,
-) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .min_w_0()
-        .child(
-            div()
-                .text_size(px(10.))
-                .text_color(cx.theme().muted_foreground)
-                .child(label.into()),
-        )
-        .child(control)
-}
-
-fn inspector_row(
-    cx: &Context<Studio>,
-    label: impl Into<SharedString>,
-    control: impl IntoElement,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .w(px(70.))
-                .flex_shrink_0()
-                .text_size(px(10.5))
-                .text_color(cx.theme().muted_foreground)
-                .child(label.into()),
-        )
-        .child(div().flex_1().min_w_0().child(control))
-}
-
-fn inspector_input(f: &Entity<InputState>) -> Input {
-    Input::new(f).small().h(px(26.)).text_size(px(10.5))
-}
-
-fn inspector_select<D>(select: Select<D>, cx: &Context<Studio>) -> Select<D>
-where
-    D: SearchableListDelegate + 'static,
-    <D::Item as SearchableListItem>::Value: PartialEq + Clone,
-{
-    let theme = cx.theme();
-    select
-        .appearance(false)
-        .small()
-        .h(px(26.))
-        .text_size(px(10.5))
-        .font_weight(FontWeight::NORMAL)
-        .text_color(theme.foreground)
-        .bg(theme.input)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(px(4.))
-        .w_full()
-}
-
-fn divider(cx: &Context<Studio>) -> Div {
-    div()
-        .w(px(1.))
-        .h(px(18.))
-        .bg(cx.theme().border)
-        .flex_shrink_0()
-}
-
 fn resize_handle(
     id: &'static str,
     target: PanelResize,
@@ -792,109 +249,13 @@ impl Studio {
     }
 
     fn work_area(&self, width: f32, cx: &Context<Self>) -> AnyElement {
-        if !self.workspace.page.workspace() {
-            if matches!(self.workspace.page, Page::Setup | Page::Preferences) {
-                return self.settings_view(cx).into_any_element();
-            }
-            if self.workspace.page == Page::Jobs {
-                return self.jobs_page(width, cx).into_any_element();
-            }
-            if self.workspace.page == Page::Guide {
-                return self.guide_view(cx).into_any_element();
-            }
-            let content = div();
-            return div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .id("aux-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(12.))
-                        .pt(px(10.))
-                        .pb(px(12.))
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .justify_center()
-                                .child(div().w(px(920.)).child(content)),
-                        ),
-                )
-                .into_any_element();
+        match self.workspace.page {
+            Page::Setup | Page::Preferences => return self.settings_view(cx).into_any_element(),
+            Page::Jobs => return self.jobs_page(width, cx).into_any_element(),
+            Page::Guide => return self.guide_view(cx).into_any_element(),
+            Page::Create | Page::Board | Page::Library => {}
         }
-
-        let browser_open = self.workspace.browser_open;
-        let inspector_open = self.workspace.inspector_open;
-        let compact = width < 1120.;
-        let default_browser_width = if compact {
-            BROWSER_COMPACT_WIDTH
-        } else {
-            BROWSER_WIDTH
-        };
-        let default_inspector_width = if compact {
-            INSPECTOR_COMPACT_WIDTH
-        } else {
-            INSPECTOR_WIDTH
-        };
-        let (browser_width, inspector_width) = fit_side_widths(
-            width,
-            browser_open,
-            inspector_open,
-            self.workspace
-                .browser_width
-                .unwrap_or(default_browser_width),
-            self.workspace
-                .inspector_width
-                .unwrap_or(default_inspector_width),
-        );
-        let center_width = (width
-            - if browser_open { browser_width } else { 0. }
-            - if inspector_open { inspector_width } else { 0. })
-        .max(0.);
-        let gallery_selected = (self.workspace.page == Page::Library)
-            .then(|| self.gallery_selected_job())
-            .flatten();
-        let mut row = div().relative().flex().flex_1().min_h_0().flex();
-        if browser_open {
-            row = row.child(self.browser_panel(browser_width, cx));
-        }
-        row = row.child(match self.workspace.page {
-            Page::Board => self.storyboard_center(center_width, cx),
-            Page::Library => self.gallery_grid(gallery_selected.as_ref(), center_width, cx),
-            _ => self.viewer_panel(center_width, cx),
-        });
-        if inspector_open {
-            row = row.child(match self.workspace.page {
-                Page::Library => {
-                    self.job_side_panel(gallery_selected.as_ref(), true, inspector_width, cx)
-                }
-                _ => self.inspector_panel(inspector_width, cx),
-            });
-        }
-        if browser_open {
-            row = row.child(resize_handle(
-                "resize-browser",
-                PanelResize::Browser,
-                true,
-                browser_width,
-                false,
-            ));
-        }
-        if inspector_open {
-            row = row.child(resize_handle(
-                "resize-inspector",
-                PanelResize::Inspector,
-                true,
-                inspector_width,
-                true,
-            ));
-        }
-
+        let row = self.workspace_panels(width, cx);
         let queue_height = clamp_queue_height(
             self.workspace.queue_height.unwrap_or(QUEUE_HEIGHT),
             self.workspace
@@ -938,6 +299,74 @@ impl Studio {
             area.child(self.queue_strip(cx))
         };
         area.into_any_element()
+    }
+
+    fn workspace_panels(&self, width: f32, cx: &Context<Self>) -> Div {
+        let browser_open = self.workspace.browser_open;
+        let inspector_open = self.workspace.inspector_open;
+        let compact = width < 1120.;
+        let default_browser_width = if compact {
+            BROWSER_COMPACT_WIDTH
+        } else {
+            BROWSER_WIDTH
+        };
+        let default_inspector_width = if compact {
+            INSPECTOR_COMPACT_WIDTH
+        } else {
+            INSPECTOR_WIDTH
+        };
+        let (browser_width, inspector_width) = fit_side_widths(
+            width,
+            browser_open,
+            inspector_open,
+            self.workspace
+                .browser_width
+                .unwrap_or(default_browser_width),
+            self.workspace
+                .inspector_width
+                .unwrap_or(default_inspector_width),
+        );
+        let center_width = (width
+            - if browser_open { browser_width } else { 0. }
+            - if inspector_open { inspector_width } else { 0. })
+        .max(0.);
+        let gallery_selected = (self.workspace.page == Page::Library)
+            .then(|| self.gallery_selected_job())
+            .flatten();
+        let mut row = div().relative().flex().flex_1().min_h_0().flex();
+        if browser_open {
+            row = row.child(self.browser_panel(browser_width, cx));
+        }
+        row = row.child(match self.workspace.page {
+            Page::Board => self.storyboard_center(center_width, cx),
+            Page::Library => self.gallery_grid(gallery_selected, center_width, cx),
+            _ => self.viewer_panel(center_width, cx),
+        });
+        if inspector_open {
+            row = row.child(match self.workspace.page {
+                Page::Library => self.job_side_panel(gallery_selected, true, inspector_width, cx),
+                _ => self.inspector_panel(inspector_width, cx),
+            });
+        }
+        if browser_open {
+            row = row.child(resize_handle(
+                "resize-browser",
+                PanelResize::Browser,
+                true,
+                browser_width,
+                false,
+            ));
+        }
+        if inspector_open {
+            row = row.child(resize_handle(
+                "resize-inspector",
+                PanelResize::Inspector,
+                true,
+                inspector_width,
+                true,
+            ));
+        }
+        row
     }
 
     fn resize_panel_to(&mut self, target: PanelResize, x: f32, y: f32, cx: &mut Context<Self>) {
@@ -1048,7 +477,7 @@ mod layout_tests {
             output: Some("clip.mp4".into()),
             elapsed_ms: None,
         };
-        assert_eq!(super::video_output(&job), job.output);
+        assert_eq!(super::video_output(&job), job.output.as_ref());
         assert_eq!(super::video_duration_hint(&job), 3.);
         std::sync::Arc::make_mut(&mut job.request)
             .advanced

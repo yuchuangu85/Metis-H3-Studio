@@ -112,7 +112,8 @@ while [[ $# -gt 0 ]]; do case "$1" in
 --reference) pic=$2;; --prompt) prompt=$2;; --dit) dit=$2;;
 esac; shift 2; done
 case "$prompt" in
-timeline-red) [[ "$out" == */shot-0/joint.mp4 && "$joint" == 124 && "$overlap" == 5 && "$dit" == *fl2va* && "$steps" == 20 ]];;
+timeline-red) [[ "$out" == */shot-0/grid.mp4 && -z "$joint" && "$n" == 158 && "$dit" == *fl2va* && "$steps" == 20 ]] || exit 82;;
+timeline-long) [[ "$out" == */shot-0/joint.mp4 && "$joint" == 124 && "$overlap" == 39 && "$dit" == *fl2va* && "$steps" == 20 ]] || exit 83;;
 timeline-blue) [[ "$out" == */shot-1/grid.mp4 && -z "$tail_in" && -z "$tail_out" && "$n" == 56 ]];;
 timeline-group) [[ "$out" == */grid.mp4 && "$n" == 39 ]];;
 textvideo) [[ -z "$ref" && -z "$pic" && "$dit" == *fl2va* && "$steps" == 20 ]];;
@@ -201,8 +202,8 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
     text["prompt"] = json!("textvideo");
     text["steps"] = json!(20);
     launch(json!([settings, text]), &d.join("h3"), true);
-    // A long first shot runs as one joint timeline, then the next shot starts
-    // fresh and each shot is trimmed/placed at its exact script boundary.
+    // Both shots fit a single H3 pass. Defer cropping until assembly and
+    // verify the cut on the delivery grid, not the padded engine grid.
     let mut timeline = text.clone();
     timeline["advanced"] = json!({"duration_seconds":8});
     timeline["width"] = json!(854);
@@ -278,6 +279,20 @@ exec '{f}' -v error -f lavfi -i "color=$color:s=${{w}}x${{h}}:r=24" -f lavfi -i 
         assert!(rgb[2] > 200 && rgb[0] < 50, "bracketed {frame}: {rgb:?}");
     }
     let parts = timed.parent().unwrap().join("parts");
+    assert!(parts.join("shot-0/grid.mp4").is_file());
+    assert!(!parts.join("shot-0/result.mp4").exists());
+    assert!(parts.join("shot-1/grid.mp4").is_file());
+    assert!(!parts.join("shot-1/result.mp4").exists());
+
+    // Beyond the 15 s single-pass limit the first shot must still use
+    // overlapping context windows and finish delivery before assembly.
+    let mut joint = timeline.clone();
+    joint["advanced"]["duration_seconds"] = json!(18);
+    joint["frames"] = json!(432);
+    joint["prompt"] = json!("0–16s: timeline-long\n16–18s: timeline-blue");
+    let long = launch(json!([settings, joint]), &d.join("script-joint"), true);
+    let parts = long.parent().unwrap().join("parts");
+    assert!(parts.join("shot-0/joint.mp4").is_file());
     assert!(parts.join("shot-0/result.mp4").is_file());
     assert!(parts.join("shot-1/grid.mp4").is_file());
     assert!(!parts.join("shot-1/result.mp4").exists());

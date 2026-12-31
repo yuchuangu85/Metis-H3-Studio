@@ -56,6 +56,17 @@ class LocalRender(unittest.TestCase):
         self.check_render(False, self.convert("slow.mp4", "-vf", "setpts=1.2*PTS", "-r", "20",
                                               "-c:v", "mpeg4", "-c:a", "copy"))
 
+    def test_generated_audio_follows_family(self):
+        silent = self.convert("silent.mp4", "-an", "-c:v", "copy")
+        larger = self.convert("silent-2x.mp4", "-an", "-vf", "scale=128:128", "-c:v", "mpeg4")
+        for family in ("H3", "LtxVideo", "Wan22", "HunyuanVideo15"):
+            with self.subTest(family=family):
+                audio = family in {"H3", "LtxVideo"}
+                self.check_render(audio, mode="TextVideo", family=family)
+                self.check_render(not audio, silent, mode="TextVideo", family=family)
+                self.check_render(not audio, larger, mode="TextVideo", family=family,
+                                  advanced=dict(post_upscale="RelayVSR"))
+
     def test_video_upscale_and_chained_scale(self):
         bigger = self.convert("large.mp4", "-vf", "scale=128:128", "-c:v", "mpeg4", "-c:a", "copy")
         opts = dict(source=str(FIXTURE), scale=2)
@@ -70,6 +81,7 @@ class LocalRender(unittest.TestCase):
 
     def test_image_upscale(self):
         image = self.convert("source.png", "-frames:v", "1")
+        self.check_render(True, image, mode="Repaint", advanced=dict(source=str(image)))
         large = self.convert("large.png", "-vf", "scale=128:128", "-frames:v", "1")
         opts = dict(source=str(image))
         self.check_render(True, large, mode="RelayVSR", advanced=opts)

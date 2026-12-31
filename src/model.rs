@@ -10,7 +10,7 @@ pub struct Settings {
     pub engine: PathBuf,
     pub models: PathBuf,
     pub outputs: PathBuf,
-    /// Reuse the loaded DiT across shots/windows of one job (opt-in).
+    /// Reuse DiT across shots, windows and compatible H3 queue jobs (opt-in).
     #[serde(default)]
     pub reuse_model: bool,
     /// Download Hugging Face files through the hf-mirror.com mirror.
@@ -74,12 +74,24 @@ pub struct WanSettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HunyuanSettings {
+    /// Official diffusers runner or the self-contained PocketAI Q8 package.
+    pub backend: HunyuanBackend,
     /// Python interpreter with the runner's dependencies installed.
     pub engine: PathBuf,
     /// Path to the hunyuanvideo-1.5-mlx generate.py entry point.
     pub runner: PathBuf,
     /// Directory containing shared/ and 480p_t2v_distilled/.
     pub model: PathBuf,
+    /// PocketAI model directory. Its runtime is expected at
+    /// `.venv/bin/pocketai-video` inside this directory.
+    pub pocketai_model: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HunyuanBackend {
+    #[default]
+    OfficialMlx,
+    PocketAiQ8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

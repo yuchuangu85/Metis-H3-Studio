@@ -44,7 +44,8 @@ def main():
     cmd = [binary, "--local-workflow", config, result]
     env = dict(os.environ, HF_HUB_OFFLINE="1")
     started = time.monotonic()
-    report = {"mode": mode, "seed": req.get("seed"), "render_exit": None, "media_verified": False,
+    report = {"family": req.get("family", "H3"), "mode": mode, "seed": req.get("seed"),
+              "render_exit": None, "media_verified": False,
               "visual_parity": "not evaluated", "workspace": str(d)}
     try:
         with (d / "render.log").open("wb") as log:

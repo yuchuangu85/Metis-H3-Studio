@@ -22,6 +22,21 @@ class Layers(unittest.TestCase):
             self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
             return result.stderr
 
+    def test_sizes_count_physical_lines_without_blocking_large_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "main.rs").write_text("mod queue;\nmod ui;")
+            (root / "queue.rs").write_text("// comment\n\n" * 500)
+            (root / "ui").mkdir()
+            (root / "ui/view.rs").write_text("\n" * 1001)
+            result = subprocess.run([sys.executable, "-B", SCRIPT, "--sizes", root],
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("2003 lines", result.stdout)
+            self.assertIn("1 over 1000", result.stdout)
+            self.assertIn("1001  ui/view.rs", result.stdout)
+            self.assertLess(result.stdout.index("ui/view.rs"), result.stdout.index("queue.rs"))
+
     def test_same_layer_and_downward_dependencies(self):
         self.check({
             "main.rs": "mod ui; mod queue; mod runtime; mod timed; mod model; ui::run();",
@@ -32,6 +47,18 @@ class Layers(unittest.TestCase):
             "json.rs": "mod tests { use super::*; }",
             "i18n.rs": "impl crate::model::Mode {} fn set() { crate::json::write_json(); }",
         }, True)
+
+    def test_external_runners_are_workflows(self):
+        for name in ("ltx", "wan", "hunyuan"):
+            with self.subTest(name=name):
+                self.check({"main.rs": f"mod {name};", f"{name}.rs": "use crate::timeline;",
+                            "runtime.rs": f"use crate::{name};"}, True)
+                issues = self.check({f"{name}.rs": "use crate::validation;"}, False)
+                self.assertIn(f"{name} -> validation", issues)
+
+    def test_tools_do_not_import_engine_backend(self):
+        self.check({"backend.rs": "pub use crate::tools::file;"}, True)
+        self.check({"tools.rs": "use crate::backend;"}, False)
 
     def test_grouped_imports_direct_calls_and_aliases(self):
         issues = self.check({

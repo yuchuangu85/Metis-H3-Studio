@@ -1,9 +1,10 @@
 use super::*;
+use crate::ui::view::job_actions::delete_job_on_click;
 
 impl Studio {
     pub(super) fn queue_dock(&self, height: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let (total, jobs) = self.jobs.snapshot.recent_jobs(usize::MAX, false);
+        let (total, _) = self.jobs.snapshot.recent_jobs(0, false);
         let head = row()
             .h(px(30.))
             .flex_shrink_0()
@@ -53,178 +54,47 @@ impl Studio {
                 },
             ));
 
-        let mut rows = div()
-            .id("queue-dock-list")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.jobs.queue_scroll);
-        if jobs.is_empty() {
-            rows = rows.child(
-                div()
-                    .h(px(110.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(11.))
-                    .text_color(theme.muted_foreground)
-                    .child(tr!("ui.queue_empty")),
-            );
-        }
-        for (i, job) in jobs.into_iter().enumerate() {
-            let id = job.id.clone();
-            let cancel_id = job.id.clone();
-            let cancel_button_id = format!("queue-cancel-{}", job.id);
-            let cancellable = matches!(job.status, Status::Running | Status::Queued);
-            let selected_job = self.jobs.selected_job.as_deref() == Some(job.id.as_str());
-            let (resolution, steps) = Self::job_spec_columns(&job.request);
-            let elapsed = elapsed_label(job);
-            let (delete_title, delete_detail, delete_notice) = Self::delete_confirmation(job);
-            let delete_id = job.id.clone();
-            let regenerate_request = job.request.clone();
-            rows = rows.child(
-                div()
-                    .id(format!("queue-row-{}", job.id))
-                    .h(px(40.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .cursor_pointer()
-                    .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
-                    .hover(move |s| s.bg(theme.button_secondary_hover))
-                    .on_click(cx.listener(move |u, _, _, cx| {
-                        u.jobs.selected_job = Some(id.clone());
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .w(px(20.))
-                            .text_size(px(10.))
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{:02}", i + 1)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(180.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .w(px(36.))
-                                    .h(px(20.))
-                                    .flex_shrink_0()
-                                    .overflow_hidden()
-                                    .rounded(px(2.))
-                                    .bg(theme.muted)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when_some(self.jobs.snapshot.poster(job), |p, file| {
-                                        p.child(img(file).size_full().object_fit(poster_fit(job)))
-                                    })
-                                    .when(self.jobs.snapshot.poster(job).is_none(), |p| {
-                                        p.child(glyph(
-                                            mode_icon(job.request.mode),
-                                            11.,
-                                            theme.muted_foreground,
-                                        ))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_size(px(11.))
-                                    .truncate()
-                                    .child(job_title(job)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w(px(96.))
-                            .flex_shrink_0()
-                            .text_size(px(10.5))
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(resolution),
-                    )
-                    .child(
-                        div()
-                            .w(px(66.))
-                            .flex_shrink_0()
-                            .text_size(px(10.5))
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(steps),
-                    )
-                    .child(
-                        div()
-                            .w(px(88.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .text_size(px(10.5))
-                            .text_color(theme.muted_foreground)
-                            .when_some(elapsed, |p, elapsed| {
-                                p.child(glyph(IconName::Clock, 11., theme.muted_foreground))
-                                    .child(tr!("ui.elapsed", @time = elapsed))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .w(px(128.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(2.))
-                            .when(cancellable, |p| {
-                                p.child(small_icon_button(
-                                    cancel_button_id,
-                                    IconName::CircleX,
-                                    tr!("ui.cancel_task"),
+        let rows = if total == 0 {
+            div()
+                .h(px(110.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.))
+                .text_color(theme.muted_foreground)
+                .child(tr!("ui.queue_empty"))
+                .into_any_element()
+        } else {
+            // Rows have a fixed height. Build controls only for the visible range,
+            // not for every historical job on each progress update.
+            uniform_list(
+                "queue-dock-list",
+                total,
+                cx.processor(|studio, range: std::ops::Range<usize>, _, cx| {
+                    let (_, jobs) = studio.jobs.snapshot.recent_jobs(range.end, false);
+                    range
+                        .filter_map(|i| {
+                            let job = jobs.get(i)?;
+                            Some(
+                                queue_row(
+                                    i,
+                                    job,
+                                    studio.jobs.snapshot.poster(job),
+                                    studio.jobs.selected_job.as_deref() == Some(job.id.as_str()),
+                                    queue_actions(job, cx),
                                     cx,
-                                    move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
-                                ))
-                            })
-                            .child(
-                                badge(cx, tr!("ui.regenerate"))
-                                    .id(format!("queue-regenerate-{}", job.id))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(theme.button_secondary_hover))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(move |u, _, w, cx| {
-                                        u.load(&regenerate_request, w, cx);
-                                    })),
+                                    cx.listener(select_job_on_click(job.id.clone())),
+                                )
+                                .test_support(),
                             )
-                            .child(small_icon_button(
-                                format!("queue-delete-{}", job.id),
-                                IconName::Trash,
-                                tr!("ui.delete_work"),
-                                cx,
-                                move |u, _, w, cx| {
-                                    u.confirm_delete_job(
-                                        delete_id.clone(),
-                                        delete_title.clone(),
-                                        delete_detail.clone(),
-                                        delete_notice.clone(),
-                                        w,
-                                        cx,
-                                    );
-                                },
-                            )),
-                    ),
-            );
-        }
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.jobs.queue_scroll)
+            .size_full()
+            .into_any_element()
+        };
 
         div()
             .h(px(height))
@@ -243,14 +113,17 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .child(rows)
-                    .child(thin_scrollbar("queue-scrollbar", &self.jobs.queue_scroll)),
+                    .child(thin_scrollbar(
+                        "queue-scrollbar",
+                        &self.jobs.queue_scroll.0.borrow().base_handle,
+                    )),
             )
     }
 
     pub(super) fn queue_strip(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let (total, jobs) = self.jobs.snapshot.recent_jobs(1, false);
-        let shown = jobs.into_iter().next();
+        let shown = jobs.first();
         let mut left = row().gap(px(6.)).min_w_0().child(glyph(
             IconName::ListVideo,
             12.,
@@ -312,4 +185,130 @@ impl Studio {
                     )),
             )
     }
+}
+
+fn queue_row(
+    i: usize,
+    job: &Job,
+    poster: Option<PathBuf>,
+    selected_job: bool,
+    actions: Div,
+    cx: &App,
+    on_select: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (resolution, steps) = job_spec_columns(&job.request);
+    div()
+        .id(format!("queue-row-{}", job.id))
+        .h(px(40.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(10.))
+        .border_b_1()
+        .border_color(theme.border)
+        .cursor_pointer()
+        .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
+        .hover(move |s| s.bg(theme.button_secondary_hover))
+        .on_click(on_select)
+        .child(
+            div()
+                .w(px(20.))
+                .text_size(px(10.))
+                .text_color(theme.muted_foreground)
+                .child(format!("{:02}", i + 1)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(180.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(row_thumbnail(
+                    &job.request,
+                    poster,
+                    ThumbnailSize::Queue,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .truncate()
+                        .child(job_title(job)),
+                ),
+        )
+        .child(queue_spec(96., resolution, cx))
+        .child(queue_spec(66., steps, cx))
+        .child(queue_elapsed(job, cx))
+        .child(actions)
+}
+
+fn queue_spec(width: f32, text: String, cx: &App) -> Div {
+    div()
+        .w(px(width))
+        .flex_shrink_0()
+        .text_size(px(10.5))
+        .text_color(cx.theme().muted_foreground)
+        .truncate()
+        .child(text)
+}
+
+fn queue_elapsed(job: &Job, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .w(px(88.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(10.5))
+        .text_color(theme.muted_foreground)
+        .when_some(elapsed_label(job), |p, elapsed| {
+            p.child(glyph(IconName::Clock, 11., theme.muted_foreground))
+                .child(tr!("ui.elapsed", @time = elapsed))
+        })
+}
+
+fn queue_actions(job: &Job, cx: &Context<Studio>) -> Div {
+    let theme = cx.theme();
+    let regenerate_request = job.request.clone();
+    div()
+        .w(px(128.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(2.))
+        .when(
+            matches!(job.status, Status::Running | Status::Queued),
+            |p| {
+                let cancel_id = job.id.clone();
+                p.child(small_icon_button(
+                    format!("queue-cancel-{}", job.id),
+                    IconName::CircleX,
+                    tr!("ui.cancel_task"),
+                    cx,
+                    move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
+                ))
+            },
+        )
+        .child(
+            badge(cx, tr!("ui.regenerate"))
+                .id(format!("queue-regenerate-{}", job.id))
+                .cursor_pointer()
+                .hover(move |s| s.bg(theme.button_secondary_hover))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |u, _, w, cx| {
+                    u.load(&regenerate_request, w, cx);
+                })),
+        )
+        .child(small_icon_button(
+            format!("queue-delete-{}", job.id),
+            IconName::Trash,
+            tr!("ui.delete_work"),
+            cx,
+            delete_job_on_click(job),
+        ))
 }

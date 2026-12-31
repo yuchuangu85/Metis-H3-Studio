@@ -132,14 +132,8 @@ impl MaskCanvas {
     }
 }
 
-fn is_image_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str()))
-}
-
 fn image_or_video_input(c: &mut std::process::Command, path: &Path) {
-    if is_image_path(path) {
+    if crate::tools::is_image_path(path) {
         c.args([
             "-protocol_whitelist",
             "file",
@@ -157,45 +151,83 @@ fn image_or_video_input(c: &mut std::process::Command, path: &Path) {
 
 /// Render the first frame on the exact target canvas used by Repaint, so the
 /// interactive mask editor and the painted mask share one normalized space.
-pub fn prepare_background(
-    source: &Path,
-    width: u32,
-    height: u32,
-    out: &Path,
-) -> Result<(), String> {
-    if let Some(parent) = out.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+pub fn prepare_background(source: &Path, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    // Match the editor bound, never the resolution of the source or final render.
+    if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+        return Err(tr!("mask.invalid_canvas").into());
     }
     let mut c = crate::tools::ffmpeg()?;
     image_or_video_input(&mut c, source);
-    c.arg("-vf").arg(format!(
-        "scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1"
-    ));
-    c.args(["-frames:v", "1", "-update", "1"]).arg(out);
-    crate::tools::execute(&mut c, "mask background")
+    c.arg("-vf")
+        .arg(super::geometry_filter(width, height, false));
+    // P7 PAM carries straight RGBA through the same in-memory PNM decoder as PGM.
+    c.args([
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "pam",
+        "-pix_fmt",
+        "rgba",
+    ]);
+    let limit = width as usize * height as usize * 4 + 128; // pixels + PAM header
+    crate::tools::read_frame(&mut c, "mask background", limit)
+}
+
+fn grayscale_command(
+    path: &Path,
+    width: u32,
+    height: u32,
+    outpaint: bool,
+    frames: u32,
+) -> Result<std::process::Command, String> {
+    let mut c = crate::tools::ffmpeg()?;
+    image_or_video_input(&mut c, path);
+    let geometry = super::geometry_filter(width, height, outpaint);
+    c.arg("-vf")
+        .arg(format!("fps=24,{geometry},format=gray"))
+        .args([
+            "-frames:v",
+            &frames.to_string(),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+        ]);
+    Ok(c)
+}
+
+/// Prepare the full-resolution model weights: one plane for stills or one per frame.
+pub(super) fn prepare(r: &crate::model::Request, raw: &Path, outpaint: bool) -> Result<(), String> {
+    if r.advanced.mask.is_none() {
+        let bytes = if outpaint {
+            MaskCanvas::border_mask(r.width, r.height, 0.15, 16.0).data
+        } else {
+            vec![255u8; r.width as usize * r.height as usize]
+        };
+        return std::fs::write(raw, bytes).map_err(|e| e.to_string());
+    }
+    let path = crate::tools::mask(r)?;
+    let frames = if crate::tools::is_image_path(path) {
+        1
+    } else {
+        r.frames
+    };
+    let mut c = grayscale_command(path, r.width, r.height, outpaint, frames)?;
+    c.arg(raw);
+    crate::tools::execute(&mut c, tr!("repaint.04"))?;
+    let expected = u64::from(r.width) * u64::from(r.height) * u64::from(frames);
+    if raw.metadata().map_err(|e| e.to_string())?.len() != expected {
+        return Err(tr!("repaint.05").into());
+    }
+    Ok(())
 }
 
 /// Read an existing image/video mask onto the target canvas geometry.
 pub fn load_grayscale(path: &Path, width: u32, height: u32) -> Result<MaskCanvas, String> {
-    let raw = std::env::temp_dir().join(format!(
-        "metis-mask-load-{}-{}.gray",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    let mut c = crate::tools::ffmpeg()?;
-    image_or_video_input(&mut c, path);
-    c.arg("-vf").arg(format!(
-        "fps=24,scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,format=gray"
-    ));
-    c.args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray"])
-        .arg(&raw);
-    crate::tools::execute(&mut c, "mask load")?;
-    let data = std::fs::read(&raw).map_err(|e| e.to_string());
-    let _ = std::fs::remove_file(&raw);
-    let data = data?;
+    let mut c = grayscale_command(path, width, height, false, 1)?;
+    let data = crate::tools::read_frame(&mut c, "mask load", width as usize * height as usize)?;
     if data.len() != width as usize * height as usize {
         return Err(tr!("mask.invalid_canvas").into());
     }
@@ -209,6 +241,84 @@ pub fn load_grayscale(path: &Path, width: u32, height: u32) -> Result<MaskCanvas
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_rejects_invalid_editor_dimensions_before_decoding() {
+        for (width, height) in [
+            (0, 32),
+            (32, 0),
+            (4097, 32),
+            (32, 4097),
+            (u32::MAX, u32::MAX),
+        ] {
+            let err = prepare_background(Path::new("unused.png"), width, height).unwrap_err();
+            assert_eq!(err, tr!("mask.invalid_canvas"));
+        }
+    }
+
+    #[test]
+    fn render_masks_keep_still_geometry_and_require_all_video_frames() {
+        use crate::model::Request;
+        let dir = std::env::temp_dir().join(format!(
+            "metis-render-mask-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().format("%s-%9f")
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let mut request = Request {
+            width: 64,
+            height: 32,
+            frames: 10,
+            ..Default::default()
+        };
+        let raw = dir.join("mask.gray");
+        prepare(&request, &raw, false).unwrap();
+        assert_eq!(std::fs::read(&raw).unwrap(), vec![255; 64 * 32]);
+        prepare(&request, &raw, true).unwrap();
+        let border = std::fs::read(raw).unwrap();
+        assert_eq!(border[0], 255);
+        // The 16 px feather reaches the center of this short canvas.
+        assert!((1..255).contains(&border[16 * 64 + 32]));
+
+        let still = dir.join("square.png");
+        let mut square = MaskCanvas::new(32, 32);
+        square.data.fill(255);
+        square.save_png(&still).unwrap();
+        request.advanced.mask = Some(still);
+        let padded = dir.join("padded.gray");
+        prepare(&request, &padded, true).unwrap();
+        let data = std::fs::read(padded).unwrap();
+        assert_eq!(data.len(), 64 * 32);
+        assert_eq!([data[15], data[16], data[47], data[48]], [0, 255, 255, 0]);
+
+        request.advanced.mask =
+            Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/av64.mp4"));
+        let video = dir.join("video.gray");
+        prepare(&request, &video, false).unwrap();
+        assert_eq!(video.metadata().unwrap().len(), 64 * 32 * 10);
+        request.frames += 1;
+        let err = prepare(&request, &dir.join("short.gray"), false).unwrap_err();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(err, tr!("repaint.05"));
+    }
+
+    #[test]
+    fn saved_brush_mask_reopens_with_the_original_grayscale_plane() {
+        if crate::tools::local_tool("ffmpeg").is_err() {
+            return;
+        }
+        let path = std::env::temp_dir().join(format!(
+            "metis-brush-roundtrip-{}-{}.png",
+            std::process::id(),
+            chrono::Utc::now().format("%s-%9f")
+        ));
+        let mut original = MaskCanvas::new(64, 32);
+        original.paint_stroke(0.25, 0.5, 0.75, 0.5, 0.2, 255, 0.5);
+        original.save_png(&path).unwrap();
+        let restored = load_grayscale(&path, 64, 32);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(restored.unwrap().data, original.data);
+    }
 
     #[test]
     fn feathered_stroke_paints_and_erases_smoothly() {

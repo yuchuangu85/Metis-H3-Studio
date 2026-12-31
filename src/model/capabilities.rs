@@ -1,5 +1,5 @@
 //! Shared mode policy for the form, request validator and engine adapters.
-use super::{Mode, ModelFamily};
+use super::{HunyuanBackend, LtxPipeline, Mode, ModelFamily};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolutionLimit {
@@ -25,7 +25,7 @@ impl Mode {
         }
     }
 
-    pub fn default_steps(self) -> u32 {
+    pub const fn default_steps(self) -> u32 {
         match self {
             Self::Image | Self::ViggleSwap => 6,
             _ => 20,
@@ -112,15 +112,39 @@ impl Mode {
     }
 }
 
+impl LtxPipeline {
+    pub fn supports_negative_prompt(self) -> bool {
+        self != Self::Distilled
+    }
+}
+
 /// Family-level capability gates. Every UI control and validator asks these
 /// rather than assuming the MiniMax-H3 rule set when the selected model is
 /// LTX-Video. H3 keeps all of its existing modes and workflows.
 impl ModelFamily {
+    /// Defaults for a new form, never limits on a saved request.
+    pub const fn default_steps(self, mode: Mode) -> u32 {
+        match self {
+            Self::H3 => mode.default_steps(),
+            Self::LtxVideo => 30,
+            Self::Wan22 => 40,
+            Self::HunyuanVideo15 => 50,
+        }
+    }
+
+    pub fn supports_negative_prompt(self, pipeline: LtxPipeline, backend: HunyuanBackend) -> bool {
+        match self {
+            Self::H3 => false,
+            Self::LtxVideo => pipeline.supports_negative_prompt(),
+            Self::Wan22 => true,
+            Self::HunyuanVideo15 => backend == HunyuanBackend::OfficialMlx,
+        }
+    }
+
     pub fn supports_mode(self, mode: Mode) -> bool {
         match self {
             Self::H3 => true,
-            Self::LtxVideo => matches!(mode, Mode::TextVideo | Mode::FirstLast),
-            Self::Wan22 => matches!(mode, Mode::TextVideo | Mode::FirstLast),
+            Self::LtxVideo | Self::Wan22 => matches!(mode, Mode::TextVideo | Mode::FirstLast),
             Self::HunyuanVideo15 => mode == Mode::TextVideo,
         }
     }
@@ -190,6 +214,14 @@ impl ModelFamily {
         self == Self::H3 && mode.supports_fast()
     }
 
+    pub fn supports_pih3_dwd(self, mode: Mode) -> bool {
+        self == Self::H3 && matches!(mode, Mode::TextVideo | Mode::FirstLast)
+    }
+
+    pub fn supports_fasth3_v2(self, mode: Mode) -> bool {
+        self == Self::H3 && mode == Mode::TextVideo
+    }
+
     /// LoRA files are only applied by mmh3 (dataset-specific adapter files).
     pub fn supports_lora(self, mode: Mode, fast: bool) -> bool {
         self == Self::H3 && mode.supports_lora(fast)
@@ -218,22 +250,13 @@ impl ModelFamily {
     }
 
     pub fn supports_endpoints(self, mode: Mode) -> bool {
-        match self {
-            Self::H3 => mode.supports_endpoints(),
-            Self::LtxVideo => mode == Mode::FirstLast,
-            Self::Wan22 => mode == Mode::FirstLast,
-            Self::HunyuanVideo15 => false,
-        }
+        self.supports_mode(mode) && mode.supports_endpoints()
     }
 
     /// Wan 2.2 takes a first-frame image only; its FirstLast mode must not
     /// offer a last-frame control.
     pub fn supports_last_frame(self, mode: Mode) -> bool {
-        match self {
-            Self::H3 => mode.supports_endpoints(),
-            Self::LtxVideo => mode == Mode::FirstLast,
-            Self::Wan22 | Self::HunyuanVideo15 => false,
-        }
+        self != Self::Wan22 && self.supports_endpoints(mode)
     }
 
     pub fn supports_attention_tuning(self, mode: Mode) -> bool {
@@ -256,6 +279,28 @@ impl ModelFamily {
 #[cfg(test)]
 mod tests {
     use super::{Mode, ModelFamily};
+
+    #[test]
+    fn family_defaults_and_negative_prompts_respect_runner_variants() {
+        use super::{
+            HunyuanBackend::{OfficialMlx, PocketAiQ8},
+            LtxPipeline::{Distilled, OneStage},
+        };
+        assert_eq!(
+            ModelFamily::ALL.map(|family| family.default_steps(Mode::TextVideo)),
+            [20, 30, 40, 50]
+        );
+        assert_eq!(ModelFamily::H3.default_steps(Mode::Image), 6);
+        for (pipeline, backend, expected) in [
+            (OneStage, OfficialMlx, [false, true, true, true]),
+            (Distilled, PocketAiQ8, [false, false, true, false]),
+        ] {
+            assert_eq!(
+                ModelFamily::ALL.map(|family| family.supports_negative_prompt(pipeline, backend)),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn only_base_presets_and_the_four_step_patch_are_selectable() {

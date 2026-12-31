@@ -1,13 +1,13 @@
 use super::*;
 
 impl Studio {
-    fn selected_or_latest_job(&self, jobs: &[&Job]) -> Option<Job> {
+    fn selected_or_latest_job<'a>(&self, jobs: &[&'a Job]) -> Option<&'a Job> {
         if let Some(id) = &self.jobs.selected_job
             && let Some(job) = jobs.iter().copied().find(|job| &job.id == id)
         {
-            return Some(job.clone());
+            return Some(job);
         }
-        jobs.first().copied().cloned()
+        jobs.first().copied()
     }
 
     pub(super) fn job_side_panel(
@@ -91,6 +91,8 @@ impl Studio {
 
     fn job_detail(&self, job: &Job, gallery: bool, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
+        let poster = self.jobs.snapshot.poster(job);
+        let no_poster = poster.is_none();
         let mut panel = div().flex().flex_col().child(
             div().px(px(10.)).pt(px(10.)).child(
                 div()
@@ -104,10 +106,10 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when_some(self.jobs.snapshot.poster(job), |p, file| {
+                    .when_some(poster, |p, file| {
                         p.child(img(file).size_full().object_fit(ObjectFit::Contain))
                     })
-                    .when(self.jobs.snapshot.poster(job).is_none(), |p| {
+                    .when(no_poster, |p| {
                         p.child(glyph(
                             mode_icon(job.request.mode),
                             24.,
@@ -245,6 +247,105 @@ impl Studio {
         cx.notify();
     }
 
+    fn history_row(&self, job: &Job, selected_job: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme();
+        let poster = self.jobs.snapshot.poster(job);
+        let no_poster = poster.is_none();
+        let id = job.id.clone();
+        let cancel_id = job.id.clone();
+        let cancel_button_id = format!("job-cancel-{}", job.id);
+        let cancellable = matches!(job.status, Status::Running | Status::Queued);
+        let elapsed = elapsed_label(job)
+            .map(|time| format!(" · {}", tr!("ui.elapsed", @time = time)))
+            .unwrap_or_default();
+        div()
+            .id(format!("job-row-{}", job.id))
+            .flex_shrink_0()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(theme.border)
+            .cursor_pointer()
+            .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
+            .hover(move |s| s.bg(theme.button_secondary_hover))
+            .on_click(cx.listener(move |u, _, _, cx| {
+                u.jobs.selected_job = Some(id.clone());
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .w(px(64.))
+                    .h(px(36.))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .rounded(px(2.))
+                    .bg(theme.muted)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when_some(poster, |p, file| {
+                        p.child(img(file).size_full().object_fit(poster_fit(job)))
+                    })
+                    .when(no_poster, |p| {
+                        p.child(glyph(
+                            mode_icon(job.request.mode),
+                            17.,
+                            theme.muted_foreground,
+                        ))
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(if selected_job {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .truncate()
+                            .child(job_title(job)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(format!(
+                                "{} · {}{}",
+                                job.request.family.mode_label(job.request.mode),
+                                Self::job_specs(job),
+                                elapsed
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(10.5))
+                    .text_color(status_color(job.status, cx))
+                    .child(crate::ui::status(job.status)),
+            )
+            .when(cancellable, |p| {
+                p.child(small_icon_button(
+                    cancel_button_id,
+                    IconName::CircleX,
+                    tr!("ui.cancel_task"),
+                    cx,
+                    move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
+                ))
+            })
+    }
+
     pub(super) fn jobs_page(&self, width: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let page = self.jobs.snapshot.job_page(self.jobs.page_index);
@@ -271,111 +372,33 @@ impl Studio {
                 ))
                 .into_any_element()
         } else {
-            let mut pinned = None;
-            let mut rows = div().flex().flex_col();
-            for job in page.jobs {
-                let id = job.id.clone();
-                let cancel_id = job.id.clone();
-                let cancel_button_id = format!("job-cancel-{}", job.id);
-                let cancellable = matches!(job.status, Status::Running | Status::Queued);
-                let selected_job = selected
-                    .as_ref()
-                    .is_some_and(|current| current.id == job.id);
-                let elapsed = elapsed_label(job)
-                    .map(|time| format!(" · {}", tr!("ui.elapsed", @time = time)))
-                    .unwrap_or_default();
-                let row = div()
-                    .id(format!("job-row-{}", job.id))
-                    .flex_shrink_0()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(10.))
-                    .py(px(8.))
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .cursor_pointer()
-                    .when(selected_job, |p| p.bg(theme.link.opacity(0.14)))
-                    .hover(move |s| s.bg(theme.button_secondary_hover))
-                    .on_click(cx.listener(move |u, _, _, cx| {
-                        u.jobs.selected_job = Some(id.clone());
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .w(px(64.))
-                            .h(px(36.))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .rounded(px(2.))
-                            .bg(theme.muted)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when_some(self.jobs.snapshot.poster(job), |p, file| {
-                                p.child(img(file).size_full().object_fit(poster_fit(job)))
-                            })
-                            .when(self.jobs.snapshot.poster(job).is_none(), |p| {
-                                p.child(glyph(
-                                    mode_icon(job.request.mode),
-                                    17.,
-                                    theme.muted_foreground,
-                                ))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .font_weight(if selected_job {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .truncate()
-                                    .child(job_title(job)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(format!(
-                                        "{} · {}{}",
-                                        job.request.family.mode_label(job.request.mode),
-                                        Self::job_specs(job),
-                                        elapsed
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.5))
-                            .text_color(status_color(job.status, cx))
-                            .child(crate::ui::status(job.status)),
-                    )
-                    .when(cancellable, |p| {
-                        p.child(small_icon_button(
-                            cancel_button_id,
-                            IconName::CircleX,
-                            tr!("ui.cancel_task"),
-                            cx,
-                            move |u, _, _, cx| u.cancel_job(cancel_id.clone(), cx),
-                        ))
-                    });
-                if job.status == Status::Running {
-                    pinned = Some(row);
-                } else {
-                    rows = rows.child(row);
-                }
-            }
+            let pinned = self
+                .jobs
+                .snapshot
+                .running_job()
+                .map(|job| self.history_row(job, selected.is_some_and(|s| s.id == job.id), cx));
+            let history_count = page.jobs.len() - usize::from(pinned.is_some());
+            let selected_id = selected.map(|job| job.id.clone());
+            let rows = uniform_list(
+                format!("jobs-scroll-{index}"),
+                history_count,
+                cx.processor(move |studio, range: std::ops::Range<usize>, _, cx| {
+                    let snapshot = &studio.jobs.snapshot;
+                    let page = snapshot.job_page(index);
+                    let offset = usize::from(snapshot.running_job().is_some());
+                    range
+                        .filter_map(|i| page.jobs.get(i + offset))
+                        .map(|job| {
+                            studio
+                                .history_row(job, selected_id.as_ref() == Some(&job.id), cx)
+                                .test_support()
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full();
             div()
                 .flex()
                 .flex_col()
@@ -428,14 +451,7 @@ impl Studio {
                         }),
                 )
                 .children(pinned)
-                .child(
-                    div()
-                        .id(format!("jobs-scroll-{index}"))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(rows),
-                )
+                .child(rows)
                 .into_any_element()
         };
 
@@ -453,6 +469,6 @@ impl Studio {
                     .bg(theme.background)
                     .child(list),
             )
-            .child(self.job_side_panel(selected.as_ref(), false, inspector_width, cx))
+            .child(self.job_side_panel(selected, false, inspector_width, cx))
     }
 }

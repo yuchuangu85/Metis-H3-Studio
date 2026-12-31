@@ -2,6 +2,12 @@ use super::delete::{DELETION, WorkFiles};
 use super::*;
 use crate::model::{Mode, Request};
 use std::time::{SystemTime, UNIX_EPOCH};
+mod bench;
+mod legacy;
+mod removal;
+mod resident;
+mod startup;
+
 static NEXT_SANDBOX: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 struct Sandbox(PathBuf);
 impl Sandbox {
@@ -136,14 +142,13 @@ fn browser_recent_jobs_only_offers_available_outputs() {
         !q.snapshot()
             .recent_browser_jobs(10)
             .1
-            .iter()
             .any(|job| job.id == failed.id)
     );
     fs::remove_file(ok.published_path()).unwrap();
     let view = q.snapshot();
     let (total, rows) = view.recent_browser_jobs(10);
     assert_eq!(total, 0);
-    assert!(rows.is_empty());
+    assert_eq!(rows.len(), 0);
 }
 
 #[test]
@@ -323,348 +328,72 @@ fn cancel_stops_workflow_descendants_and_cleans_parts() {
     assert!(gone, "workflow descendant survived cancellation");
 }
 #[test]
-fn deleting_finished_video_removes_only_its_files_and_record() {
+fn keyframe_index_skips_different_requests_and_falls_back_after_external_removal() {
     let s = Sandbox::new();
     let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let first = until(&q, &insert(&q, &s.0, "first"), Status::Done);
-    let other = until(&q, &insert(&q, &s.0, "other"), Status::Done);
-    let files = WorkFiles::from_job(&first).unwrap();
-    assert!(files.output.is_file() && files.poster.is_file());
-    q.delete_work(&first.id).unwrap();
-    assert!(!files.output.exists() && !files.poster.exists() && !files.stage.exists());
-    assert!(!s.0.join("pending-delete.json").exists());
-    assert!(other.published_path().is_file() && other.poster_path().is_file());
-    drop(q);
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    assert_eq!(
-        q.jobs().iter().map(|j| &j.id).collect::<Vec<_>>(),
-        [&other.id]
-    );
-}
-
-#[test]
-fn delete_job_removes_entries_of_any_status() {
-    let s = Sandbox::new();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let running = insert(&q, &s.0, "wait");
-    until(&q, &running, Status::Running);
-    let queued = insert(&q, &s.0, "ok");
-    q.delete_job(&queued).unwrap();
-    assert!(q.jobs().iter().all(|j| j.id != queued));
-    q.delete_job(&running).unwrap();
-    assert!(q.jobs().iter().all(|j| j.id != running));
-    let failed = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
-    q.delete_job(&failed.id).unwrap();
-    assert!(q.jobs().iter().all(|j| j.id != failed.id));
-    let done = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
-    let output = done.output.clone().unwrap();
-    q.delete_job(&done.id).unwrap();
-    assert!(!output.exists());
-    assert!(q.jobs().is_empty());
-}
-
-#[test]
-fn deletion_refuses_live_inputs_and_unsafe_paths() {
-    let s = Sandbox::new();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
-    let files = WorkFiles::from_job(&job).unwrap();
-    let active = q
-        .insert(
-            job.settings.clone(),
-            Request {
-                prompt: "wait".into(),
-                advanced: crate::model::Options {
-                    source: Some(files.output.clone()),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    until(&q, &active, Status::Running);
-    assert_eq!(
-        q.delete_work(&active).unwrap_err(),
-        tr!("queue.delete_invalid")
-    );
-    assert_eq!(
-        q.delete_work(&job.id).unwrap_err(),
-        tr!("queue.delete_in_use")
-    );
-    q.cancel(&active).unwrap();
-    until(&q, &active, Status::Cancelled);
-
-    fs::remove_file(&files.poster).unwrap();
-    let external = s.0.join("unrelated.jpg");
-    fs::write(&external, "keep").unwrap();
-    std::os::unix::fs::symlink(&external, &files.poster).unwrap();
-    assert!(q.delete_work(&job.id).is_err());
-    assert!(files.output.is_file());
-    assert_eq!(fs::read(&external).unwrap(), b"keep");
-    assert!(q.jobs().iter().any(|j| j.id == job.id));
-    let mut invalid = job;
-    invalid.output = Some(external);
-    assert!(WorkFiles::from_job(&invalid).is_err());
-}
-
-#[test]
-fn failed_queue_save_puts_both_files_back() {
-    let s = Sandbox::new();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
-    let files = WorkFiles::from_job(&job).unwrap();
-    fs::remove_file(s.0.join("queue.json")).unwrap();
-    fs::create_dir(s.0.join("queue.json")).unwrap();
-    assert!(q.delete_work(&job.id).is_err());
-    assert!(files.output.is_file() && files.poster.is_file());
-    assert!(!files.stage.exists() && !s.0.join("pending-delete.json").exists());
-    assert_eq!(q.jobs()[0].id, job.id);
-}
-
-#[test]
-fn recovers_interrupted_delete_before_and_after_queue_commit() {
-    for committed in [false, true] {
-        let s = Sandbox::new();
-        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-        let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
-        let files = WorkFiles::from_job(&job).unwrap();
-        drop(q);
-        crate::storage::write_json(&s.0, DELETION, &job).unwrap();
-        fs::create_dir(&files.stage).unwrap();
-        files.stage().unwrap();
-        if committed {
-            crate::storage::write_json(&s.0, "queue", &Vec::<Job>::new()).unwrap();
-        }
-        let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-        assert_eq!(q.jobs().is_empty(), committed);
-        assert_eq!(files.output.is_file(), !committed);
-        assert_eq!(files.poster.is_file(), !committed);
-        assert!(!files.stage.exists() && !s.0.join("pending-delete.json").exists());
-    }
-}
-#[test]
-fn corrupt_history_not_overwritten() {
-    let s = Sandbox::new();
-    let p = s.0.join("queue.json");
-    fs::write(&p, "broken").unwrap();
-    assert!(Queue::open_with(s.0.clone(), fixture).is_err());
-    assert_eq!(fs::read(p).unwrap(), b"broken");
-}
-#[test]
-fn resumes_pending_without_restarting_interrupted_jobs() {
-    let s = Sandbox::new();
-    let make = |id: &str, status| Job {
-        id: id.into(),
-        status,
-        settings: Settings {
-            outputs: s.0.join("out"),
-            ..Default::default()
-        },
-        request: Arc::new(Request {
-            width: 64,
-            height: 64,
-            frames: 10,
-            prompt: "ok".into(),
-            ..Default::default()
-        }),
-        message: String::new(),
-        output: None,
-        elapsed_ms: None,
-    };
-    crate::storage::write_json(
-        &s.0,
-        "queue",
-        &[make("prev", Status::Running), make("next", Status::Queued)],
-    )
-    .unwrap();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    until(&q, "prev", Status::Interrupted);
-    let j = until(&q, "next", Status::Done);
-    let out = j.output.unwrap();
-    assert!(out.is_file());
-    assert!(
-        out.parent()
-            .unwrap()
-            .join(".metis-previews/next.jpg")
-            .is_file()
-    );
-}
-
-#[test]
-fn recovers_published_output_when_history_was_not_saved() {
-    let s = Sandbox::new();
-    let out = s.0.join("out");
-    fs::create_dir_all(&out).unwrap();
-    let job = Job {
-        id: "published".into(),
-        request: Arc::new(Request {
-            width: 64,
-            height: 64,
-            frames: 10,
-            prompt: "ok".into(),
-            ..Default::default()
-        }),
-        settings: Settings {
-            outputs: out.clone(),
-            ..Default::default()
-        },
-        status: Status::Running,
-        message: String::new(),
-        output: None,
-        elapsed_ms: None,
-    };
-    fs::write(
-        job.published_path(),
-        include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/av64.mp4"
-        )),
-    )
-    .unwrap();
-    let invalid = Job {
-        id: "invalid-output".into(),
-        ..job.clone()
-    };
-    fs::write(invalid.published_path(), b"not a video").unwrap();
-    crate::storage::write_json(&s.0, "queue", &[job, invalid]).unwrap();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let recovered = q.jobs().into_iter().find(|j| j.id == "published").unwrap();
-    assert_eq!(recovered.status, Status::Done);
-    assert_eq!(recovered.output, Some(recovered.published_path()));
-    drop(q);
-    let saved: Vec<Job> = crate::storage::read_json(&s.0.join("queue.json"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(saved[0].status, Status::Done);
-    assert_eq!(saved[1].status, Status::Interrupted);
-}
-
-#[test]
-fn model_migration_waits_for_lock_and_preserves_conflicting_directories() {
-    let s = Sandbox::new();
-    let home = s.0.join("home");
-    let legacy = s.0.join("models");
-    let target = crate::config::models_dir(&home);
-    fs::create_dir(&legacy).unwrap();
-    fs::write(legacy.join("a"), "A").unwrap();
-    let settings = Settings {
-        models: legacy.clone(),
+    let shot = Request {
+        mode: Mode::Image,
+        prompt: "match".into(),
         ..Default::default()
     };
-    crate::storage::save_settings(&s.0, &settings).unwrap();
-    let guard = File::create(s.0.join("queue.lock")).unwrap();
-    guard.try_lock().unwrap();
-    assert!(Queue::open(s.0.clone(), &home).is_err());
-    assert!(legacy.join("a").is_file());
-    assert!(!target.exists());
-    guard.unlock().unwrap();
-    fs::create_dir_all(&target).unwrap();
-    fs::write(target.join("b"), "B").unwrap();
-    let (q, loaded, warning) = Queue::open(s.0.clone(), &home).unwrap();
-    assert!(!warning.is_empty());
-    assert_eq!(loaded.models, legacy);
-    let saved: Settings = crate::storage::read_json(&s.0.join("settings.json"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(saved.models, legacy);
-    assert_eq!(fs::read(legacy.join("a")).unwrap(), b"A");
-    assert_eq!(fs::read(target.join("b")).unwrap(), b"B");
-    drop(q);
-}
-
-#[test]
-fn model_migration_recovers_before_worker_only_for_default_queued_jobs() {
-    for interrupted in [false, true] {
-        let s = Sandbox::new();
-        let home = s.0.join("home");
-        let target = crate::config::models_dir(&home);
-        let legacy = s.0.join("models");
-        let custom = s.0.join("custom");
-        fs::create_dir_all(&legacy).unwrap();
-        fs::write(legacy.join("weight"), "model").unwrap();
-        let settings = Settings {
-            models: legacy.clone(),
-            outputs: s.0.join("out"),
-            ..Default::default()
-        };
-        crate::storage::save_settings(&s.0, &settings).unwrap();
-        let make = |id: &str, status, models| Job {
-            id: id.to_owned(),
-            status,
-            settings: Settings {
-                models,
-                ..settings.clone()
-            },
+    let mut state = lock(&q.0.shared.state);
+    for (id, seed, width) in [
+        ("old", shot.seed, shot.width),
+        ("new", shot.seed, shot.width),
+        ("other", shot.seed, shot.width + 32),
+        ("different", shot.seed + 1, shot.width),
+    ] {
+        let output = s.0.join(id);
+        fs::write(&output, b"image").unwrap();
+        state.jobs.push(Arc::new(Job {
+            id: id.into(),
+            status: Status::Done,
+            settings: Settings::default(),
             request: Arc::new(Request {
-                width: 64,
-                height: 64,
-                frames: 10,
-                prompt: "ok".into(),
-                ..Default::default()
+                seed,
+                width,
+                ..shot.clone()
             }),
-            message: String::new(),
-            output: None,
+            output: Some(output),
             elapsed_ms: None,
-        };
-        crate::storage::write_json(
-            &s.0,
-            "queue",
-            &[
-                make("old", Status::Interrupted, legacy.clone()),
-                make("pending", Status::Queued, legacy.clone()),
-                make("custom", Status::Queued, custom.clone()),
-            ],
-        )
-        .unwrap();
-        if interrupted {
-            // Process stopped after rename, before either JSON snapshot was saved.
-            crate::config::migrate_legacy_models(&home, &s.0).unwrap();
-        }
-        let (q, loaded, warning) = Queue::start(s.0.clone(), &home, |settings, r, p| {
-            if !settings.models.join("weight").is_file() {
-                return Err("unavailable".into());
-            }
-            fixture(settings, r, p)
-        })
-        .unwrap();
-        assert!(warning.is_empty());
-        assert_eq!(loaded.models, target);
-        assert_eq!(until(&q, "pending", Status::Done).settings.models, target);
-        assert_eq!(until(&q, "custom", Status::Failed).settings.models, custom);
-        drop(q);
-        let (q, settings, warning) = Queue::open(s.0.clone(), &home).unwrap();
-        assert!(warning.is_empty());
-        assert_eq!(settings.models, target);
-        let saved: Vec<Job> = crate::storage::read_json(&s.0.join("queue.json"))
-            .unwrap()
-            .unwrap();
-        assert_eq!(saved[0].settings.models, legacy);
-        assert_eq!(saved[1].settings.models, target);
-        assert_eq!(saved[2].settings.models, custom);
-        drop(q);
+            message: String::new(),
+        }));
     }
+    drop(state);
+    let snapshot = q.snapshot();
+    assert_eq!(snapshot.keyframe_candidates(shot.seed).count(), 3);
+    let lookup = || {
+        crate::board::matching_keyframe(
+            &shot,
+            snapshot.keyframe_candidates(shot.seed),
+            backend::file,
+        )
+    };
+    assert_eq!(lookup().unwrap(), s.0.join("new"));
+    fs::remove_file(s.0.join("new")).unwrap();
+    assert_eq!(lookup().unwrap(), s.0.join("old"));
 }
 
 #[test]
-fn model_migration_leaves_custom_configuration_alone() {
+fn failures_are_reported_once_in_newest_first_order() {
     let s = Sandbox::new();
-    let home = s.0.join("home");
-    let legacy = s.0.join("models");
-    fs::create_dir(&legacy).unwrap();
-    let custom = s.0.join("mine");
-    crate::storage::save_settings(
-        &s.0,
-        &Settings {
-            models: custom.clone(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let (_q, settings, warning) = Queue::open(s.0.clone(), &home).unwrap();
-    assert!(warning.is_empty());
-    assert_eq!(settings.models, custom);
-    assert!(legacy.is_dir());
-    assert!(!crate::config::models_dir(&home).exists());
+    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
+    let old = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+    let waiting = insert(&q, &s.0, "wait");
+    until(&q, &waiting, Status::Running);
+    let first = insert(&q, &s.0, "invalid");
+    let before = q.snapshot();
+    assert_eq!(
+        before.new_failures(&QueueSnapshot::default()),
+        [old.message]
+    );
+    q.cancel(&waiting).unwrap();
+    let first = until(&q, &first, Status::Failed);
+    let last = until(&q, &insert(&q, &s.0, "fail"), Status::Failed);
+    let after = q.snapshot();
+    assert_ne!(first.message, last.message);
+    assert_eq!(after.new_failures(&before), [last.message, first.message]);
+    assert!(q.snapshot().new_failures(&after).is_empty());
 }
 
 #[test]
@@ -687,49 +416,6 @@ fn directory_sync_failure_after_rename_does_not_roll_back_the_queue() {
     assert_eq!(saved()[1].status, Status::Cancelled);
     assert_eq!(q.jobs()[0].status, Status::Cancelled);
     q.cancel(&running).unwrap();
-}
-
-#[test]
-fn deletion_waits_for_durable_intent_and_durable_queue_before_cleanup() {
-    let s = Sandbox::new();
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    let job = until(&q, &insert(&q, &s.0, "ok"), Status::Done);
-    let files = WorkFiles::from_job(&job).unwrap();
-    crate::json::fail_next_sync(DELETION);
-    assert!(q.delete_work(&job.id).is_err());
-    assert_eq!(q.jobs().len(), 1);
-    assert!(files.output.exists());
-    crate::json::fail_next_sync("queue");
-    assert!(q.delete_work(&job.id).is_err());
-    assert!(q.jobs().is_empty());
-    assert!(!files.output.exists());
-    assert!(files.stage.join("output").exists());
-    assert!(s.0.join("pending-delete.json").exists());
-    drop(q);
-    let q = Queue::open_with(s.0.clone(), fixture).unwrap();
-    assert!(q.jobs().is_empty());
-    assert!(!files.stage.exists());
-    assert!(!s.0.join("pending-delete.json").exists());
-}
-
-#[test]
-fn model_migration_does_not_assume_an_unrelated_target_was_moved() {
-    let s = Sandbox::new();
-    let home = s.0.join("home");
-    let legacy = s.0.join("models");
-    let target = crate::config::models_dir(&home);
-    fs::create_dir_all(&target).unwrap();
-    fs::write(target.join("other"), "unrelated").unwrap();
-    crate::storage::save_settings(
-        &s.0,
-        &Settings {
-            models: legacy.clone(),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let (_q, settings, _) = Queue::open(s.0.clone(), &home).unwrap();
-    assert_eq!(settings.models, legacy);
 }
 
 #[test]
@@ -760,14 +446,16 @@ fn queue_read_cost() {
     fs::write(&output, "fixture").unwrap();
     {
         let mut state = lock(&q.0.shared.state);
-        state.jobs.extend((0..5000).map(|i| Job {
-            id: i.to_string(),
-            status: Status::Done,
-            settings: Settings::default(),
-            request: request.clone(),
-            output: Some(output.clone()),
-            elapsed_ms: None,
-            message: "completed".into(),
+        state.jobs.extend((0..5000).map(|i| {
+            Arc::new(Job {
+                id: i.to_string(),
+                status: Status::Done,
+                settings: Settings::default(),
+                request: request.clone(),
+                output: Some(output.clone()),
+                elapsed_ms: None,
+                message: "completed".into(),
+            })
         }));
     }
     let build = std::time::Instant::now();
@@ -778,7 +466,11 @@ fn queue_read_cost() {
     );
     let now = std::time::Instant::now();
     for _ in 0..100 {
-        std::hint::black_box(snapshot.recent_browser_jobs(8));
+        let (count, recent) = snapshot.recent_browser_jobs(8);
+        std::hint::black_box(count);
+        for job in recent {
+            std::hint::black_box(job);
+        }
         std::hint::black_box(snapshot.recent_jobs(120, true));
         std::hint::black_box(snapshot.recent_jobs(120, false));
         std::hint::black_box(snapshot.status_overview(Some("2500"), false));
@@ -797,12 +489,18 @@ fn queue_snapshot_is_stable_until_refresh_and_progress_targets_one_job() {
     assert_eq!(view.poster(&done), Some(done.poster_path()));
     fs::remove_file(done.published_path()).unwrap();
     fs::remove_file(done.poster_path()).unwrap();
-    view.update_progress(&running, "warmup".into());
-    view.update_progress(&done.id, "late".into());
+    assert!(view.update_progress(&running, "warmup".into()));
+    assert!(!view.update_progress(&running, "warmup".into()));
+    assert!(!view.update_progress(&done.id, "late".into()));
     assert_eq!(view.job_page(0).jobs[0].message, "warmup");
     assert_eq!(view.recent_browser_jobs(8).0, 2);
     assert!(view.poster(&done).is_some());
     let refreshed = q.snapshot();
+    assert_ne!(refreshed.running_job().unwrap().message, "warmup");
+    assert!(std::ptr::eq(
+        view.preview(Some(&done.id)).unwrap(),
+        refreshed.preview(Some(&done.id)).unwrap()
+    ));
     assert_eq!(refreshed.recent_browser_jobs(8).0, 1);
     assert!(refreshed.poster(&done).is_none());
     q.cancel(&running).unwrap();

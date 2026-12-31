@@ -1,17 +1,28 @@
 //! Process, FFmpeg, and media-probe helpers shared by workflow modules.
-use crate::{backend, model::Request};
+use crate::model::Request;
 use serde::Deserialize;
 use std::{
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::OnceLock,
 };
 
+pub fn file(p: &Path) -> bool {
+    p.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
+pub fn executable(p: &Path) -> bool {
+    p.is_absolute()
+        && p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 pub fn local_tool(name: &str) -> Result<PathBuf, String> {
     ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
         .iter()
         .map(|d| Path::new(d).join(name))
-        .find(|p| backend::executable(p))
+        .find(|p| executable(p))
         .ok_or_else(|| tr!("advanced.01", @name = name))
 }
 
@@ -83,7 +94,7 @@ pub(crate) fn input<'a>(
 ) -> Result<&'a Path, String> {
     p.filter(|p| {
         p.is_absolute()
-            && backend::file(p)
+            && file(p)
             && p.extension()
                 .and_then(|v| v.to_str())
                 .is_some_and(|e| extensions.iter().any(|ext| e.eq_ignore_ascii_case(ext)))
@@ -137,15 +148,79 @@ pub fn video_input(c: &mut Command, p: &Path) {
     c.args(["-protocol_whitelist", "file", "-f", "mov", "-i"])
         .arg(p);
 }
-/// Extract one frame from a video as a still image (used by the comparison view).
-pub fn extract_frame(video: &Path, out: &Path) -> Result<(), String> {
-    if let Some(parent) = out.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+
+pub(crate) fn is_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// Read one FFmpeg frame without a shared output path. Close the pipe on
+/// overflow and always reap the child, even on a read error.
+pub(crate) fn read_frame(c: &mut Command, stage: &str, limit: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let failure = |e: std::io::Error| tr!("common.stage_error", @stage = stage, @detail = e);
+    let mut child = c
+        .arg("pipe:1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(failure)?;
+    let mut bytes = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .unwrap()
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() > limit {
+        let _ = child.kill();
     }
+    let status = child.wait().map_err(failure)?;
+    read.map_err(failure)?;
+    if !status.success() {
+        return Err(tr!("common.stage_error", @stage = stage, @detail = status));
+    }
+    if bytes.is_empty() || bytes.len() > limit {
+        let detail = format!("invalid frame size: {} bytes (limit {limit})", bytes.len());
+        return Err(tr!("common.stage_error", @stage = stage, @detail = detail));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn read_rgb_frame(
+    c: &mut Command,
+    stage: &str,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    // P6 header + packed RGB. Force 8-bit samples even for HDR inputs.
+    c.args([
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "ppm",
+        "-pix_fmt",
+        "rgb24",
+    ]);
+    let limit = (width as usize * height as usize)
+        .checked_mul(3)
+        .and_then(|n| n.checked_add(64))
+        .ok_or_else(|| tr!("mask.invalid_canvas").to_string())?;
+    read_frame(c, stage, limit)
+}
+
+/// Limit the comparison preview, not the original or the generated output.
+pub fn extract_frame(video: &Path) -> Result<Vec<u8>, String> {
+    const EDGE: u32 = 2048;
     let mut c = ffmpeg()?;
     video_input(&mut c, video);
-    c.args(["-frames:v", "1", "-update", "1"]).arg(out);
-    execute(&mut c, tr!("advanced.14"))
+    c.arg("-vf").arg(format!(
+        "scale=w='min(iw,{EDGE})':h='min(ih,{EDGE})':force_original_aspect_ratio=decrease"
+    ));
+    read_rgb_frame(&mut c, tr!("advanced.14"), EDGE, EDGE)
 }
 pub fn seconds(frames: u32) -> String {
     format!("{:.9}", f64::from(frames) / 24.)
@@ -409,6 +484,18 @@ pub fn remux_audio(
 #[cfg(test)]
 mod tests {
     use super::video_bitrate;
+
+    #[test]
+    fn preview_frame_pipe_rejects_empty_oversize_and_failed_processes() {
+        use std::process::Command;
+        let read = |script: &str| {
+            super::read_frame(Command::new("/bin/sh").args(["-c", script]), "preview", 3)
+        };
+        assert_eq!(read("printf abc").unwrap(), b"abc");
+        assert!(read("true").is_err());
+        assert!(read("printf abcd").is_err());
+        assert!(read("printf abc; exit 1").is_err());
+    }
 
     #[test]
     fn tensor_ops_are_limited_to_m5_and_later_chips() {

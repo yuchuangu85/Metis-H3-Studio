@@ -53,7 +53,7 @@ LTX-Video 通过外部 `ltx-2-mlx` MLX 运行器执行，需要手动准备运�
 
 ## 构建与检查
 
-多镜头和分窗任务可在「引擎与模型」开启「模型复用（实验）」，或用 `METIS_MODEL_REUSE=1` 启动 Studio / `--local-workflow`，试用任务内 DiT 复用。新版随包引擎支持此选项；旧引擎继续逐次启动。复用不跨任务，默认关闭：实测可以减少加载次数，但不保证缩短总耗时。可在后端日志中查看 `Metis local session: reused DiT`。对比同一多镜头或长片请求开启/关闭复用，可运行 `python3 scripts/benchmark-model-reuse.py STUDIO SPEC EVIDENCE_DIR`：脚本交替运行并记录总耗时、DiT 加载耗时、复用次数和最大 RSS，核对解码哈希是否一致。本机双镜头 5 秒 480p FastH3 的单次样本中，关闭复用 130.1 秒（两次加载合计 22.7 秒），开启复用 136.3 秒（一次加载 11.8 秒），因此默认仍关闭；请用脚本在自己的任务上复测。
+在「引擎与模型」开启「模型复用（实验）」，或用 `METIS_MODEL_REUSE=1` 启动 Studio / `--local-workflow`。工作流可在镜头和分窗之间复用 DiT；桌面队列还可在相邻的兼容 H3 任务间保留会话，空闲 5 分钟释放。后置超分不借用跨任务常驻引擎。复用默认关闭，减少加载次数不一定缩短总耗时。具体条件见[队列与模型复用验证](reuse_and_queue.md)。可在后端日志中查看 `Metis local session: reused DiT`。对比同一多镜头或长片请求开启/关闭复用，可运行 `python3 scripts/benchmark-model-reuse.py STUDIO SPEC EVIDENCE_DIR`：脚本交替运行并记录总耗时、DiT 加载耗时、复用次数和最大 RSS，核对解码哈希是否一致。本机双镜头 5 秒 480p FastH3 的单次样本中，关闭复用 130.1 秒（两次加载合计 22.7 秒），开启复用 136.3 秒（一次加载 11.8 秒），因此默认仍关闭；请用脚本在自己的任务上复测。
 
 对比单条视频推理性能可运行 `python3 scripts/benchmark-single-video.py STUDIO SPEC BASELINE_MMH3 CANDIDATE_MMH3 EVIDENCE_DIR`。脚本使用同一份 5 秒定时文生视频请求，交替运行两个本地引擎，记录采样、加载、解码提交、总耗时和最大 RSS，并核对完整解码的音视频哈希。哈希相同仅证明该样本输出相同；单机计时不代表所有设备的性能。
 

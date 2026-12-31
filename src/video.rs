@@ -44,7 +44,7 @@ impl Player {
         }
         let path = CString::new(path.as_os_str().as_bytes()).ok()?;
         let raw = unsafe { metis_video_open(path.as_ptr()) };
-        (!raw.is_null()).then_some(Self { raw })
+        (!raw.is_null()).then(|| Self { raw })
     }
 
     pub fn play(&self) {
@@ -119,4 +119,46 @@ impl From<Frame> for SurfaceSource {
     fn from(frame: Frame) -> Self {
         SurfaceSource::Surface(frame.0)
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn avplayer_transport_and_clip_replacement() {
+    use std::{env, fs, process::Command};
+
+    // libtest runs tests on worker threads, even with --test-threads=1.
+    let dir = env::temp_dir().join(format!("metis-avplayer-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let probe = dir.join("playback");
+    let first = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/av64.mp4");
+    let second = dir.join("第二段 clip.mp4");
+    let invalid = dir.join("invalid.mp4");
+    let result = Command::new("xcrun")
+        .args([
+            "--sdk",
+            "macosx",
+            "clang",
+            "-fmodules",
+            "-fobjc-arc",
+            "-Wno-deprecated-declarations",
+            "src/video/playback.m",
+            "-o",
+        ])
+        .arg(&probe)
+        .status()
+        .and_then(|status| {
+            if !status.success() {
+                return Ok(status);
+            }
+            fs::copy(&first, &second)?;
+            fs::write(&invalid, b"not an mp4")?;
+            Command::new(probe)
+                .arg(first)
+                .arg(second)
+                .arg(invalid)
+                .status()
+        });
+    fs::remove_dir_all(dir).unwrap();
+    let status = result.unwrap();
+    assert!(status.success(), "AVPlayer regression failed: {status}");
 }

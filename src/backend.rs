@@ -1,9 +1,10 @@
 //! Engine CLI command construction and shared media-file helpers.
+pub(crate) mod installation;
 use crate::model::{AttentionMode, Mode, Request, SamplerMode, Settings};
+pub use crate::tools::{executable, file};
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::{Mutex, OnceLock},
@@ -51,15 +52,8 @@ pub fn dit(m: Mode) -> &'static str {
         _ => FL,
     }
 }
-pub fn file(p: &Path) -> bool {
-    p.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
-}
 pub fn weight_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
-}
-pub fn executable(p: &Path) -> bool {
-    p.is_absolute()
-        && fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// Whether the configured mmh3 usage advertises an option. The pinned engine is

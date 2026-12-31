@@ -57,6 +57,7 @@ enum Slot {
     HunyuanEngine,
     HunyuanRunner,
     HunyuanModel,
+    HunyuanPocketAiModel,
     First,
     Last,
     References,
@@ -71,8 +72,10 @@ enum Slot {
 struct CopiedToast;
 struct Studio {
     _refresh_task: Task<()>,
+    frame_stats: Option<frame_stats::FrameStats>,
     queue: Queue,
     settings: Settings,
+    settings_writes: std::sync::Arc<crate::storage::SettingsWrites>,
     state_dir: PathBuf,
     notifications: state::NotificationsState,
     workspace: state::WorkspaceState,
@@ -231,7 +234,9 @@ fn status(s: Status) -> &'static str {
 }
 mod appearance;
 use appearance::Appearance;
+mod frame_stats;
 mod guide;
+mod model_snapshot;
 mod state;
 mod view;
 gpui_kit::assets::icon_assets!(

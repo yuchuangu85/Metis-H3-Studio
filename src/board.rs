@@ -29,13 +29,14 @@ pub fn apply(
 pub fn matching_keyframe<'a>(
     shot: &Request,
     candidates: impl IntoIterator<Item = (&'a Request, &'a Path)>,
+    available: impl Fn(&Path) -> bool,
 ) -> Option<&'a Path> {
     if shot.mode != Mode::Image || shot.prompt.trim().is_empty() {
         return None;
     }
     candidates
         .into_iter()
-        .find(|(candidate, _)| *candidate == shot)
+        .find(|(candidate, output)| *candidate == shot && available(output))
         .map(|(_, output)| output)
 }
 
@@ -72,12 +73,15 @@ pub fn apply_refmod_to_shots(shots: &mut [Request], refmod: &Path) -> usize {
         {
             continue;
         }
-        let frames = shot
-            .advanced
-            .duration_seconds
-            .map(|seconds| h3_frames(seconds.saturating_mul(24)))
-            .unwrap_or(shot.frames);
-        let frames = h3_frames(frames);
+        // RefMod renders directly on the sampling grid, without the timed delivery crop.
+        let (canvas, frames) = if let Some(seconds) = shot.advanced.duration_seconds {
+            let Some((canvas, _)) = crate::timed::sizes_for_output(shot.width, shot.height) else {
+                continue;
+            };
+            (canvas, seconds.saturating_mul(24))
+        } else {
+            ((shot.width, shot.height), shot.frames)
+        };
         let timeline_prompt =
             crate::timeline::parse(&shot.prompt).is_ok_and(|shots| !shots.is_empty());
         if frames > 1025
@@ -92,6 +96,8 @@ pub fn apply_refmod_to_shots(shots: &mut [Request], refmod: &Path) -> usize {
         shot.last = None;
         shot.references.clear();
         shot.fast = false;
+        shot.advanced.pih3_dwd = false;
+        shot.advanced.fasth3_v2 = false;
         shot.advanced.source = Some(refmod.to_path_buf());
         shot.advanced.duration_seconds = None;
         shot.advanced.draft_steps = 0;
@@ -101,7 +107,8 @@ pub fn apply_refmod_to_shots(shots: &mut [Request], refmod: &Path) -> usize {
         shot.advanced.viggle_edit = false;
         shot.advanced.pins.clear();
         shot.advanced.joint_window = false;
-        shot.frames = frames;
+        (shot.width, shot.height) = canvas;
+        shot.frames = h3_frames(frames);
         updated += 1;
     }
     updated
@@ -161,6 +168,7 @@ mod tests {
                 (&fallback, fallback_path.as_path()),
                 (&exact, exact_path.as_path()),
             ],
+            |_| true,
         );
         assert_eq!(found, Some(exact_path.as_path()));
         let different_size = Request {
@@ -168,7 +176,12 @@ mod tests {
             ..img_shot.clone()
         };
         assert!(
-            matching_keyframe(&img_shot, [(&different_size, fallback_path.as_path())]).is_none()
+            matching_keyframe(
+                &img_shot,
+                [(&different_size, fallback_path.as_path())],
+                |_| panic!("do not probe unrelated files")
+            )
+            .is_none()
         );
 
         let video = image_shot_to_video(&img_shot, found.map(Path::to_path_buf)).unwrap();

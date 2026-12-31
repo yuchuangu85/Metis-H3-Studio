@@ -312,6 +312,9 @@ impl Studio {
                     false,
                     cx,
                     |u, _, cx| {
+                        if !u.close_mask_editor(cx) {
+                            return;
+                        }
                         u.form.workflow.mask = None;
                         cx.notify()
                     },

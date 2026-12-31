@@ -1,6 +1,40 @@
 use super::*;
 use crate::timed::Resolution;
 
+pub(super) fn family_default_steps(family: ModelFamily, mode: Mode) -> u32 {
+    family.default_steps(mode)
+}
+
+/// A base request restored from disk can use any valid historical step count.
+/// Only add that value to this selection; never widen a fixed recipe.
+pub(super) fn sampling_steps(fast: bool, workflow: &crate::model::Options, selected: u32) -> u32 {
+    if fast {
+        Mode::FAST_STEPS
+    } else if workflow.fasth3_v2 {
+        8
+    } else if workflow.pih3_dwd && selected != 2 {
+        4
+    } else if (1..=200).contains(&selected) {
+        selected
+    } else {
+        Mode::TextVideo.default_steps()
+    }
+}
+
+fn step_choices(fast: bool, workflow: &crate::model::Options, selected: u32) -> Vec<StepChoice> {
+    let selected = sampling_steps(fast, workflow, selected);
+    let fixed = fast || workflow.pih3_dwd || workflow.fasth3_v2;
+    Mode::STEP_PRESETS
+        .into_iter()
+        .chain((!Mode::STEP_PRESETS.contains(&selected)).then_some(selected))
+        .map(|value| StepChoice {
+            value: value.to_string(),
+            title: value.to_string().into(),
+            disabled: value != selected && (fixed || !Mode::step_enabled(value, false)),
+        })
+        .collect()
+}
+
 fn resolution_title(resolution: Resolution) -> String {
     let base = if resolution.short_side == 2160 {
         "4K".to_owned()
@@ -63,17 +97,12 @@ impl Studio {
         )
     }
 
-    pub(super) fn step_options(fast: bool) -> SearchableVec<StepChoice> {
-        SearchableVec::new(
-            Mode::STEP_PRESETS
-                .into_iter()
-                .map(|value| StepChoice {
-                    value: value.to_string(),
-                    title: value.to_string().into(),
-                    disabled: !Mode::step_enabled(value, fast),
-                })
-                .collect::<Vec<_>>(),
-        )
+    pub(super) fn step_options(
+        fast: bool,
+        workflow: &crate::model::Options,
+        selected: u32,
+    ) -> SearchableVec<StepChoice> {
+        SearchableVec::new(step_choices(fast, workflow, selected))
     }
 
     pub(super) fn duration_options(family: ModelFamily) -> SearchableVec<DurationChoice> {
@@ -233,5 +262,52 @@ impl Studio {
             })
             .collect::<Vec<_>>(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sampling_steps, step_choices};
+    use crate::model::Options;
+
+    #[test]
+    fn saved_steps_remain_selectable_without_unlocking_fixed_recipes() {
+        let base = Options::default();
+        for n in [1, 2, 4, 6, 8, 12, 16, 20, 37, 200] {
+            let choices = step_choices(false, &base, n);
+            assert_eq!(
+                choices
+                    .iter()
+                    .filter(|c| !c.disabled && c.value == n.to_string())
+                    .count(),
+                1
+            );
+            assert_eq!(sampling_steps(false, &base, n), n);
+        }
+        assert!(
+            step_choices(false, &base, 20)
+                .iter()
+                .find(|c| c.value == "4")
+                .unwrap()
+                .disabled
+        );
+        for (fast, dwd, v2, selected, expected) in [
+            (true, false, false, 37, 4),
+            (false, true, false, 2, 2),
+            (false, true, false, 37, 4),
+            (false, false, true, 20, 8),
+        ] {
+            let options = Options {
+                pih3_dwd: dwd,
+                fasth3_v2: v2,
+                ..Default::default()
+            };
+            let enabled: Vec<_> = step_choices(fast, &options, selected)
+                .into_iter()
+                .filter(|c| !c.disabled)
+                .map(|c| c.value)
+                .collect();
+            assert_eq!(enabled, [expected.to_string()]);
+        }
     }
 }

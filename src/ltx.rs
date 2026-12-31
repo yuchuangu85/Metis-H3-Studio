@@ -15,7 +15,7 @@ use crate::{
 };
 use std::{fs, path::Path, process::Command};
 
-pub const DEFAULT_STEPS: u32 = 30;
+pub const DEFAULT_STEPS: u32 = ModelFamily::LtxVideo.default_steps(Mode::TextVideo);
 pub const FRAME_RATE: u32 = 24;
 pub const MIN_FRAMES: u32 = 9;
 pub const MAX_FRAMES: u32 = 1025;
@@ -62,12 +62,12 @@ pub(crate) fn render_shape(r: &Request) -> Result<(u32, u32, u32), String> {
 }
 
 /// Full request validation for the LTX-Video family. H3 requests never reach
-/// this function; `validation::validate` dispatches by model family.
+/// this function; `runtime::validate` dispatches by model family.
 pub fn validate(r: &Request) -> Result<(), String> {
     if r.family != ModelFamily::LtxVideo {
         return Ok(());
     }
-    if !ModelFamily::LtxVideo.supports_mode(r.mode) {
+    if !r.family.supports_mode(r.mode) {
         return Err(tr!("ltx.unsupported_mode").into());
     }
     if r.fast || (r.lora_enabled && r.lora.is_some()) || !r.advanced.extra_loras.is_empty() {
@@ -76,7 +76,7 @@ pub fn validate(r: &Request) -> Result<(), String> {
     if r.advanced.ltx_refine_audio && r.advanced.ltx_pipeline != LtxPipeline::TwoStage {
         return Err(tr!("ltx.unsupported_option").into());
     }
-    if r.advanced.ltx_pipeline == LtxPipeline::Distilled
+    if !r.advanced.ltx_pipeline.supports_negative_prompt()
         && !r.advanced.negative_prompt.trim().is_empty()
     {
         return Err(tr!("ltx.unsupported_option").into());
@@ -145,27 +145,35 @@ pub fn validate(r: &Request) -> Result<(), String> {
     Ok(())
 }
 
-fn missing_weights(model: &Path) -> Vec<&'static str> {
-    REQUIRED_WEIGHTS
-        .into_iter()
-        .filter(|name| !backend::file(&model.join(name)))
-        .collect()
+pub(crate) struct Installation {
+    pub engine: bool,
+    pub pack: backend::installation::Pack,
+    /// None selects the runner’s default Gemma; only an invalid explicit path blocks it.
+    pub encoder: Option<bool>,
+}
+
+pub(crate) fn installation(s: &Settings) -> Installation {
+    Installation {
+        engine: backend::installation::engine_ready(s, ModelFamily::LtxVideo),
+        pack: backend::installation::Pack::scan(&s.ltx.model, &REQUIRED_WEIGHTS),
+        encoder: (!s.ltx.text_encoder.as_os_str().is_empty()).then(|| s.ltx.text_encoder.is_dir()),
+    }
 }
 
 pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
     validate(r)?;
-    if !backend::executable(&s.ltx.engine) {
+    let status = installation(s);
+    if !status.engine {
         return Err(tr!("ltx.engine_missing").into());
     }
-    if !s.ltx.model.is_absolute() || !s.ltx.model.is_dir() {
+    if !status.pack.directory {
         return Err(tr!("ltx.model_missing").into());
     }
-    let missing = missing_weights(&s.ltx.model);
-    if !missing.is_empty() {
-        let names = missing.join(tr!("common.list_separator"));
+    if !status.pack.ready() {
+        let names = status.pack.missing().join(tr!("common.list_separator"));
         return Err(tr!("ltx.weights_missing", @names = names));
     }
-    if !s.ltx.text_encoder.as_os_str().is_empty() && !s.ltx.text_encoder.is_dir() {
+    if status.encoder == Some(false) {
         return Err(tr!(
             "ltx.text_encoder_missing",
             s.ltx.text_encoder.display()
@@ -223,7 +231,7 @@ pub fn command(s: &Settings, r: &Request, out: &Path) -> Result<Command, String>
     if r.advanced.ltx_refine_audio {
         c.arg("--refine-audio");
     }
-    if r.advanced.ltx_pipeline != LtxPipeline::Distilled
+    if r.advanced.ltx_pipeline.supports_negative_prompt()
         && !r.advanced.negative_prompt.trim().is_empty()
     {
         c.arg("--negative-prompt")

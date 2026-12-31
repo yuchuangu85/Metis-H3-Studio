@@ -21,10 +21,20 @@ impl Studio {
 }
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let started = self.frame_stats.as_ref().map(|_| std::time::Instant::now());
+        self.sync_model_snapshot(cx);
         if self.models.refresh_patch {
             self.refresh_recipe(window, cx);
         }
-        self.sync_preview_video(window);
-        self.shell(window, cx)
+        self.sync_preview_video();
+        let shell = self.shell(window, cx);
+        if let (Some(stats), Some(start)) = (&mut self.frame_stats, started) {
+            stats.record(
+                self.workspace.page,
+                self.preview.playing && self.preview.video_visible(),
+                start,
+            );
+        }
+        shell
     }
 }

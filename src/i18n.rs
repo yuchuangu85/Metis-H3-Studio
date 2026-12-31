@@ -189,6 +189,15 @@ impl crate::model::ModelFamily {
     }
 }
 
+impl crate::model::HunyuanBackend {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OfficialMlx => tr!("hunyuan.backend_official"),
+            Self::PocketAiQ8 => tr!("hunyuan.backend_pocketai"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{catalogs, index, interpolate};
