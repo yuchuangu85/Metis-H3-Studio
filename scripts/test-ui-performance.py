@@ -6,9 +6,10 @@ Resolve only in a temporary source copy; reuse compiled dependencies, not user d
 import argparse
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
+
+from gpui_workspace import BIN, GPUI_TESTS, check_tests, prepare_workspace
 
 
 def main():
@@ -19,27 +20,28 @@ def main():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="metis-gpui-") as tmp:
         work = Path(tmp)
-        shutil.copytree(root / "src", work / "src")
-        shutil.copy2(root / "build.rs", work)
-        shutil.copy2(root / "Cargo.toml", work)
-        with (work / "Cargo.toml").open("a", encoding="utf-8") as manifest:
-            print('\n[dev-dependencies]\ngpui-kit = { version = "=0.9.0", features = ["test-support"] }', file=manifest)
-        for name in ("native", "assets", "tests", "packaging"):
-            (work / name).symlink_to(root / name, target_is_directory=True)
-        cases = work / "src/ui/state/acceptance"
-        shutil.copytree(root / "tests/gpui", cases)
-        (cases / "workspace.rs").rename(cases / "mod.rs")
-        with (work / "src/ui/state.rs").open("a", encoding="utf-8") as state:
-            print("\n#[cfg(test)] mod acceptance;", file=state)
+        prepare_workspace(root, work)
         env = dict(os.environ, METIS_STUDIO_HOME=str(work / "state"))
         if not args.fetch:
             env["CARGO_NET_OFFLINE"] = "true"
-        cmd = ["cargo", "test", "--bin", "metis-h3-studio",
+        cmd = ["cargo", "test", "--bin", BIN,
                "--target-dir", str(root / "target")]
         if args.release:
             cmd.append("--release")
-        subprocess.run([*cmd, "--", "ui::state::acceptance::", "--test-threads=1", "--nocapture"],
-                       cwd=work, env=env, check=True)
+        cmd.extend(["--", "--exact", "--test-threads=1", "--nocapture", "--color=never", *GPUI_TESTS])
+        summaries = []
+        with subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as proc:
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                if line.startswith("test result:"):
+                    summaries.append(line)
+        if proc.returncode:
+            raise SystemExit(proc.returncode)
+        try:
+            check_tests("".join(summaries), len(GPUI_TESTS))
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":

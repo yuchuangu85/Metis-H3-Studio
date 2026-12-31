@@ -18,7 +18,7 @@ def main():
     ap.add_argument("output_dir", type=Path, help="new or existing local parent directory for the evidence")
     args = ap.parse_args()
     root = Path(__file__).resolve().parents[1]
-    contents = root / "dist/Metis H3 Studio.app/Contents"
+    contents = root / "dist/release/Metis H3 Studio.app/Contents"
     with args.spec.open() as f:
         settings, req = json.load(f)
     mode = req["mode"]

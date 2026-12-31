@@ -24,7 +24,7 @@ cargo test --locked
 cargo test --locked --test workflows -- --ignored --nocapture
 cargo clippy --all-targets --locked -- -D warnings
 ./scripts/build-app.sh
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
 python3 scripts/test-latent-metal.py /path/to/mmh3-tests/fixtures
 ```
 

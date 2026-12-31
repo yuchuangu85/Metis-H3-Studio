@@ -12,7 +12,7 @@ import time
 
 from media_contract import verify_media
 
-CONTENTS = Path(__file__).resolve().parents[1] / "dist/Metis H3 Studio.app/Contents"
+CONTENTS = Path(__file__).resolve().parents[1] / "dist/release/Metis H3 Studio.app/Contents"
 PROFILES = ("h3", "swap", "edit")
 PROMPTS = {
     "h3": "A blue wooden puppet waves at the camera. Soft room tone, fixed camera.",

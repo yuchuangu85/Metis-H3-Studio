@@ -2,7 +2,7 @@
 
 项目按“表现层 → 应用层 → 编排层 → 工作流层 → 基础层”分层。新增功能应沿着这个方向依赖，避免低层模块反向引用 `queue`、`ui`、`runtime` 或 `validation`。
 
-## 规模与维护重点（2026-12-31）
+## 规模与维护重点（2026-12-31，治理前快照）
 
 按 `scripts/check-architecture.py` 的模块归属统计 `src/**/*.rs`，包括空行、注释和测试。基线为 `3bb7e6a`，右侧为包含此前未提交整改的工作区，不能把差异都归因于本次续作。
 
@@ -109,13 +109,13 @@
 
 - 新增参数：先改 `model.rs`，再改 `validation.rs`、UI form 和相应工作流；不要把新字段放回 UI 状态类型。
 - 新增模型族：在 `ModelFamily` 补能力和默认值，在 `runtime.rs` 的 `runner` 注册工作流，在架构检查脚本登记模块，并验证历史请求、表单、下载清单与音轨约束。工作流层不引用编排层。
-- 文件超过 1000 行或函数超过 300 行时重点审查是否混合多种职责，先提取可独立测试的规则，不机械拆开同一段逻辑。
+- 按[项目规模与复杂度规范](../AGENTS.md#规模与复杂度)审查是否混合多种职责，先提取可独立测试的规则，不机械拆开同一段逻辑。
 - 新增队列行为：优先落到 `queue/delete.rs`、`queue/worker.rs` 或 `queue/validate.rs`，不要把文件恢复/进程管理重新塞回 `queue.rs`。
 - 需要本地化错误时使用 `storage.rs` / `tools.rs` 中的包装；纯 JSON 层 `json.rs` 不依赖 i18n，避免基础设施循环依赖。
 
 ## 依赖检查
 
-运行 `python3 -B scripts/check-architecture.py` 检查五层之间的显式反向引用，CI 同时运行 `scripts/test-architecture.py`。加 `--sizes` 可按行数列出全部文件和超限统计；行数只供审查，不改变退出码。新增顶层模块须在检查脚本的 `LAYERS` 中归类，子目录沿用所属模块的层级。检查器按词法分析显式路径，无法解析宏展开、间接重导出、别名传播或 `#[path]` 映射。
+运行 `python3 -B scripts/check-architecture.py` 检查五层之间的显式反向引用，CI 同时运行 `scripts/test-architecture.py`。加 `--sizes` 可按行数列出全部文件和超限统计；行数只供审查，不改变退出码。独立的 `scripts/quality.py` 按[开发指南](../DEVELOPMENT.md)检查文件和函数上限、存量增长、UI 同步风险及重复块。基础模块 `storage`、`config` 及编排层 `validation` 有额外同层约束，禁止根别名和根通配导入。新增顶层模块须在检查脚本的 `LAYERS` 中归类，子目录沿用所属模块的层级。检查器按词法分析显式路径，无法解析宏展开、间接重导出、别名传播或 `#[path]` 映射。
 
 ## 验证
 

@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app="${1:-dist/Metis H3 Studio.app}"
-out_dir="${2:-dist}"
+app="${1:-dist/release/Metis H3 Studio.app}"
+out_dir="${2:-dist/release}"
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   echo 'Requires Apple Silicon macOS (Darwin arm64)' >&2
@@ -12,6 +12,11 @@ if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
 fi
 if [[ ! -d "$app/Contents/MacOS" ]]; then
   echo "Application bundle not found: $app" >&2
+  exit 1
+fi
+
+if [[ "$app/.." -ef dist/debug || -e "$app/Contents/Resources/metis-debug" ]]; then
+  echo "Cannot package a Debug application: $app" >&2
   exit 1
 fi
 
@@ -30,7 +35,6 @@ mkdir -p "$out_dir"
 stem="Metis-H3-Studio-v${version}-macOS-arm64"
 dmg="$out_dir/$stem.dmg"
 pkg="$out_dir/$stem.pkg"
-rm -f "$dmg" "$pkg" "$dmg.sha256" "$pkg.sha256"
 
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/metis-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -49,7 +53,7 @@ while true; do
       -srcfolder "$stage" -nospotlight -format UDZO -fs HFS+ "$image" >"$log" 2>&1; then
     cat "$log"
     hdiutil verify "$image"
-    mv "$image" "$dmg"
+    mv "$image" "$work/$stem.dmg"
     break
   fi
   cat "$log" >&2
@@ -63,10 +67,15 @@ done
 
 # Installer package: installs the app into /Applications.
 pkgbuild --component "$app" --install-location /Applications \
-  --identifier studio.metis.h3.local --version "$version" "$pkg"
+  --identifier studio.metis.h3.local --version "$version" "$work/$stem.pkg"
 
-shasum -a 256 "$dmg" > "$dmg.sha256"
-shasum -a 256 "$pkg" > "$pkg.sha256"
+# Finish both formats before replacing any output. Record final paths, not temporary ones.
+for file in "$dmg" "$pkg"; do
+  staged="$work/${file##*/}"
+  sum="$(shasum -a 256 < "$staged")"
+  printf '%s  %s\n' "${sum%% *}" "$file" > "$staged.sha256"
+done
+mv "$work/$stem.dmg" "$work/$stem.pkg" "$work/$stem.dmg.sha256" "$work/$stem.pkg.sha256" "$out_dir/"
 
 ls -lh "$dmg" "$pkg"
 cat "$dmg.sha256" "$pkg.sha256"

@@ -1,0 +1,54 @@
+name: Studio endurance
+
+on:
+  schedule:
+    - cron: '17 2 1 * *'
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: Stress duration (smoke = one cycle)
+        type: choice
+        options: [smoke, '4h']
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-endurance
+  cancel-in-progress: false
+
+jobs:
+  endurance:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Warm product and isolated TestWindow dependency caches
+        run: |
+          test "$(uname -m)" = arm64
+          if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+          cargo test --release --locked --bin metis-h3-studio --no-run
+          python3 -B scripts/test-ui-performance.py --release --fetch
+      - name: Record environment-specific timings (not a cross-runner comparison)
+        run: python3 -B scripts/benchmark-regression.py --record .build/governance/sample.json --rounds 3
+      - name: Run isolated release scenarios
+        env:
+          DURATION: ${{ inputs.duration }}
+        run: |
+          if [[ "$DURATION" == smoke ]]; then duration=(--cycles 1); else duration=(--hours 4); fi
+          python3 -B scripts/stress-test.py "${duration[@]}" --output .build/governance/stress.json
+      - name: Upload measurements and partial results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: endurance-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            .build/governance/sample.json
+            .build/governance/stress.json
+          if-no-files-found: error

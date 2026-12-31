@@ -21,18 +21,13 @@ concurrency:
 
 jobs:
   checks:
-    name: fmt / clippy / test
+    name: Quality / Rust / GPUI
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check Rust module boundaries
-        run: |
-          python3 -B scripts/test-architecture.py
-          python3 -B scripts/check-architecture.py
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -48,22 +43,20 @@ jobs:
           if ! command -v shellcheck; then brew install shellcheck; fi
           ffmpeg -version
           ffprobe -version
-          shellcheck scripts/*.sh
 
-      - name: Format
-        run: cargo fmt --check
+      - name: Run shared checks and GPUI TestWindow regressions
+        run: ./scripts/check.sh --ci --fetch
 
-      - name: Lint
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Test
-        run: cargo test --locked
-
-      - name: Offline script tests
-        run: |
-          python3 -B scripts/test-build.py
-          python3 -B scripts/test-local-render.py
-          python3 -B scripts/test-production-h3.py
+      - name: Upload project health
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            .build/governance/health.md
+            .build/governance/health.json
+          if-no-files-found: error
 
   package:
     name: Apple Silicon DMG + PKG
@@ -119,16 +112,16 @@ jobs:
       - name: Verify packages
         run: |
           set -euo pipefail
-          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
-          shasum -a 256 -c dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
-          lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio'
-          test "$(lipo -archs 'dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio')" = arm64
+          shasum -a 256 -c dist/release/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+          shasum -a 256 -c dist/release/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+          lipo -archs 'dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio'
+          test "$(lipo -archs 'dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio')" = arm64
 
       - name: Verify tag matches app version
         if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 'dist/Metis H3 Studio.app/Contents/Info.plist')
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 'dist/release/Metis H3 Studio.app/Contents/Info.plist')
           test "$GITHUB_REF_NAME" = "v$version"
 
       - name: Upload DMG and PKG
@@ -136,10 +129,10 @@ jobs:
         with:
           name: Metis-H3-Studio-macOS-arm64
           path: |
-            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
-            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
-            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
-            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -149,10 +142,10 @@ jobs:
         run: |
           set -euo pipefail
           assets=(
-            dist/Metis-H3-Studio-v*-macOS-arm64.dmg
-            dist/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
-            dist/Metis-H3-Studio-v*-macOS-arm64.pkg
-            dist/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.dmg
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.dmg.sha256
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.pkg
+            dist/release/Metis-H3-Studio-v*-macOS-arm64.pkg.sha256
           )
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber

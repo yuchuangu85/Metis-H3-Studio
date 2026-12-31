@@ -19,7 +19,7 @@
 命令行等价操作：
 
 ```sh
-APP="$PWD/dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
+APP="$PWD/dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
 MODELS="$HOME/.metis-h3-studio/models"
 "$APP" --verify-production-weights all "$MODELS"    # 只读，JSON；缺失或不匹配即非零退出
 ```

@@ -18,7 +18,7 @@
 
 ## 启动与第一次生成
 
-1. 双击 `dist/Metis H3 Studio.app`，或在仓库运行 `open "dist/Metis H3 Studio.app"`。构建产物已包含 mmh3；模型未随包分发。
+1. 双击 `dist/release/Metis H3 Studio.app`，或在仓库运行 `open "dist/release/Metis H3 Studio.app"`。构建产物已包含 mmh3；模型未随包分发。
 2. 在顶部 **生成** 工作区的生成方式菜单中选择文生视频、首尾帧、多模态参考或 H3 生图；点击顶部「引擎与模型」或底部状态栏的引擎状态进入该页，选择已有 ComfyUI 格式权重根目录，或下载当前配方所需模型。界面先列出文件、目标目录及体积；确认模型许可后才下载。默认为 Hugging Face HTTPS，大文件使用独立临时目录，支持取消、续传、SHA-256 校验；已有文件不覆盖、不默认宣称已校验。
 3. 在右侧 **属性** 面板输入场景、运动和声音描述。文生视频默认 **5 秒 / 720p（质量基线）**，在「输出与采样」可选 **5、8、10、15、20、30、45、60 秒、2 分钟、5 分钟**，或用 **自定义** 输入 5–300 的整数秒；分辨率可选 **480p、720p、1080p、4K（3840×2160）**，并可选择竖屏版本（宽高互换，例如 1080×1920、2160×3840）。按 24 fps 精确导出；H3 内部画布向上对齐后居中裁切。长片会自动分窗：单镜头在联合去噪的窗口和内存上限内自动联合去噪；超过上限会拒绝并提示拆分，不会退回重复提示词的逐窗接力。时间段脚本的镜内长段也按同样规则自动联合，超出时需拆成更短镜头；需要逐窗接力时必须用 `||` 为每个窗口提供一个分段。不是拉伸或循环短片。1080p/4K 和长时长会大幅增加推理成本，4K 长片还会受联合去噪内存上限约束；建议先用质量基线（5 秒 720p、20 步）试片，想快速看动作可临时切 480p + FastH3。手动原生网格及历史参数仍可用；原生帧数遵循 `17n+5`。基础配方 20 步，FastH3 的 4 步需要配套补丁，不是把基础模型任意改成 4 步。
 4. 选择顶部工具栏的 **加入生成队列**。任务逐个运行，进度显示在底部队列；底部状态栏汇总引擎状态、各任务状态数量和当前选中任务状态；点击队列的展开按钮进入 **生成任务**，可取消、查看任务信息，在历史中复用参数。**故事板**可保存当前参数、排序和整板提交；每镜独立成片，不自动拼接。
@@ -65,18 +65,18 @@ Apple Silicon，构建脚本需要 Python 3 读取 Cargo 产物信息。建议 m
 
 ```sh
 ./scripts/build-app.sh                   # Release .app，含 Metal 引擎与两款 MLX 执行器，不下载权重
-./scripts/package-app.sh                 # Apple Silicon 的 DMG / PKG 与 SHA-256
-open "dist/Metis H3 Studio.app"
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
-cargo test --locked
-cargo clippy --all-targets --locked -- -D warnings
-shellcheck scripts/*.sh
-python3 -B scripts/test-build.py
-python3 -B scripts/test-local-render.py
-python3 -B scripts/test-production-h3.py
+./scripts/package-app.sh                 # Apple Silicon 的 DMG / PKG 与 SHA-256 → dist/release/
+open "dist/release/Metis H3 Studio.app"
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+./scripts/check.sh                      # 日常快速检查
+./scripts/check-all.sh --fetch          # 完整验收，允许首次取得 GPUI 测试依赖
 ```
 
-CI 统一在 `.github/workflows/ci.yml` 中，对 `main` 推送、PR、`v*` tag 和 `workflow_dispatch` 运行。`checks` job 运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`，并检查 FFmpeg、ShellCheck 和离线脚本测试。`package` job 在 `macos-26` arm64 runner 上认证 `uname -m == arm64`，构建并上传 Apple Silicon 的 `.dmg`、`.pkg` 及 SHA-256；`v*` tag 还会校验 tag 与 App 版本一致，并用 GitHub CLI 创建或更新同版本 GitHub Release。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行：手动触发 CI 并勾选 `local_media` 输入即可运行 `local-media` job（`gh workflow run ci.yml -f local_media=true`）。手动 CI：`gh workflow run ci.yml`。发版：推送与 App 版本一致的 `v*` tag（例如 `git tag -a v0.1.9 -m 'Metis H3 Studio v0.1.9' && git push origin v0.1.9`）。
+`./scripts/build-app.sh debug` 生成 `dist/debug/Metis H3 Studio.app`，不覆盖 Release。只有 Studio 主程序使用 Debug，mmh3 和两款 MLX 执行器仍使用 Release。`build-app.sh` 不传参数等同于 `build-app.sh release`。`package-app.sh [应用路径] [输出目录]` 默认打包 Release 应用，拒绝 Debug 应用。验证脚本只使用 `dist/release/` 下的应用，不回退到旧目录。
+
+`.github/workflows/ci.yml` 对 `main` 推送、PR、`v*` tag 和 `workflow_dispatch` 运行。`checks` 用 `./scripts/check.sh --ci --fetch` 执行分层与规模检查、格式、严格 Clippy、全目标测试、ShellCheck、离线脚本和 GPUI TestWindow，归档健康报告。另有只读的 `governance.yml` 定时压力测试，不触发发布。命令和证据边界见[开发指南](../DEVELOPMENT.md)。
+
+`package` job 在 `macos-26` arm64 runner 上认证 `uname -m == arm64`，构建并上传 Apple Silicon 的 `.dmg`、`.pkg` 及 SHA-256；`v*` tag 还会校验 tag 与 App 版本一致，并用 GitHub CLI 创建或更新同版本 GitHub Release。需要 FFmpeg + VideoToolbox 的端到端合同测试（`tests/workflows.rs` 的 `local_media_contracts`）不在每次推送运行：手动触发 CI 并勾选 `local_media` 输入即可运行 `local-media` job（`gh workflow run ci.yml -f local_media=true`）。手动 CI：`gh workflow run ci.yml`。发版：推送与 App 版本一致的 `v*` tag（例如 `git tag -a v0.1.9 -m 'Metis H3 Studio v0.1.9' && git push origin v0.1.9`）。
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会自动打包引擎，可以在「引擎与模型」指定，或在首次启动前传入 `METIS_MMH3=/absolute/path/mmh3`、`MMH3_MODELS=/absolute/path/models`。隔离测试使用 `METIS_STUDIO_HOME`。分发脚本使用本地 ad-hoc 签名，未做 Developer ID 签名与公证。
 

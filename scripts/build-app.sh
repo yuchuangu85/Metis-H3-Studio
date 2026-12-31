@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo 'Requires Apple Silicon macOS' >&2; exit 1; }
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-case "${1:-release}" in
+profile="${1:-release}"
+case "$profile" in
   debug) set -- ;;
   release) set -- --release ;;
   *) echo 'Usage: build-app.sh [debug|release]' >&2; exit 2 ;;
@@ -20,9 +21,10 @@ print(binary)
 ')"
 scripts/build-engine.sh
 for engine in relayvsr seedvr2; do scripts/build-mlx-helper.sh "$engine"; done
-mkdir -p dist
-stage="$(mktemp -d dist/.metis-build.XXXXXXXX)"
-dest='dist/Metis H3 Studio.app'
+out_dir="dist/$profile"
+mkdir -p "$out_dir"
+stage="$(mktemp -d "$out_dir/.metis-build.XXXXXXXX")"
+dest="$out_dir/Metis H3 Studio.app"
 cleanup() {
   if [[ -d "$stage/previous.app" && ! -e "$dest" ]]; then
     mv "$stage/previous.app" "$dest" || return 1
@@ -32,6 +34,8 @@ cleanup() {
 trap cleanup EXIT
 app="$stage/Metis H3 Studio.app"; contents="$app/Contents"; src=.build/mmh3
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
+# Keep the debug marker inside the signed bundle so it survives copying or renaming.
+if [[ "$profile" == debug ]]; then touch "$contents/Resources/metis-debug"; fi
 install -d "$contents/Resources/locales"
 for catalog in assets/locales/*.json; do
     install -m 644 "$catalog" "$contents/Resources/locales/"

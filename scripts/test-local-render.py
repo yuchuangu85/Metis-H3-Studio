@@ -22,7 +22,7 @@ class LocalRender(unittest.TestCase):
         self.script.parent.mkdir()
         shutil.copy(SCRIPTS / self.script.name, self.script)
         shutil.copy(SCRIPTS / "media_contract.py", self.script.parent)
-        app = self.root / "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
+        app = self.root / "dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
         app.parent.mkdir(parents=True)
         app.write_text('#!/bin/sh\ncp "$FIXTURE" "$3"\n')
         app.chmod(0o755)

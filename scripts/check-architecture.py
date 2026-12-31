@@ -2,7 +2,7 @@
 """Check explicit Rust module paths against docs/architecture.md, without expanding macros."""
 import argparse
 from pathlib import Path
-import re
+from rust_scan import tokens
 import sys
 
 LAYERS = (
@@ -14,37 +14,15 @@ LAYERS = (
 )
 LEVEL = {name: level for level, names in enumerate(LAYERS) for name in names.split()}
 # These foundational modules must also avoid cycles inside their layer.
-ALLOWED = {"json": set(), "model": set(), "i18n": {"json", "model"}, "tools": {"model", "i18n"}}
-
-# Consume literals and comments before inspecting path segments. A lifetime such as
-# 'a remains a normal token rather than starting an unterminated character literal.
-TOKEN = re.compile(
-    r'//[^\n]*|/\*|(?:b|c)?r(?P<hash>\#*)".*?"(?P=hash)|'
-    r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|(?P<code>(?:r#)?\w+|::|[{};,!*])''',
-    re.S,
-)
-BLOCK = re.compile(r"/\*|\*/")
-
-
-def tokens(source):
-    pos, line = 0, 1
-    while match := TOKEN.search(source, pos):
-        line += source.count("\n", pos, match.start())
-        if match.group("code"):
-            yield match.group().removeprefix("r#"), line
-        pos = match.end()
-        if match.group() == "/*":
-            depth = 1
-            for pair in BLOCK.finditer(source, pos):
-                depth += 1 if pair.group() == "/*" else -1
-                if depth == 0:
-                    pos = pair.end()
-                    break
-        line += source.count("\n", match.start(), pos)
+ALLOWED = {
+    "json": set(), "model": set(), "i18n": {"json", "model"}, "tools": {"model", "i18n"},
+    "storage": {"json", "model", "i18n"}, "config": {"backend", "json", "model", "i18n"},
+    "validation": {name for name, level in LEVEL.items() if level < LEVEL["validation"]},
+}
 
 
 def roots(words, i):
-    """First segments of a path or grouped import, ignoring nested members."""
+    """Only descend anonymous use groups, not members of a named module."""
     if words[i] != "{":
         yield i
         return
@@ -57,7 +35,7 @@ def roots(words, i):
             if not depth:
                 return
         if depth == 1 and words[j] in ("{", ",") and words[j+1] != "}":
-            yield j + 1
+            yield from roots(words, j + 1)
 
 
 def check(path, source):
@@ -86,18 +64,29 @@ def check(path, source):
             yield f"{path}:{line}: {module} cannot depend on localization"
         if word == "use":
             start = i + 1
+        elif word == "crate" and words[i+1] == "as":
+            yield f"{path}:{line}: use explicit crate imports instead of a root alias"
+            continue
         elif word == "crate" and words[i+1] == "::":
             start = i + 2
+        elif word == "super" and words[i+1] == "as" and depth == 1:
+            yield f"{path}:{line}: use explicit crate imports instead of a root alias"
+            continue
         elif word == "super" and words[i+1] == "::":
             start = i
             while words[start] == "super" and words[start+1] == "::":
                 start += 2
+            if words[start:start+2] == ["super", "as"] and (start - i) // 2 + 1 == depth:
+                yield f"{path}:{line}: use explicit crate imports instead of a root alias"
+                continue
             if (start - i) // 2 != depth:
                 continue
         else:
             continue
         for j in roots(words, start):
             target = words[j]
+            if target == "self" and words[j+1] == "as" and word != "use":
+                yield f"{path}:{items[j][1]}: use explicit crate imports instead of a root alias"
             if target == "*":
                 yield f"{path}:{items[j][1]}: use explicit crate imports instead of a root glob"
             if target not in LEVEL or target == module:

@@ -89,18 +89,22 @@ Metis H3 Studio 支持 **简体中文、繁體中文、English、Deutsch、Espa�
 
 ## 从源码构建
 
+参与开发：[项目规范](AGENTS.md) · [开发、质量检查与性能验收](DEVELOPMENT.md)。
+
 需要 Apple Silicon macOS、Xcode、Python 3 与 Rust。在项目根目录运行：
 
 ```sh
 ./scripts/build-app.sh                   # Release .app：含 Metal 引擎与两款 MLX 执行器，不含权重
-./scripts/package-app.sh                 # 生成 DMG、PKG 与 SHA-256
-open "dist/Metis H3 Studio.app"
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
+./scripts/package-app.sh                 # 生成 DMG、PKG 与 SHA-256 → dist/release/
+open "dist/release/Metis H3 Studio.app"
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
 
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
+
+`./scripts/build-app.sh debug` 生成 `dist/debug/Metis H3 Studio.app`，不覆盖 Release。只有 Studio 主程序使用 Debug，mmh3 和两款 MLX 执行器仍使用 Release。
 
 首次构建需要下载 Cargo 依赖和 mmh3 源码。单独运行 `cargo run` 不会打包引擎；可在「引擎与模型」指定引擎，或在首次启动前设置 `METIS_MMH3` 与 `MMH3_MODELS`。隔离测试可使用 `METIS_STUDIO_HOME`。更多构建 / CI 说明见 [技术说明与验收边界](./docs/technical-notes.md) 和 [.github/workflows/](.github/workflows/)。
 

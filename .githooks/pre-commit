@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+
+# Keep Git's selected index (including partial commits) until export is complete.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/metis-staged.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+git diff --cached --no-renames --diff-filter=d --name-only -z > "$tmp/paths"
+shopt -s nocasematch
+while IFS= read -r -d '' path; do
+    case "/$path" in
+        */models/*|*/weights/*|*/checkpoints/*|*/cache/*|*/.cache/*|*/__pycache__/*|\
+        /.build/*|/target/*|/dist/*|*.pyc|*.safetensors|*.gguf|*.ckpt|*.pt|*.pth|*.bin|*.npz)
+            printf 'pre-commit: refusing staged weight or cache path: %q\n' "$path" >&2
+            exit 1 ;;
+    esac
+done < "$tmp/paths"
+
+git diff --cached --check
+mkdir "$tmp/tree"
+git checkout-index --all --prefix="$tmp/tree/"
+(
+    cd "$tmp/tree"
+    while IFS= read -r name; do
+        unset "$name"
+    done < <(compgen -e GIT_)
+    if [[ -L scripts || -L scripts/check.sh || ! -f scripts/check.sh || ! -x scripts/check.sh ]]; then
+        echo 'pre-commit: missing executable scripts/check.sh in staged snapshot; stage the script first.' >&2
+        exit 1
+    fi
+    # Symlinks in the validation inputs could redirect checks into the worktree.
+    find . -type l -print0 > "$tmp/links"
+    while IFS= read -r -d '' link; do
+        case "${link#./}/" in
+            scripts/*|src/*|tests/*|engine/*|.cargo/*|.build/*|.github/*|*.rs/|*.toml/|*.md/|Cargo.lock/)
+                printf 'pre-commit: refusing symlink in staged validation inputs: %q\n' "$link" >&2
+                exit 1 ;;
+        esac
+    done < "$tmp/links"
+    ./scripts/check.sh --staged
+)

@@ -88,6 +88,20 @@ class Layers(unittest.TestCase):
                 issues = self.check({"timed.rs": source}, False)
                 self.assertIn("timed.rs:1", issues)
 
+    def test_root_aliases_and_nested_use_groups_cannot_hide_back_edges(self):
+        for source in ("use crate as root;", "use super as root;", "mod tests { use super::super as root; }", "use crate::{{queue, ui}, model};",
+                       "use crate::{self as root, model};", "use super::{self as root};",
+                       "use {model::Mode, {queue::Job, ui::Page}};", "use crate::{{*}};"):
+            with self.subTest(source=source):
+                self.check({"timed.rs": source}, False)
+        self.check({"timed.rs": "use crate::model::{self as rules, Mode}; use crate::tools as t;"}, True)
+
+    def test_foundation_and_domain_edges(self):
+        for path, target in [("validation.rs", "runtime"), ("storage.rs", "backend"),
+                             ("model.rs", "ui"), ("config.rs", "engine_session")]:
+            with self.subTest(path=path):
+                self.check({path: f"use crate::{target};"}, False)
+
     def test_comments_and_literals(self):
         self.check({"backend.rs": r'''
             // crate::queue

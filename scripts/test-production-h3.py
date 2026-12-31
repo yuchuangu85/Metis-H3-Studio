@@ -30,7 +30,7 @@ class Acceptance(unittest.TestCase):
             cli = root / "target/debug/metis-h3-studio"
             if not cli.is_file():
                 cli = harness["CONTENTS"] / "MacOS/metis-h3-studio"
-            binary = Path(tmp) / "dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
+            binary = Path(tmp) / "dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio"
             binary.parent.mkdir(parents=True)
             binary.symlink_to(cli)
             copy = Path(tmp) / "scripts" / script.name

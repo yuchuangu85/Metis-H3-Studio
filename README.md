@@ -89,18 +89,22 @@ The model and output directories can be changed in Engine & Models. `--help` and
 
 ## Build from source
 
+Contributing: [project rules](AGENTS.md) · [development, checks and benchmarks](DEVELOPMENT.md).
+
 Requires Apple Silicon macOS, Xcode, Python 3, and Rust. From the repository root:
 
 ```sh
 ./scripts/build-app.sh                   # Release .app with the Metal engine and both MLX helpers; no weights
-./scripts/package-app.sh                 # DMG, PKG, and SHA-256
-open "dist/Metis H3 Studio.app"
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
-"dist/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
+./scripts/package-app.sh                 # DMG, PKG, and SHA-256 → dist/release/
+open "dist/release/Metis H3 Studio.app"
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --doctor
+"dist/release/Metis H3 Studio.app/Contents/MacOS/metis-h3-studio" --render-batch jobs.json
 
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
+
+`./scripts/build-app.sh debug` writes `dist/debug/Metis H3 Studio.app` without replacing Release. Only the Studio binary uses Debug; mmh3 and both MLX helpers remain Release.
 
 The first build downloads Cargo dependencies and the mmh3 source. Running `cargo run` alone does not bundle the engine; select an engine in Engine & Models or set `METIS_MMH3` and `MMH3_MODELS` before first launch. Use `METIS_STUDIO_HOME` for isolated tests. See the [technical notes](./docs/technical-notes.md) and [.github/workflows/](.github/workflows/) for additional build and CI details.
 
