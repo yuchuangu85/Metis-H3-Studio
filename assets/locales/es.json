@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "Abrir página del modelo",
   "hunyuan.pocketai_dir_missing": "Selecciona el directorio del modelo PocketAI para HunyuanVideo en «Motor y modelos → Rutas».",
   "hunyuan.pocketai_runtime_missing": "No se encontró el tiempo de ejecución de PocketAI. Ejecuta .venv/bin/pip install . dentro del directorio del modelo PocketAI.",
-  "hunyuan.pocketai_weights_missing": "El modelo PocketAI está incompleto; faltan directorios: {names}"
+  "hunyuan.pocketai_weights_missing": "El modelo PocketAI está incompleto; faltan directorios: {names}",
+  "backend.45": "No existe la imagen del primer o último fotograma: {0}"
 }

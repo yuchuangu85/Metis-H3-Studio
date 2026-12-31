@@ -80,9 +80,7 @@ pub fn validate(r: &Request) -> Result<(), String> {
             let Some(first) = r.first.as_ref() else {
                 return Err(tr!("backend.28").into());
             };
-            if backend::flag(first)? != "--reference" || !backend::file(first) {
-                return Err(tr!("backend.30", first.display()));
-            }
+            crate::tools::keyframe(first)?;
         }
         _ => return Err(tr!("wan.unsupported_mode").into()),
     }
@@ -115,10 +113,8 @@ pub fn preflight(s: &Settings, r: &Request) -> Result<(), String> {
         let names = pack.missing().join(tr!("common.list_separator"));
         return Err(tr!("wan.weights_missing", @names = names));
     }
-    if let Some(first) = &r.first
-        && !backend::file(first)
-    {
-        return Err(tr!("backend.30", first.display()));
+    if let Some(first) = &r.first {
+        crate::tools::keyframe(first)?;
     }
     Ok(())
 }

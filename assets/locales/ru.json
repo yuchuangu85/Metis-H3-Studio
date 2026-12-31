@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "Открыть страницу модели",
   "hunyuan.pocketai_dir_missing": "Выберите каталог модели PocketAI для HunyuanVideo в разделе «Движок и модели → Пути».",
   "hunyuan.pocketai_runtime_missing": "Среда выполнения PocketAI не найдена. Выполните .venv/bin/pip install . в каталоге модели PocketAI.",
-  "hunyuan.pocketai_weights_missing": "Модель PocketAI неполная; отсутствуют каталоги: {names}"
+  "hunyuan.pocketai_weights_missing": "Модель PocketAI неполная; отсутствуют каталоги: {names}",
+  "backend.45": "Изображение первого или последнего кадра не найдено: {0}"
 }

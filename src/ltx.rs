@@ -135,9 +135,7 @@ pub fn validate(r: &Request) -> Result<(), String> {
         return Err(tr!("backend.29").into());
     }
     for p in [&r.first, &r.last].into_iter().flatten() {
-        if backend::flag(p)? != "--reference" || !backend::file(p) {
-            return Err(tr!("backend.30", p.display()));
-        }
+        crate::tools::keyframe(p)?;
     }
     if !r.references.is_empty() {
         return Err(tr!("backend.32").into());

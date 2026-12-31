@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "Modellseite öffnen",
   "hunyuan.pocketai_dir_missing": "Wähle das PocketAI-Modellverzeichnis für HunyuanVideo unter „Engine & Modelle → Pfade“.",
   "hunyuan.pocketai_runtime_missing": "PocketAI-Laufzeit nicht gefunden. Führe im PocketAI-Modellverzeichnis .venv/bin/pip install . aus.",
-  "hunyuan.pocketai_weights_missing": "Das PocketAI-Modell ist unvollständig; fehlende Verzeichnisse: {names}"
+  "hunyuan.pocketai_weights_missing": "Das PocketAI-Modell ist unvollständig; fehlende Verzeichnisse: {names}",
+  "backend.45": "Anfangs- oder Endbild nicht gefunden: {0}"
 }

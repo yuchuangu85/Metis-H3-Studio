@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "開啟模型頁面",
   "hunyuan.pocketai_dir_missing": "請在「引擎與模型 → 路徑設定」選擇 PocketAI 的 HunyuanVideo 模型目錄。",
   "hunyuan.pocketai_runtime_missing": "找不到 PocketAI 執行環境，請在模型目錄執行 .venv/bin/pip install .。",
-  "hunyuan.pocketai_weights_missing": "PocketAI 模型不完整，缺少目錄：{names}"
+  "hunyuan.pocketai_weights_missing": "PocketAI 模型不完整，缺少目錄：{names}",
+  "backend.45": "首幀或尾幀圖片不存在：{0}"
 }

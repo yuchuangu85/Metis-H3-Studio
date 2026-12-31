@@ -46,9 +46,34 @@ pub(crate) fn is_image_path(path: &Path) -> bool {
         .is_some_and(|ext| ["png", "jpg", "jpeg"].contains(&ext.to_ascii_lowercase().as_str()))
 }
 
+pub(crate) fn flag(p: &Path) -> Result<&'static str, String> {
+    match p
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" | "jpg" | "jpeg" => Ok("--reference"),
+        "mp4" => Ok("--reference-video"),
+        "wav" | "flac" | "mp3" | "aac" | "ogg" | "m4a" => Ok("--reference-audio"),
+        _ => Err(tr!("backend.13", p.display())),
+    }
+}
+
+pub(crate) fn keyframe(p: &Path) -> Result<(), String> {
+    if is_image_path(p) && !p.is_file() {
+        return Err(tr!("backend.45", p.display()));
+    }
+    if flag(p)? != "--reference" || !file(p) {
+        return Err(tr!("backend.30", p.display()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{file, input};
+    use super::{file, input, keyframe};
     use std::path::Path;
 
     #[test]
@@ -69,6 +94,25 @@ mod tests {
             )
             .is_err()
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn keyframe_reports_missing_image_separately() {
+        let missing = Path::new("/missing-frame.png");
+        assert_eq!(
+            keyframe(missing).unwrap_err(),
+            tr!("backend.45", missing.display())
+        );
+        let path = std::env::temp_dir().join(format!("metis-frame-{}.jpg", std::process::id()));
+        std::fs::File::create_new(&path).unwrap();
+        assert_eq!(
+            keyframe(&path).unwrap_err(),
+            tr!("backend.30", path.display())
+        );
+        std::fs::write(&path, b"x").unwrap();
+        assert!(keyframe(&path).is_ok());
+        assert!(keyframe(Path::new("tests/fixtures/av64.mp4")).is_err());
         std::fs::remove_file(path).unwrap();
     }
 }

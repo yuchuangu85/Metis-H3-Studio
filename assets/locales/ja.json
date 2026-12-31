@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "モデルページを開く",
   "hunyuan.pocketai_dir_missing": "「エンジンとモデル → パス設定」で PocketAI の HunyuanVideo モデルディレクトリを選択してください。",
   "hunyuan.pocketai_runtime_missing": "PocketAI ランタイムが見つかりません。モデルディレクトリで .venv/bin/pip install . を実行してください。",
-  "hunyuan.pocketai_weights_missing": "PocketAI モデルが不完全です。不足しているディレクトリ: {names}"
+  "hunyuan.pocketai_weights_missing": "PocketAI モデルが不完全です。不足しているディレクトリ: {names}",
+  "backend.45": "最初または最後のフレーム画像が見つかりません：{0}"
 }

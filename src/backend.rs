@@ -1,6 +1,7 @@
 //! Engine CLI command construction and shared media-file helpers.
 pub(crate) mod installation;
 use crate::model::{AttentionMode, Mode, Request, SamplerMode, Settings};
+pub(crate) use crate::tools::flag;
 pub use crate::tools::{executable, file};
 use std::{
     collections::HashMap,
@@ -165,20 +166,6 @@ pub fn components(s: &Settings, r: &Request) -> Vec<&'static str> {
         v.push(VEDA)
     }
     v
-}
-pub(crate) fn flag(p: &Path) -> Result<&'static str, String> {
-    match p
-        .extension()
-        .and_then(|x| x.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" | "jpg" | "jpeg" => Ok("--reference"),
-        "mp4" => Ok("--reference-video"),
-        "wav" | "flac" | "mp3" | "aac" | "ogg" | "m4a" => Ok("--reference-audio"),
-        _ => Err(tr!("backend.13", p.display())),
-    }
 }
 pub fn bake_sources(r: &Request) -> Vec<&Path> {
     r.advanced

@@ -14,7 +14,7 @@ pub use ffmpeg::{ffmpeg, video_input};
 pub use frames::*;
 pub use hardware::*;
 pub use input::{file, mask, source};
-pub(crate) use input::{input, is_image_path};
+pub(crate) use input::{flag, input, is_image_path, keyframe};
 pub use probe::*;
 pub use process::{executable, execute, local_tool};
 pub use validate::inspect;

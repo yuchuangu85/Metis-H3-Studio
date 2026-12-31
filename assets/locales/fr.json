@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "Ouvrir la page du modèle",
   "hunyuan.pocketai_dir_missing": "Sélectionnez le dossier du modèle PocketAI pour HunyuanVideo dans « Moteur et modèles → Chemins ».",
   "hunyuan.pocketai_runtime_missing": "Runtime PocketAI introuvable. Exécutez .venv/bin/pip install . dans le dossier du modèle PocketAI.",
-  "hunyuan.pocketai_weights_missing": "Le modèle PocketAI est incomplet ; dossiers manquants : {names}"
+  "hunyuan.pocketai_weights_missing": "Le modèle PocketAI est incomplet ; dossiers manquants : {names}",
+  "backend.45": "L'image du premier ou du dernier photogramme est introuvable : {0}"
 }

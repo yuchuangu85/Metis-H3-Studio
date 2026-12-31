@@ -3,7 +3,7 @@ use crate::{
     backend::{self, bake_sources, file, flag},
     model::{Mode, Request},
     timed, timeline,
-    tools::{input, local_tool, mask, source},
+    tools::{input, keyframe, local_tool, mask, source},
 };
 
 pub(crate) fn validate_h3(r: &Request) -> Result<(), String> {
@@ -39,7 +39,6 @@ fn validate_timing(r: &Request) -> Result<(), String> {
     }
     Ok(())
 }
-
 fn validate_bake(r: &Request) -> Result<(), String> {
     if r.advanced.ref_strength > 100 {
         return Err(tr!("backend.14").into());
@@ -217,9 +216,7 @@ fn validate_references(r: &Request) -> Result<(), String> {
         return Err(tr!("backend.29").into());
     }
     for p in [&r.first, &r.last].into_iter().flatten() {
-        if flag(p)? != "--reference" || !file(p) {
-            return Err(tr!("backend.30", p.display()));
-        }
+        keyframe(p)?;
     }
     if r.mode == Mode::Reference && r.references.is_empty() {
         return Err(tr!("backend.31").into());
@@ -419,6 +416,9 @@ mod tests {
         assert_eq!(validate(&r).unwrap_err(), tr!("backend.29"));
         r.mode = Mode::FirstLast;
         assert!(validate(&r).is_ok());
+        r.last = Some("/missing.png".into());
+        assert_eq!(validate(&r).unwrap_err(), tr!("backend.45", "/missing.png"));
+        r.last = None;
         r.first = None;
         assert_eq!(validate(&r).unwrap_err(), tr!("backend.28"));
         for (mode, count) in [

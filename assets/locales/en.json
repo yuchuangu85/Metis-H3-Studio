@@ -977,5 +977,6 @@
   "hunyuan.pocketai_open_model": "Open model page",
   "hunyuan.pocketai_dir_missing": "Select the PocketAI model directory for HunyuanVideo in Engine & Models → Paths.",
   "hunyuan.pocketai_runtime_missing": "PocketAI runtime not found. Run .venv/bin/pip install . inside the PocketAI model directory.",
-  "hunyuan.pocketai_weights_missing": "PocketAI model is incomplete; missing directories: {names}"
+  "hunyuan.pocketai_weights_missing": "PocketAI model is incomplete; missing directories: {names}",
+  "backend.45": "First or last frame image does not exist: {0}"
 }
