@@ -841,3 +841,22 @@ index efe030b..35eae74 100644
  #[cfg(test)]
  mod tests {
      use super::*;
+
+--- a/crates/mmh3-metal/src/ops.rs
++++ b/crates/mmh3-metal/src/ops.rs
+@@ -1426,11 +1426,14 @@
+ 
+     /// The product of these rows with a ConvRot layer's INT8 `weight` of `outputs` rows.
+     pub(crate) fn product(&self, weight: &Buffer, outputs: usize, finish: Finish) -> Result<Array> {
++        // SwiGLU writes half as many outputs as the weights have rows, which is the
++        // extent the kernel indexes with 32-bit integers.
++        let produced = if finish.swiglu { outputs / 2 } else { outputs };
+         if outputs.checked_mul(self.cols) != Some(weight.0.bytes)
+             || [
+                 self.rows * self.cols,
+                 outputs * self.cols,
+-                self.rows * outputs,
++                self.rows * produced,
+             ]
+             .iter()
+             .any(|&n| n > i32::MAX as usize)
