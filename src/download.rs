@@ -7,7 +7,7 @@ pub use crate::model::catalog::{
 use crate::model::{Request, Settings};
 use serde::Deserialize;
 use std::{
-    fs::{self, File},
+    fs,
     io::Read,
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
@@ -407,13 +407,7 @@ fn transfer_with_mirror(
     fs::create_dir_all(root).map_err(io)?;
     let staging = root.join(".metis-downloads");
     fs::create_dir_all(&staging).map_err(io)?;
-    let lock = File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(staging.join("active.lock"))
-        .map_err(io)?;
-    lock.try_lock().map_err(|_| tr!("download.08"))?;
+    let _guard = crate::storage::FileLock::download(&staging)?;
     let part = |e: &Entry| staging.join(format!("{}.part", e.sha256));
     let mut need = 0u64;
     for e in items {

@@ -190,6 +190,24 @@ fn closing_after_cancel_does_not_leave_partial_downloads() {
 }
 
 #[test]
+fn retry_releases_download_lock_even_with_an_inherited_descriptor() {
+    let fixture = Fixture::new();
+    let staging = fixture.root.join(".metis-downloads");
+    fs::create_dir(&staging).unwrap();
+    let guard = crate::storage::FileLock::download(&staging).unwrap();
+    // Simulate the descriptor held by a concurrent spawn between fork and exec.
+    let inherited = guard.clone_handle();
+    let retry = || crate::storage::FileLock::download(&staging);
+    assert_eq!(retry().err(), Some(tr!("download.08").into()));
+    drop(guard); // the failed transfer returns before the other process execs
+    let next = retry().unwrap();
+    drop(inherited);
+    assert!(retry().is_err());
+    drop(next);
+    assert!(retry().is_ok());
+}
+
+#[test]
 fn failed_download_never_publishes_and_can_be_retried() {
     let fixture = Fixture::new();
     let mut downloads = Downloads::new(Changes::default());

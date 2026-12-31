@@ -2,7 +2,7 @@ use crate::backend;
 use crate::changes::{Changes, GALLERY, JOBS};
 use crate::model::{Mode, Request, Settings};
 use crate::runtime;
-use crate::storage::lock;
+use crate::storage::{FileLock, lock};
 use chrono::{DateTime, Local};
 use std::os::unix::{fs::MetadataExt, process::CommandExt};
 use std::{
@@ -45,36 +45,13 @@ struct State {
     stop: bool,
     fault: Option<String>,
 }
-struct QueueLock(File);
-
-impl QueueLock {
-    fn acquire(dir: &Path) -> Result<Self, String> {
-        let guard = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join("queue.lock"))
-            .map_err(err)?;
-        guard.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
-        Ok(Self(guard))
-    }
-}
-
-impl Drop for QueueLock {
-    fn drop(&mut self) {
-        // Also runs if restore or thread startup fails before an Owner exists.
-        // Closing alone can leave the lock held by a concurrent spawn until exec.
-        let _ = self.0.unlock();
-    }
-}
 
 struct Shared {
     dir: PathBuf,
     state: Mutex<State>,
     wake: Condvar,
     changes: Changes,
-    _lock: QueueLock,
+    _lock: FileLock,
     build: Build,
 }
 struct Owner {
@@ -116,7 +93,7 @@ impl Queue {
     }
     fn start(dir: PathBuf, home: &Path, build: Build) -> Result<(Self, Settings, String), String> {
         fs::create_dir_all(&dir).map_err(err)?;
-        let guard = QueueLock::acquire(&dir)?;
+        let guard = FileLock::queue(&dir)?;
         let (jobs, settings, warning) = store::restore(&dir, home)?;
         let sh = Arc::new(Shared {
             dir,

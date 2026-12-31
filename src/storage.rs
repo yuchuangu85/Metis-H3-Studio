@@ -1,10 +1,50 @@
-//! Localized persistence wrappers and shared-mutex helpers.
+//! Localized persistence wrappers and shared lock lifetimes.
 pub(crate) use crate::json::write_json;
 use serde::de::DeserializeOwned;
 use std::{
+    fs::File,
     path::Path,
     sync::{Mutex, MutexGuard},
 };
+
+pub(crate) struct FileLock(File);
+
+impl FileLock {
+    pub(crate) fn queue(dir: &Path) -> Result<Self, String> {
+        let file = Self::open(&dir.join("queue.lock"), true)?;
+        file.try_lock().map_err(|e| tr!("queue.locked", @e = e))?;
+        Ok(Self(file))
+    }
+
+    pub(crate) fn download(staging: &Path) -> Result<Self, String> {
+        let file = Self::open(&staging.join("active.lock"), false)?;
+        file.try_lock().map_err(|_| tr!("download.08"))?;
+        Ok(Self(file))
+    }
+
+    fn open(path: &Path, read: bool) -> Result<File, String> {
+        File::options()
+            .read(read)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clone_handle(&self) -> File {
+        self.0.try_clone().unwrap()
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // A concurrent spawn can retain another descriptor until exec. Closing
+        // alone would then block immediate retry after an early return.
+        let _ = self.0.unlock();
+    }
+}
 
 /// Mutex access for shared state: a panic elsewhere must not wedge the app.
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

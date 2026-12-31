@@ -304,13 +304,13 @@ fn model_migration_does_not_assume_an_unrelated_target_was_moved() {
 #[test]
 fn startup_lock_is_released_even_if_another_descriptor_is_still_open() {
     let s = Sandbox::new();
-    let guard = QueueLock::acquire(&s.0).unwrap();
+    let guard = FileLock::queue(&s.0).unwrap();
     // A concurrent spawn can inherit the same open file description until exec.
-    let inherited = guard.0.try_clone().unwrap();
-    assert!(QueueLock::acquire(&s.0).is_err());
+    let inherited = guard.clone_handle();
+    assert!(FileLock::queue(&s.0).is_err());
     drop(guard); // e.g. restore returned an error, before Owner existed
-    let retry = QueueLock::acquire(&s.0).unwrap();
+    let retry = FileLock::queue(&s.0).unwrap();
     drop(inherited);
-    assert!(QueueLock::acquire(&s.0).is_err());
+    assert!(FileLock::queue(&s.0).is_err());
     drop(retry);
 }
