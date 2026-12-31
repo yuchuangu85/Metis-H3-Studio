@@ -11,12 +11,7 @@ impl Studio {
         if family == self.form.family {
             return;
         }
-        if !self.close_mask_editor(cx) {
-            self.form.family_select.update(cx, |state, cx| {
-                state.set_selected_value(&self.form.family, w, cx);
-            });
-            return;
-        }
+        self.suspend_brush(cx);
         let value = |f: &Entity<InputState>| -> Option<u32> {
             f.read(cx).value().trim().parse::<u32>().ok()
         };
@@ -58,9 +53,12 @@ impl Studio {
     }
 
     pub(in crate::ui) fn load(&mut self, r: &Request, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_mask_editor(cx) {
+        if self.mask_editor.unsaved && (self.mask_editor.active || r.mode == Mode::Repaint) {
+            let request = r.clone();
+            self.after_mask_close_in(w, cx, move |u, w, cx| u.load(&request, w, cx));
             return;
         }
+        self.suspend_brush(cx);
         let r = rules::replay(r);
         self.form.prompt = prompt(r.prompt.clone(), w, cx);
         self.form.first_frame_size = if r.mode == Mode::FirstLast {

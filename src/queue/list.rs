@@ -50,7 +50,7 @@ impl Queue {
 }
 
 impl QueueSnapshot {
-    fn build(mut jobs: Vec<Arc<Job>>) -> Self {
+    pub(crate) fn build(mut jobs: Vec<Arc<Job>>) -> Self {
         jobs.reverse();
         let mut view = Self {
             by_id: HashMap::with_capacity(jobs.len()),

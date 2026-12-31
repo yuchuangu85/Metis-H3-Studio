@@ -5,9 +5,7 @@ impl Studio {
     /// Apply the MiniMax-H3 text-video quality baseline from the A/B comparison:
     /// 5 s, 720p landscape, 20 steps, base recipe, no LoRA, seed 42. Keeps the prompt.
     pub(in crate::ui) fn apply_quality_baseline(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_mask_editor(cx) {
-            return;
-        }
+        self.suspend_brush(cx);
         self.form.first_frame_size = None;
         let baseline = Request {
             width: 1280,

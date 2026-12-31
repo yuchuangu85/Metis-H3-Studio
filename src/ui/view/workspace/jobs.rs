@@ -90,6 +90,8 @@ impl Studio {
     }
 
     fn job_detail(&self, job: &Job, gallery: bool, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.detail.set(self.renders.detail.get() + 1);
         let theme = cx.theme();
         let poster = self.jobs.snapshot.poster(job);
         let no_poster = poster.is_none();
@@ -347,15 +349,36 @@ impl Studio {
     }
 
     pub(super) fn jobs_page(&self, width: f32, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        let page = self.jobs.snapshot.job_page(self.jobs.page_index);
-        let index = page.index;
-        let selected = self.selected_or_latest_job(&page.jobs);
         let inspector_width = if width < 1120. {
             INSPECTOR_COMPACT_WIDTH
         } else {
             INSPECTOR_WIDTH
         };
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(
+                self.panels
+                    .history
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_w_0().h_full()),
+            )
+            .child(panels::side(&self.panels.detail, inspector_width, cx))
+    }
+
+    pub(super) fn jobs_detail(&self, width: f32, cx: &Context<Self>) -> Div {
+        let page = self.jobs.snapshot.job_page(self.jobs.page_index);
+        self.job_side_panel(self.selected_or_latest_job(&page.jobs), false, width, cx)
+    }
+
+    pub(super) fn jobs_list(&self, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.list.set(self.renders.list.get() + 1);
+        let theme = cx.theme();
+        let page = self.jobs.snapshot.job_page(self.jobs.page_index);
+        let index = page.index;
+        let selected = self.selected_or_latest_job(&page.jobs);
         let list: AnyElement = if page.jobs.is_empty() {
             div()
                 .flex_1()
@@ -456,19 +479,11 @@ impl Studio {
         };
 
         div()
-            .flex_1()
+            .min_w_0()
             .min_h_0()
             .flex()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .bg(theme.background)
-                    .child(list),
-            )
-            .child(self.job_side_panel(selected, false, inspector_width, cx))
+            .flex_col()
+            .bg(theme.background)
+            .child(list)
     }
 }

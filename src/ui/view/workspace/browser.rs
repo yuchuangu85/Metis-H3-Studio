@@ -2,6 +2,8 @@ use super::*;
 
 impl Studio {
     pub(super) fn browser_panel(&self, width: f32, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.browser.set(self.renders.browser.get() + 1);
         let theme = cx.theme();
         let scroll = &self.workspace.browser_scroll;
         let (total, recent) = self.jobs.snapshot.recent_browser_jobs(20);

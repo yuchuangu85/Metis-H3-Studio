@@ -31,12 +31,9 @@ impl Studio {
         if self.mask_editor_visible() {
             self.preview.set_covered(true);
         }
-        if self.preview.video_visible() {
-            self.refresh_preview_frame();
-        }
     }
 
-    fn refresh_preview_frame(&mut self) {
+    pub(in crate::ui::view::workspace) fn refresh_preview_frame(&mut self, cx: &mut Context<Self>) {
         self.preview.refresh_metadata();
         let Some(player) = self.preview.player.as_ref() else {
             return;
@@ -48,6 +45,10 @@ impl Studio {
             self.preview.time = 0.0;
             self.preview.refresh = 0;
             self.notify_error(tr!("ui.video_failed"));
+            let owner = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |_, cx| cx.notify());
+            });
             return;
         }
         if player.ended() {
@@ -122,7 +123,7 @@ impl Studio {
             }
             self.preview.playing = true;
         }
-        cx.notify();
+        self.panels.playback_changed(cx);
     }
 
     fn preview_seek_fraction(&mut self, fraction: f32, cx: &mut Context<Self>) {
@@ -134,7 +135,7 @@ impl Studio {
         let duration = self.preview.duration;
         if duration <= 0.0 {
             self.preview.refresh = 16;
-            cx.notify();
+            self.panels.playback_changed(cx);
             return;
         }
         let target = (fraction.clamp(0.0, 1.0) as f64) * duration;
@@ -145,7 +146,7 @@ impl Studio {
         if !self.preview.playing {
             self.preview.refresh = 24;
         }
-        cx.notify();
+        self.panels.playback_changed(cx);
     }
 
     fn preview_step_frame(&mut self, direction: i32, cx: &mut Context<Self>) {
@@ -175,7 +176,7 @@ impl Studio {
         }
         self.preview.time = target;
         self.preview.refresh = 24;
-        cx.notify();
+        self.panels.playback_changed(cx);
     }
 
     fn toggle_preview_mute(&mut self, cx: &mut Context<Self>) {
@@ -183,7 +184,7 @@ impl Studio {
         if let Some(player) = self.preview.player.as_ref() {
             player.set_muted(self.preview.muted);
         }
-        cx.notify();
+        self.panels.playback_changed(cx);
     }
 
     fn viewer_scrub(&self, fraction: f32, cx: &Context<Self>) -> impl IntoElement {
@@ -271,6 +272,8 @@ impl Studio {
     }
 
     pub(super) fn viewer_controls(&self, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.playback.set(self.renders.playback.get() + 1);
         let theme = cx.theme();
         let duration = self.preview.duration.max(0.0);
         let fps = if self.preview.fps > 0.5 {

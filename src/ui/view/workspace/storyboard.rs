@@ -140,10 +140,10 @@ impl Studio {
                     .flex()
                     .child(self.viewer_panel(width, cx)),
             )
-            .child(self.storyboard_panel(cx))
+            .child(panels::strip(&self.panels.board, BOARD_HEIGHT, cx))
     }
 
-    fn storyboard_panel(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn storyboard_panel(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let mut strip = div()
             .id("storyboard-strip")

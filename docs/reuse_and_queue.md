@@ -24,9 +24,13 @@ done
 
 ## 预览和交互
 
-- `python3 -B scripts/test-ui-performance.py --release` 在临时副本里启用 GPUI TestWindow，不更改产品锁文件。252 条合成记录，各页预热 5 帧，测 50 次 `render_frame`。本次创建页、作品库、任务页的中位数 / P95 分别为 **911 / 1,107、542 / 608、446 / 499 µs**。测试还覆盖翻页、模型切换、历史步数回放，以及连续保存 16 次并关闭窗口后保留最后一次设置。不是屏幕帧率、输入延迟或 GPU 呈现时间。
-- `brush_preview_benchmark` 回放 120 个输入点，每 4 个合并一次。单次 3840×2160 回放，旧路径逐点写 PNG 的前台总计 5.197 s，新路径输入与快照 19.20 ms，另计 30 次预览解码 226.31 ms、抬笔保存约 44.13 ms，最终 PNG 字节一致。回放分开计时，不模拟真实调度；保存未完成时立刻提交仍有同步兜底。
-- `METIS_PROFILE=1` 在 stderr 输出队列/批处理分段及 UI 构建记录。`scripts/profile-resources.py COMMAND ...` 采集进程时间和系统 GPU 采样；不能将整机 GPU 指标归因给一个进程。
+`python3 -B scripts/test-ui-performance.py --release` 在临时副本启用 GPUI TestWindow，不修改产品依赖和锁文件。分别观察三类行为：
+
+- `workspace.rs`：252 条合成记录，覆盖多尺寸窗口、切页、模型切换、历史回放、虚拟列表及连续保存设置。`render_frame` 强制刷新，预热 5 帧后统计 50 帧；这不是增量刷新成本。
+- `refresh.rs`：按实际通知驱动增量绘制，直接计数构建函数。5 次生成进度更新只重建 5 次生成面板；3 次任务页进度只重建 3 次详情；3 次 AVPlayer 播放帧回调只重建 3 次播放面板。三个场景中 `Studio` 全局通知和所测无关面板（浏览器、属性、队列、历史列表）新增构建均为 0。GPUI 仍会遍历根布局，不等于根 `render` 零调用。重复进度、被隐藏任务、播放/步进/静音、最大化、分屏改宽和切回分镜另有断言。
+- `brush.rs`：阻断真实 PNG 写入，验证失败不提交；恢复写入后检查 3 个种子任务与分镜共用点击版本，下一笔另存，逐像素抽查新旧差异。使用真实队列和预检，模拟引擎，不进行模型推理。`brush_preview_benchmark` 另在 720p 和 4K 各回放 120 个采样点，验证最终 PNG 字节一致。前台仍有灰度快照复制成本，PNG 编码和清理均在后台。
+
+`METIS_PROFILE=1` 在 stderr 输出队列/批处理分段及 UI 构建记录。`build_scope=studio_shell` 只计根布局构造，不含缓存子视图的构建及最终显示。`scripts/profile-resources.py COMMAND ...` 采集进程时间和系统 GPU 采样；不能将整机 GPU 指标归因给一个进程，或把 TestWindow 计时换算为真实 FPS。
 
 ## Metal 会话
 

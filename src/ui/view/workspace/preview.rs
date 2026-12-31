@@ -14,7 +14,7 @@ fn slider_fraction(bounds: Option<Bounds<Pixels>>, x: Pixels) -> Option<f32> {
 }
 
 impl Studio {
-    fn mask_editor_visible(&self) -> bool {
+    pub(in crate::ui) fn mask_editor_visible(&self) -> bool {
         self.mask_editor.active
             && self.form.mode == Mode::Repaint
             && self.mask_editor.source_key.as_deref() == self.form.workflow.source.as_deref()
@@ -25,6 +25,30 @@ impl Studio {
         if self.mask_editor_visible() {
             return self.mask_editor_panel(cx);
         }
+        let live = if self.preview.path.is_some() {
+            &self.panels.playback
+        } else if self
+            .preview_job()
+            .is_some_and(|job| job.status == Status::Running)
+        {
+            &self.panels.generation
+        } else {
+            return self.viewer_content(width, cx);
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .child(panels::cached(
+                live,
+                width,
+                StyleRefinement::default().size_full(),
+                cx,
+            ))
+    }
+
+    pub(super) fn viewer_content(&self, width: f32, cx: &Context<Self>) -> Div {
         let job = self.preview_job();
         let video_current = job
             .and_then(video_output)

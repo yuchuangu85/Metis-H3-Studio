@@ -1,5 +1,13 @@
 use super::*;
 
+fn remove_unused_mask(path: PathBuf, cx: &Context<Studio>) {
+    cx.background_executor()
+        .spawn(async move {
+            let _ = std::fs::remove_file(path);
+        })
+        .detach();
+}
+
 impl Studio {
     pub(in crate::ui) fn detect_subject_mask(&mut self, face_only: bool, cx: &mut Context<Self>) {
         let Some(source) = self.form.workflow.source.clone() else {
@@ -7,9 +15,11 @@ impl Studio {
             cx.notify();
             return;
         };
-        if !self.close_mask_editor(cx) {
+        if self.mask_editor.unsaved {
+            self.after_mask_close(cx, move |u, cx| u.detect_subject_mask(face_only, cx));
             return;
         }
+        self.close_mask_editor(cx);
         let dir = self.state_dir.join("auto-masks");
         let kind = if face_only { "face" } else { "person" };
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
@@ -30,7 +40,7 @@ impl Studio {
                     || u.form.workflow.source.as_deref() != Some(watched.as_path())
                 {
                     if let Ok(Some(path)) = &result {
-                        let _ = std::fs::remove_file(path);
+                        remove_unused_mask(path.clone(), cx);
                     }
                     return;
                 }
@@ -50,9 +60,11 @@ impl Studio {
     }
 
     pub(in crate::ui) fn generate_outpaint_mask(&mut self, cx: &mut Context<Self>) {
-        if !self.close_mask_editor(cx) {
+        if self.mask_editor.unsaved {
+            self.after_mask_close(cx, Self::generate_outpaint_mask);
             return;
         }
+        self.close_mask_editor(cx);
         let (width, height) = self.mask_canvas_size(cx);
         let out = self.state_dir.join("auto-masks").join(format!(
             "outpaint-{}.png",
@@ -72,7 +84,7 @@ impl Studio {
                     || u.mask_canvas_size(cx) != (width, height)
                 {
                     if let Ok(path) = &result {
-                        let _ = std::fs::remove_file(path);
+                        remove_unused_mask(path.clone(), cx);
                     }
                     return;
                 }
@@ -91,13 +103,15 @@ impl Studio {
     }
 
     pub(in crate::ui) fn mask_canvas_size(&self, cx: &Context<Self>) -> (u32, u32) {
+        let (width, height) = self.mask_output_size(cx);
+        (width.clamp(32, 4096), height.clamp(32, 4096))
+    }
+
+    // The brush texture is capped at 4096; a larger delivery size must still
+    // be restored exactly when reopening a suspended draft.
+    pub(super) fn mask_output_size(&self, cx: &Context<Self>) -> (u32, u32) {
         let parse = |f: &Entity<InputState>, default: u32| {
-            f.read(cx)
-                .value()
-                .trim()
-                .parse::<u32>()
-                .unwrap_or(default)
-                .clamp(32, 4096)
+            f.read(cx).value().trim().parse::<u32>().unwrap_or(default)
         };
         (parse(&self.form.width, 672), parse(&self.form.height, 384))
     }

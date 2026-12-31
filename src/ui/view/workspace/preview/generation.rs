@@ -23,6 +23,10 @@ struct Reactor<'a> {
 
 impl Studio {
     pub(super) fn generating_preview(&self, job: &Job, width: f32, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders
+            .generation
+            .set(self.renders.generation.get() + 1);
         let theme = cx.theme();
         let request = &job.request;
         let is_image = backend::image_output(request);

@@ -24,9 +24,6 @@ impl Studio {
             let _ = this.update_in(cx, |u, w, cx| {
                 match result {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                        if matches!(slot, Slot::Source | Slot::Mask) && !u.close_mask_editor(cx) {
-                            return;
-                        }
                         let p = paths[0].clone();
                         let mut s = u.settings.clone();
                         match slot {
@@ -45,8 +42,17 @@ impl Studio {
                                 u.models.refresh_patch = true;
                             }
                             Slot::Outputs => s.outputs = p,
-                            Slot::Source => u.form.workflow.source = Some(p),
-                            Slot::Mask => u.form.workflow.mask = Some(p),
+                            Slot::Source if u.form.mode != Mode::Repaint => {
+                                u.form.workflow.source = Some(p)
+                            }
+                            Slot::Source | Slot::Mask => u.after_mask_close(cx, move |u, cx| {
+                                if matches!(slot, Slot::Source) {
+                                    u.form.workflow.source = Some(p);
+                                } else {
+                                    u.form.workflow.mask = Some(p);
+                                }
+                                cx.notify();
+                            }),
                             Slot::Character => u.form.refs = vec![p],
                             Slot::Helper => u.form.workflow.helper = Some(p),
                             Slot::Modules => u
@@ -120,7 +126,7 @@ impl Studio {
                 self.notify_notice(tr!("ui.dropped_refs", paths.len()));
             }
             Mode::Repaint | Mode::ViggleSwap | Mode::Replace | Mode::SeedVR2 | Mode::RelayVSR => {
-                for p in paths {
+                for (index, p) in paths.iter().enumerate() {
                     let ext = p
                         .extension()
                         .and_then(|s| s.to_str())
@@ -128,9 +134,15 @@ impl Studio {
                         .to_ascii_lowercase();
                     if self.form.mode == Mode::Repaint
                         && matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "png" | "jpg" | "jpeg")
-                        && !self.close_mask_editor(cx)
                     {
-                        return;
+                        if self.mask_editor.unsaved {
+                            let remaining = paths[index..].to_vec();
+                            self.after_mask_close_in(w, cx, move |u, w, cx| {
+                                u.drop_media(&remaining, w, cx)
+                            });
+                            return;
+                        }
+                        self.close_mask_editor(cx);
                     }
                     match ext.as_str() {
                         "mp4" | "m4v" | "mov"

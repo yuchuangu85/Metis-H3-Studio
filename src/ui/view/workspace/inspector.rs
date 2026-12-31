@@ -6,6 +6,8 @@ mod output;
 
 impl Studio {
     pub(super) fn inspector_panel(&self, width: f32, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.inspector.set(self.renders.inspector.get() + 1);
         let theme = cx.theme();
         div()
             .w(px(width))

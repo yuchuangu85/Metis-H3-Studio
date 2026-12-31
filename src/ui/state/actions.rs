@@ -2,7 +2,7 @@ use super::*;
 
 mod audio;
 mod board;
-mod brush;
+pub(super) mod brush;
 mod compare;
 mod jobs;
 mod masks;
@@ -15,8 +15,8 @@ impl Studio {
     /// Panel toggles remain available afterwards, so the defaults are only a
     /// starting point rather than a restriction.
     pub(in crate::ui) fn go_workspace(&mut self, page: Page, cx: &mut Context<Self>) {
-        if !self.mask_editor_end(cx) {
-            return;
+        if self.mask_editor.drag.is_some() {
+            self.release_brush(cx);
         }
         if !self.workspace.activate(page) {
             return;
@@ -28,8 +28,8 @@ impl Studio {
     /// Settings, guide and the expanded task list are utility surfaces. They
     /// keep the previous workspace so Back returns to where the user was.
     pub(in crate::ui) fn open_aux(&mut self, page: Page, cx: &mut Context<Self>) {
-        if !self.mask_editor_end(cx) {
-            return;
+        if self.mask_editor.drag.is_some() {
+            self.release_brush(cx);
         }
         self.workspace.open_aux(page);
         if page == Page::Jobs {

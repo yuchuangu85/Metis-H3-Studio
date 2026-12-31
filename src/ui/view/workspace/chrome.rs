@@ -109,7 +109,7 @@ impl Studio {
                 )
             });
         div()
-            .h(px(26.))
+            .h(px(STATUS_HEIGHT))
             .flex_shrink_0()
             .flex()
             .items_center()

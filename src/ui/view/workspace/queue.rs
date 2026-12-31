@@ -3,6 +3,8 @@ use crate::ui::view::job_actions::delete_job_on_click;
 
 impl Studio {
     pub(super) fn queue_dock(&self, height: f32, cx: &Context<Self>) -> Div {
+        #[cfg(test)]
+        self.renders.queue.set(self.renders.queue.get() + 1);
         let theme = cx.theme();
         let (total, _) = self.jobs.snapshot.recent_jobs(0, false);
         let head = row()

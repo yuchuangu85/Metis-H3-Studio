@@ -26,12 +26,17 @@ impl Studio {
             CompareMode::Split => self.split_comparison(input, output, cx),
             CompareMode::Off => return None,
         };
+        if self.preview.compare != CompareMode::Split {
+            return Some(compare_box);
+        }
         let observed_width = self.preview.compare_width.clone();
         Some(compare_box.on_prepaint(move |bounds, window, _| {
             let measured = f32::from(bounds.size.width);
             if measured > 0.0 && (observed_width.get() - measured).abs() > 0.5 {
                 observed_width.set(measured);
-                window.refresh();
+                // refresh() is ignored during prepaint. Rebuild this view once
+                // with the measured width, even while the movie is covered.
+                window.request_animation_frame();
             }
         }))
     }

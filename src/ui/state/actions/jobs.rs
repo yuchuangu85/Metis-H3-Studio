@@ -66,6 +66,16 @@ impl Studio {
     }
 
     pub(in crate::ui) fn submit(&mut self, cx: &mut Context<Self>) {
+        self.submit_request(None, cx);
+    }
+
+    pub(in crate::ui) fn submit_seed_matrix(&mut self, count: usize, cx: &mut Context<Self>) {
+        if count > 0 {
+            self.submit_request(Some(count), cx);
+        }
+    }
+
+    fn submit_request(&mut self, count: Option<usize>, cx: &mut Context<Self>) {
         if self.jobs.submitting {
             return;
         }
@@ -74,9 +84,6 @@ impl Studio {
         {
             self.notify_warning(tr!("ui.prompt_needed"));
             cx.notify();
-            return;
-        }
-        if !self.mask_editor_end(cx) {
             return;
         }
         let request = match self.form.request(cx) {
@@ -89,71 +96,28 @@ impl Studio {
         };
         self.jobs.submitting = true;
         self.notify_notice(tr!("state.queueing"));
-        let queue = self.queue.clone();
-        let settings = self.settings.clone();
-        let submitted = request.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { queue.submit(settings, request) });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |u, cx| {
-                u.jobs.submitting = false;
-                match result {
-                    Ok(id) => {
-                        // Land the preview on the item that is generating now (the
-                        // just-submitted one when the queue was idle).
-                        u.jobs.selected_job = Some(
-                            u.jobs
-                                .snapshot
-                                .running_job()
-                                .map(|job| job.id.clone())
-                                .unwrap_or(id),
-                        );
-                        u.notify_notice(tr!("state.queued"));
-                    }
-                    Err(e) => {
-                        let downloads = u.download_actions_for(&submitted);
-                        u.notify_error_with_downloads(e, downloads);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        self.with_saved_mask(
+            request,
+            brush::Destination::Queue(Box::new(self.settings.clone()), count),
+            cx,
+        );
     }
 
-    pub(in crate::ui) fn submit_seed_matrix(&mut self, count: usize, cx: &mut Context<Self>) {
-        if self.jobs.submitting || count == 0 {
-            return;
-        }
-        if !(self.form.mode.upscale() || self.form.mode == Mode::RefModBake)
-            && self.form.prompt.read(cx).value().trim().is_empty()
-        {
-            self.notify_warning(tr!("ui.prompt_needed"));
-            cx.notify();
-            return;
-        }
-        if !self.mask_editor_end(cx) {
-            return;
-        }
-        let base = match self.form.request(cx) {
-            Ok(request) => request,
-            Err(e) => {
-                self.notify_error(e);
-                cx.notify();
-                return;
-            }
-        };
-        let batch = expand_seed_batch(&base, count);
-        self.jobs.submitting = true;
-        self.notify_notice(tr!("state.queueing"));
+    pub(super) fn queue_request(
+        &mut self,
+        request: Request,
+        settings: Settings,
+        count: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let queue = self.queue.clone();
-        let settings = self.settings.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { queue.submit_batch(settings, batch) });
+        let submitted = request.clone();
+        let job = cx.background_executor().spawn(async move {
+            match count {
+                Some(count) => queue.submit_batch(settings, expand_seed_batch(&request, count)),
+                None => queue.submit(settings, request).map(|id| vec![id]),
+            }
+        });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |u, cx| {
@@ -164,10 +128,14 @@ impl Studio {
                         if let Some(id) = running.or_else(|| ids.first().cloned()) {
                             u.jobs.selected_job = Some(id);
                         }
-                        u.notify_notice(tr!("ui.queued_shots", ids.len()));
+                        if count.is_some() {
+                            u.notify_notice(tr!("ui.queued_shots", ids.len()));
+                        } else {
+                            u.notify_notice(tr!("state.queued"));
+                        }
                     }
                     Err(e) => {
-                        let downloads = u.download_actions_for(&base);
+                        let downloads = u.download_actions_for(&submitted);
                         u.notify_error_with_downloads(e, downloads);
                     }
                 }
@@ -203,6 +171,11 @@ mod tests {
     #[test]
     fn seed_batch_expands_consecutive_seeds_without_mutating_other_fields() {
         let base = crate::model::Request {
+            mode: crate::model::Mode::Repaint,
+            advanced: crate::model::Options {
+                mask: Some("frozen.png".into()),
+                ..Default::default()
+            },
             prompt: "matrix shot".into(),
             seed: 42,
             ..Default::default()
@@ -213,6 +186,10 @@ mod tests {
             batch.iter().map(|r| r.seed).collect::<Vec<_>>(),
             [42, 43, 44, 45]
         );
-        assert!(batch.iter().all(|r| r.prompt == "matrix shot"));
+        assert!(
+            batch
+                .iter()
+                .all(|r| r.prompt == "matrix shot" && r.advanced.mask == base.advanced.mask)
+        );
     }
 }

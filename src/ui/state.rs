@@ -29,6 +29,7 @@ pub(super) struct MaskEditorState {
     pub(super) background: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     pub(super) preview: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     pub(super) source_key: Option<PathBuf>,
+    pub(super) output_size: Option<(u32, u32)>,
     pub(super) drag: Option<(f32, f32)>,
     pub(super) radius: f32,
     pub(super) feather: f32,
@@ -37,7 +38,7 @@ pub(super) struct MaskEditorState {
     pub(super) preview_dirty: bool,
     pub(super) preview_epoch: u64,
     pub(super) unsaved: bool,
-    pub(super) save_pending: bool,
+    saves: actions::brush::Saves,
     pub(super) revision: u64,
     pub(super) bounds: std::rc::Rc<std::cell::Cell<[f32; 4]>>,
 }
@@ -50,6 +51,7 @@ impl Default for MaskEditorState {
             background: None,
             preview: None,
             source_key: None,
+            output_size: None,
             drag: None,
             radius: 0.05,
             feather: 0.45,
@@ -58,7 +60,7 @@ impl Default for MaskEditorState {
             preview_dirty: false,
             preview_epoch: 0,
             unsaved: false,
-            save_pending: false,
+            saves: Default::default(),
             revision: 0,
             bounds: std::rc::Rc::new(std::cell::Cell::new([0.0; 4])),
         }
@@ -178,8 +180,11 @@ impl Studio {
             ModelFamily::HunyuanVideo15 => SetupSection::HunyuanVideo,
         };
         Self {
+            #[cfg(test)]
+            renders: Default::default(),
             _refresh_task: refresh_task,
             frame_stats: frame_stats::FrameStats::from_env(),
+            panels: view::Panels::new(cx),
             queue,
             settings,
             settings_writes: Default::default(),

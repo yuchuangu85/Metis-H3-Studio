@@ -6,7 +6,7 @@ fn board_ready(shot_count: usize, board_busy: bool, submitting: bool) -> bool {
 
 impl Studio {
     pub(in crate::ui) fn save_current_shot(&mut self, cx: &mut Context<Self>) {
-        if !self.mask_editor_end(cx) {
+        if self.board.busy {
             return;
         }
         let request = match self.form.request(cx) {
@@ -24,6 +24,12 @@ impl Studio {
             cx.notify();
             return;
         }
+        self.board.busy = true;
+        self.with_saved_mask(request, brush::Destination::Board, cx);
+    }
+
+    pub(super) fn append_shot(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.board.busy = false;
         self.edit_board(cx, move |v| v.push(request), Some(tr!("ui.shot_saved")));
     }
 

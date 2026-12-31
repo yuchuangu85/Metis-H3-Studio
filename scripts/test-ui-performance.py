@@ -26,7 +26,9 @@ def main():
             print('\n[dev-dependencies]\ngpui-kit = { version = "=0.9.0", features = ["test-support"] }', file=manifest)
         for name in ("native", "assets", "tests", "packaging"):
             (work / name).symlink_to(root / name, target_is_directory=True)
-        shutil.copy2(root / "tests/gpui/workspace.rs", work / "src/ui/state/acceptance.rs")
+        cases = work / "src/ui/state/acceptance"
+        shutil.copytree(root / "tests/gpui", cases)
+        (cases / "workspace.rs").rename(cases / "mod.rs")
         with (work / "src/ui/state.rs").open("a", encoding="utf-8") as state:
             print("\n#[cfg(test)] mod acceptance;", file=state)
         env = dict(os.environ, METIS_STUDIO_HOME=str(work / "state"))

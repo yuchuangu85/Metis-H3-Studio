@@ -1,4 +1,7 @@
 //! Headless regression and CPU frame timings. Executed by scripts/test-ui-performance.py.
+mod brush;
+mod refresh;
+
 use super::{Mode, ModelFamily, Page, Queue, Request, SetupSection, Studio};
 use gpui_kit::{
     AppContext, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size,

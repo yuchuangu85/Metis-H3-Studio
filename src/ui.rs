@@ -70,9 +70,25 @@ enum Slot {
     Modules,
 }
 struct CopiedToast;
+#[cfg(test)]
+#[derive(Default)]
+struct RenderCounts {
+    root: std::cell::Cell<usize>,
+    browser: std::cell::Cell<usize>,
+    queue: std::cell::Cell<usize>,
+    inspector: std::cell::Cell<usize>,
+    generation: std::cell::Cell<usize>,
+    playback: std::cell::Cell<usize>,
+    list: std::cell::Cell<usize>,
+    detail: std::cell::Cell<usize>,
+}
+
 struct Studio {
+    #[cfg(test)]
+    renders: RenderCounts,
     _refresh_task: Task<()>,
     frame_stats: Option<frame_stats::FrameStats>,
+    panels: view::Panels,
     queue: Queue,
     settings: Settings,
     settings_writes: std::sync::Arc<crate::storage::SettingsWrites>,

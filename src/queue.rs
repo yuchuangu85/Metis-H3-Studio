@@ -110,7 +110,7 @@ impl Queue {
         })
     }
     #[cfg(test)]
-    fn open_with(dir: PathBuf, build: Build) -> Result<Self, String> {
+    pub(crate) fn open_with(dir: PathBuf, build: Build) -> Result<Self, String> {
         let home = dir.join("home");
         Self::start(dir, &home, build).map(|(queue, _, _)| queue)
     }

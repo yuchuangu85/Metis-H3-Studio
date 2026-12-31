@@ -26,6 +26,8 @@ mod chrome;
 mod gallery;
 mod inspector;
 mod jobs;
+mod panels;
+pub(in crate::ui) use panels::Panels;
 mod presentation;
 mod preview;
 mod prompt_editor;
@@ -48,6 +50,7 @@ const QUEUE_HEIGHT: f32 = 176.;
 const QUEUE_MIN_HEIGHT: f32 = 96.;
 const QUEUE_STRIP_HEIGHT: f32 = 28.;
 const TOOLBAR_HEIGHT: f32 = 40.;
+const STATUS_HEIGHT: f32 = 26.;
 const BOARD_HEIGHT: f32 = 220.;
 const CENTER_MIN_WIDTH: f32 = 320.;
 const ROW_MIN_HEIGHT: f32 = 220.;
@@ -209,25 +212,8 @@ fn thin_scrollbar(id: &'static str, handle: &ScrollHandle) -> Div {
 impl Studio {
     pub(super) fn shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
-        if self.preview.maximized && matches!(self.workspace.page, Page::Create | Page::Board) {
-            let width: f32 = window.viewport_size().width.into();
-            return div()
-                .size_full()
-                .relative()
-                .flex()
-                .flex_col()
-                .bg(theme.background)
-                .text_color(theme.foreground)
-                .child(self.titlebar(cx))
-                .child(self.viewer_panel(width, cx))
-                .child(self.status_bar(cx))
-                .when(self.notifications.open, |p| {
-                    p.child(self.notification_overlay(cx))
-                })
-                .when(self.prompt_editor.open, |p| {
-                    p.child(self.prompt_editor_overlay(width, cx))
-                });
-        }
+        let maximized =
+            self.preview.maximized && matches!(self.workspace.page, Page::Create | Page::Board);
         let width: f32 = window.viewport_size().width.into();
         div()
             .size_full()
@@ -236,10 +222,31 @@ impl Studio {
             .flex_col()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(self.titlebar(cx))
-            .child(self.toolbar(width, cx))
-            .child(self.work_area(width, cx))
-            .child(self.status_bar(cx))
+            .child(
+                self.panels.title.clone().cached(
+                    StyleRefinement::default()
+                        .w_full()
+                        .h(gpui_kit::component::TITLE_BAR_HEIGHT)
+                        .flex_shrink_0(),
+                ),
+            )
+            .when(
+                !maximized && !matches!(self.workspace.page, Page::Setup | Page::Preferences),
+                |p| {
+                    p.child(panels::cached(
+                        &self.panels.toolbar,
+                        width,
+                        StyleRefinement::default().w_full().h(px(TOOLBAR_HEIGHT)),
+                        cx,
+                    ))
+                },
+            )
+            .child(if maximized {
+                self.viewer_panel(width, cx).into_any_element()
+            } else {
+                self.work_area(width, cx)
+            })
+            .child(panels::strip(&self.panels.status, STATUS_HEIGHT, cx))
             .when(self.notifications.open, |p| {
                 p.child(self.notification_overlay(cx))
             })
@@ -287,7 +294,7 @@ impl Studio {
             ))
             .child(row);
         area = if self.workspace.queue_open {
-            area.child(self.queue_dock(queue_height, cx))
+            area.child(panels::strip(&self.panels.dock, queue_height, cx))
                 .child(resize_handle(
                     "resize-queue",
                     PanelResize::Queue,
@@ -296,7 +303,7 @@ impl Studio {
                     true,
                 ))
         } else {
-            area.child(self.queue_strip(cx))
+            area.child(panels::strip(&self.panels.dock, QUEUE_STRIP_HEIGHT, cx))
         };
         area.into_any_element()
     }
@@ -335,7 +342,7 @@ impl Studio {
             .flatten();
         let mut row = div().relative().flex().flex_1().min_h_0().flex();
         if browser_open {
-            row = row.child(self.browser_panel(browser_width, cx));
+            row = row.child(panels::side(&self.panels.browser, browser_width, cx));
         }
         row = row.child(match self.workspace.page {
             Page::Board => self.storyboard_center(center_width, cx),
@@ -344,8 +351,10 @@ impl Studio {
         });
         if inspector_open {
             row = row.child(match self.workspace.page {
-                Page::Library => self.job_side_panel(gallery_selected, true, inspector_width, cx),
-                _ => self.inspector_panel(inspector_width, cx),
+                Page::Library => self
+                    .job_side_panel(gallery_selected, true, inspector_width, cx)
+                    .into_any_element(),
+                _ => panels::side(&self.panels.inspector, inspector_width, cx),
             });
         }
         if browser_open {

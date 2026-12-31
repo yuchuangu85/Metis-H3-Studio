@@ -14,7 +14,6 @@ fn preview_image(canvas: &MaskCanvas, renderer: SvgRenderer) -> Result<Arc<Rende
 }
 
 fn save_stroke(dir: &Path, canvas: &MaskCanvas) -> Result<PathBuf, String> {
-    // A foreground submit can race a background save of the same revision.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let path = dir.join("auto-masks").join(format!(
         "brush-{}-{}-{}.png",
@@ -22,7 +21,10 @@ fn save_stroke(dir: &Path, canvas: &MaskCanvas) -> Result<PathBuf, String> {
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    canvas.save_png(&path)?;
+    if let Err(error) = canvas.save_png(&path) {
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -106,74 +108,17 @@ impl MaskEditorState {
         self.active = false;
         self.drag = None;
         self.source_key = None;
+        self.output_size = None;
         self.canvas = None;
         images
     }
-
-    fn begin_save(&mut self) -> Option<(u64, MaskCanvas)> {
-        if self.save_pending || self.drag.is_some() || !self.unsaved {
-            return None;
-        }
-        let canvas = self.canvas.clone()?;
-        self.save_pending = true;
-        Some((self.revision, canvas))
-    }
-
-    fn finish_save(
-        &mut self,
-        revision: u64,
-        result: Result<PathBuf, String>,
-    ) -> Result<Option<PathBuf>, String> {
-        self.save_pending = false;
-        if self.revision != revision || !self.unsaved {
-            // This file was never published to a form, board or queue.
-            if let Ok(path) = result {
-                let _ = std::fs::remove_file(path);
-            }
-            return Ok(None);
-        }
-        let path = result?;
-        self.unsaved = false;
-        Ok(Some(path))
-    }
-
-    // Consumers that need an immutable file *now* must never read a stale mask.
-    // Only publish an immutable path after ImageIO has finalized the full mask.
-    // A failed write ends the drag but keeps the dirty canvas for another try.
-    fn commit(&mut self, dir: &Path) -> Result<Option<PathBuf>, String> {
-        self.drag = None;
-        if !self.unsaved {
-            return Ok(None);
-        }
-        let canvas = self
-            .canvas
-            .as_ref()
-            .ok_or_else(|| tr!("mask.invalid_canvas").to_string())?;
-        let path = save_stroke(dir, canvas)?;
-        self.unsaved = false;
-        Ok(Some(path))
-    }
 }
 
-impl Studio {
-    pub(in crate::ui) fn close_mask_editor(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.mask_editor_end(cx) {
-            return false;
-        }
-        // Also invalidate editor preparation and other pending mask producers.
-        self.form.mask_job = self.form.mask_job.wrapping_add(1);
-        if self.mask_editor.active {
-            let images = self.mask_editor.reset_canvas();
-            cx.defer(move |cx| {
-                for image in images.into_iter().flatten() {
-                    cx.drop_image(image, None);
-                }
-            });
-            cx.notify();
-        }
-        true
-    }
+mod save;
+pub(super) use save::Destination;
+pub(in crate::ui::state) use save::Saves;
 
+impl Studio {
     pub(in crate::ui) fn toggle_mask_editor(&mut self, cx: &mut Context<Self>) {
         if self.form.mode != Mode::Repaint {
             return;
@@ -185,10 +130,17 @@ impl Studio {
         };
         let closing =
             self.mask_editor.active && self.mask_editor.source_key.as_ref() == Some(&source);
-        if !self.close_mask_editor(cx) || closing {
+        if closing {
+            self.close_mask_editor(cx);
             return;
         }
+        if self.mask_editor.unsaved {
+            self.after_mask_close(cx, Self::toggle_mask_editor);
+            return;
+        }
+        self.close_mask_editor(cx);
         let token = self.form.mask_job;
+        let output_size = self.mask_output_size(cx);
         let (width, height) = self.mask_canvas_size(cx);
         let existing = self.form.workflow.mask.clone();
         let renderer = cx.svg_renderer();
@@ -212,7 +164,7 @@ impl Studio {
                 if u.form.mask_job != token
                     || u.form.mode != Mode::Repaint
                     || u.form.workflow.source.as_deref() != Some(watched.as_path())
-                    || u.mask_canvas_size(cx) != (width, height)
+                    || u.mask_output_size(cx) != output_size
                 {
                     return;
                 }
@@ -222,6 +174,7 @@ impl Studio {
                         u.mask_editor.background = Some(background);
                         u.mask_editor.preview = Some(preview);
                         u.mask_editor.source_key = Some(watched);
+                        u.mask_editor.output_size = Some(output_size);
                         u.mask_editor.drag = None;
                         u.mask_editor.bounds.set([0.0; 4]);
                         u.mask_editor.active = true;
@@ -237,7 +190,7 @@ impl Studio {
 
     // Coalesce moves before copying the canvas. Only one frame can be in flight;
     // moves during decode request one more snapshot, including the last stroke.
-    fn schedule_mask_preview(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::state) fn schedule_mask_preview(&mut self, cx: &mut Context<Self>) {
         let Some(epoch) = self.mask_editor.begin_preview() else {
             return;
         };
@@ -286,42 +239,6 @@ impl Studio {
     pub(in crate::ui) fn release_brush(&mut self, cx: &mut Context<Self>) {
         self.mask_editor.drag = None;
         self.schedule_mask_save(cx);
-    }
-
-    fn schedule_mask_save(&mut self, cx: &mut Context<Self>) {
-        let Some((revision, canvas)) = self.mask_editor.begin_save() else {
-            return;
-        };
-        let dir = self.state_dir.clone();
-        let save = cx
-            .background_executor()
-            .spawn(async move { save_stroke(&dir, &canvas) });
-        cx.spawn(async move |this, cx| {
-            let result = save.await;
-            let _ = this.update(cx, |u, cx| {
-                match u.mask_editor.finish_save(revision, result) {
-                    Ok(Some(path)) => u.form.workflow.mask = Some(path),
-                    Ok(None) => return u.schedule_mask_save(cx),
-                    Err(error) => u.notify_error(error),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(in crate::ui) fn mask_editor_end(&mut self, cx: &mut Context<Self>) -> bool {
-        match self.mask_editor.commit(&self.state_dir) {
-            Ok(None) => return true,
-            Ok(Some(path)) => self.form.workflow.mask = Some(path),
-            Err(error) => {
-                self.notify_error(error);
-                cx.notify();
-                return false;
-            }
-        }
-        cx.notify();
-        true
     }
 }
 

@@ -56,6 +56,7 @@ impl Reactor<'_> {
             .child(self.params(true))
             .child(process_row)
             .child(detail_line)
+            .test_support()
             .into_any_element()
     }
 

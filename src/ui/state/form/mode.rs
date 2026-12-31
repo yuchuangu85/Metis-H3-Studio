@@ -29,12 +29,7 @@ impl Studio {
         if m == self.form.mode {
             return;
         }
-        if !self.close_mask_editor(cx) {
-            self.form.mode_select.update(cx, |state, cx| {
-                state.set_selected_value(&self.form.mode, w, cx);
-            });
-            return;
-        }
+        self.suspend_brush(cx);
         let family = self.form.family;
         let was_timed = self.form.workflow.duration_seconds.is_some();
         let number = |input: &Entity<InputState>| input.read(cx).value().trim().parse::<u32>().ok();
@@ -81,7 +76,16 @@ impl Studio {
             self.restore_manual_canvas(previous_preset, seconds, w, cx);
         }
         self.reset_mode_workflow(m, recipe, w, cx);
-        let selected = mode_preset(m, previous_preset, &Self::resolution_presets(family, m));
+        let draft_size = if m == Mode::Repaint && self.mask_editor.unsaved {
+            self.mask_editor.output_size
+        } else {
+            None
+        };
+        let selected = if let Some((width, height)) = draft_size {
+            self.matching_resolution_preset(width, height, false)
+        } else {
+            mode_preset(m, previous_preset, &Self::resolution_presets(family, m))
+        };
         self.form.resolution_select.update(cx, |state, cx| {
             state.set_items(Self::resolution_options(family, m), w, cx);
             state.set_selected_value(&selected, w, cx);
@@ -101,7 +105,9 @@ impl Studio {
             }
         }
         self.form.first_frame_size = None;
-        if !selected.is_custom() {
+        if let Some((width, height)) = draft_size {
+            self.set_canvas_size(width, height, w, cx);
+        } else if !selected.is_custom() {
             let timed = self.form.workflow.duration_seconds.is_some();
             let (width, height) = selected.size(timed);
             self.set_canvas_size(width, height, w, cx);
@@ -168,6 +174,11 @@ impl Studio {
         }
         self.models.download_review = None;
         self.form.mode = m;
+        if m == Mode::Repaint && self.mask_editor.unsaved {
+            self.form.workflow.source = self.mask_editor.source_key.clone();
+            self.mask_editor.active = true;
+            self.schedule_mask_preview(cx);
+        }
         self.form.sync_steps(steps, w, cx);
         self.sync_recipe(w, cx);
         self.form.mode_select.update(cx, |state, cx| {

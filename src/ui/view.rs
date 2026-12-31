@@ -5,6 +5,7 @@ mod controls;
 mod job_actions;
 mod pages;
 mod workspace;
+pub(super) use workspace::Panels;
 
 impl Studio {
     fn page_title(&self) -> &'static str {
@@ -21,6 +22,8 @@ impl Studio {
 }
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        self.renders.root.set(self.renders.root.get() + 1);
         let started = self.frame_stats.as_ref().map(|_| std::time::Instant::now());
         self.sync_model_snapshot(cx);
         if self.models.refresh_patch {

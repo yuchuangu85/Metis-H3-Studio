@@ -204,57 +204,115 @@ fn failed_release_retries_the_complete_stroke_once_and_preserves_prior_png() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn overlapping_strokes_publish_only_the_latest_complete_mask() {
-    let dir = test_dir();
-    let mut state = editor();
-    state.paint(8., 32., true);
-    assert!(state.begin_save().is_none());
+fn release(state: &mut MaskEditorState) -> (u64, MaskCanvas) {
     state.drag = None;
-    let (old, first) = state.begin_save().unwrap();
-    state.paint(56., 32., true);
-    state.drag = None;
-    assert!(state.begin_save().is_none());
-    let obsolete = super::save_stroke(&dir, &first).unwrap();
-    assert!(
-        state
-            .finish_save(old, Ok(obsolete.clone()))
-            .unwrap()
-            .is_none()
-    );
-    assert!(!obsolete.exists());
-    let (latest, both) = state.begin_save().unwrap();
-    assert_eq!(both.data[16 * 64 + 8], 255);
-    assert_eq!(both.data[16 * 64 + 56], 255);
-    let saved = state
-        .finish_save(latest, super::save_stroke(&dir, &both))
-        .unwrap()
-        .unwrap();
-    assert!(saved.is_file());
-    assert!(state.commit(&dir).unwrap().is_none());
-    std::fs::remove_dir_all(dir).unwrap();
+    state.begin_save().unwrap()
+}
+
+impl MaskEditorState {
+    // Drive the same two-phase protocol without GPUI for the PNG fixtures.
+    fn commit(&mut self, dir: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+        self.drag = None;
+        let Some((rev, canvas)) = self.begin_save() else {
+            return Ok(None);
+        };
+        let result = super::save_stroke(dir, &canvas);
+        self.finish_save(rev, result.is_ok());
+        result.map(Some)
+    }
 }
 
 #[test]
-fn submit_during_save_keeps_the_published_path_and_failure_stays_retryable() {
-    let dir = test_dir();
+fn overlapping_strokes_coalesce_but_a_click_pins_its_exact_snapshot() {
+    let mut state = editor();
+    state.paint(8., 32., true);
+    assert!(state.begin_save().is_none());
+    let (old, first) = release(&mut state);
+    state.paint(32., 32., true);
+    state.drag = None;
+    assert!(state.begin_save().is_none());
+    let clicked = state.revision;
+    state.pin_request(
+        crate::model::Request {
+            seed: 123,
+            ..Default::default()
+        },
+        super::Destination::Board,
+    );
+    state.paint(56., 32., true);
+    state.drag = None;
+    assert_eq!(first.data[16 * 64 + 32], 0);
+    let done = state.finish_save(old, true);
+    assert!(!done.current && done.requests.is_empty());
+    let (rev, frozen) = state.begin_save().unwrap();
+    assert_eq!(rev, clicked);
+    assert_eq!(frozen.data[16 * 64 + 32], 255);
+    assert_eq!(frozen.data[16 * 64 + 56], 0);
+    let done = state.finish_save(rev, true);
+    assert!(!done.current && state.unsaved);
+    assert_eq!(done.requests[0].0.seed, 123);
+    let (latest, all) = state.begin_save().unwrap();
+    assert_eq!(all.data[16 * 64 + 56], 255);
+    assert!(state.finish_save(latest, true).current);
+    assert!(!state.unsaved);
+}
+
+#[test]
+fn submit_and_board_join_release_failure_unlocks_retry_without_replaying_actions() {
     let mut state = editor();
     state.paint(16., 32., true);
-    state.drag = None;
-    let (rev, snapshot) = state.begin_save().unwrap();
-    let submitted = state.commit(&dir).unwrap().unwrap();
-    state.reset_canvas();
-    let late = super::save_stroke(&dir, &snapshot).unwrap();
-    assert!(state.finish_save(rev, Ok(late.clone())).unwrap().is_none());
-    assert!(submitted.exists() && !late.exists());
+    let (rev, snapshot) = release(&mut state);
+    for destination in [
+        super::Destination::Board,
+        super::Destination::Queue(Box::default(), Some(4)),
+    ] {
+        state.pin_request(Default::default(), destination);
+        assert!(state.begin_save().is_none());
+    }
+    let failed = state.finish_save(rev, false);
+    assert!(failed.current && state.unsaved);
+    assert_eq!(failed.requests.len(), 2);
+    let (retry, canvas) = state.begin_save().unwrap();
+    assert_eq!(snapshot, canvas);
+    let done = state.finish_save(retry, true);
+    assert!(done.current && done.requests.is_empty() && !state.unsaved);
+    assert!(state.begin_save().is_none());
+}
+
+#[test]
+fn stale_failure_cannot_drain_a_new_matrix_or_restart_an_old_save() {
     let mut state = editor();
-    state.paint(16., 32., true);
+    state.paint(8., 32., true);
+    let (old, _) = release(&mut state);
+    state.paint(32., 32., true);
+    let request = crate::model::Request {
+        mode: crate::model::Mode::Repaint,
+        seed: 987,
+        prompt: "matrix".into(),
+        ..Default::default()
+    };
+    let settings = crate::model::Settings {
+        outputs: "clicked".into(),
+        ..Default::default()
+    };
+    state.pin_request(
+        request,
+        super::Destination::Queue(Box::new(settings), Some(3)),
+    );
+    state.pin_request(Default::default(), super::Destination::Board);
     state.drag = None;
-    let (rev, _) = state.begin_save().unwrap();
-    assert!(state.finish_save(rev, Err("disk full".into())).is_err());
-    assert!(state.unsaved && !state.save_pending);
-    assert!(state.commit(&dir).unwrap().unwrap().is_file());
-    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!state.finish_save(old, false).current);
+    let (current, _) = state.begin_save().unwrap();
+    assert!(state.finish_save(old, false).requests.is_empty());
+    assert!(state.begin_save().is_none());
+    let done = state.finish_save(current, true);
+    assert!(done.current && done.requests.len() == 2);
+    let (request, super::Destination::Queue(settings, Some(3))) = &done.requests[0] else {
+        panic!("missing matrix")
+    };
+    assert_eq!(settings.outputs, std::path::Path::new("clicked"));
+    assert_eq!((request.prompt.as_str(), request.seed), ("matrix", 987));
+    assert!(state.begin_save().is_none());
 }
 
 #[test]
@@ -303,10 +361,8 @@ fn brush_preview_benchmark() {
             state.drag = None;
             let (rev, canvas) = state.begin_save().unwrap();
             let release_ui = release.elapsed();
-            let path = state
-                .finish_save(rev, super::save_stroke(&dir, &canvas))
-                .unwrap()
-                .unwrap();
+            let path = super::save_stroke(&dir, &canvas).unwrap();
+            assert!(state.finish_save(rev, true).current);
             (path, release_ui)
         };
         eprintln!(

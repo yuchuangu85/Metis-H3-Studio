@@ -59,10 +59,7 @@ impl Studio {
                             initial = false;
                             redraw = true;
                         } else if let Some((id, message)) = progress {
-                            redraw |=
-                                studio
-                                    .jobs
-                                    .apply_progress(studio.workspace.page, &id, message);
+                            studio.refresh_progress(&id, message, cx);
                         }
                         if redraw {
                             cx.notify();
@@ -74,6 +71,15 @@ impl Studio {
                 }
             }
         })
+    }
+
+    pub(super) fn refresh_progress(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
+        let page = self.workspace.page;
+        if self.jobs.apply_progress(page, id, message)
+            && (page == Page::Jobs || !self.mask_editor_visible())
+        {
+            self.panels.progress(page, cx);
+        }
     }
 
     fn apply_download_change(&mut self, cx: &mut Context<Self>) -> bool {

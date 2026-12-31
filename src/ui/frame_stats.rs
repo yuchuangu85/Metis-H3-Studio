@@ -52,7 +52,7 @@ impl FrameStats {
         let elapsed = self.start.elapsed().as_secs_f64();
         self.builds.sort_unstable();
         let report = serde_json::json!({
-            "event":"metis_ui", "page":format!("{page:?}"), "playing":playing,
+            "event":"metis_ui", "build_scope":"studio_shell", "page":format!("{page:?}"), "playing":playing,
             "builds":self.builds.len(), "build_p50_us":self.builds[59], "build_p95_us":self.builds[113],
             "seconds":elapsed, "preview_frames":self.frames,
             "preview_fps":playing.then(|| self.frames as f64 / elapsed),
