@@ -140,6 +140,7 @@ pub(super) fn small_icon_button(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |u, event, w, cx| f(u, event, w, cx)))
         .child(glyph(icon, 12., color))
+        .test_support()
 }
 
 pub(super) fn viewer_play_button(

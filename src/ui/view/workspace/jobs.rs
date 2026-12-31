@@ -262,6 +262,7 @@ impl Studio {
             .unwrap_or_default();
         div()
             .id(format!("job-row-{}", job.id))
+            .w_full()
             .flex_shrink_0()
             .min_w_0()
             .flex()

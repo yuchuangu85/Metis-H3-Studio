@@ -4,10 +4,68 @@ mod refresh;
 
 use super::{Mode, ModelFamily, Page, Queue, Request, SetupSection, Studio};
 use gpui_kit::{
-    AppContext, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
-    test::TestWindowExt,
+    AnyWindowHandle, App, AppContext, Bounds, Entity, Point, TestAppContext, Window, WindowBounds,
+    WindowOptions, px, size, test::TestWindowExt,
 };
 use std::{fs, time::Instant};
+
+fn assert_queue_dock_fills(w: &mut Window, cx: &mut App) {
+    let width = w.viewport_size().width;
+    let row = w.find("queue-row-test-251").bounds();
+    assert_eq!(
+        row.size.width, width,
+        "expanded queue must fill the workspace: {row:?}"
+    );
+    w.click("queue-collapse", cx);
+    let action = w.find("strip-open-jobs").bounds();
+    let right = action.origin.x + action.size.width;
+    assert!(
+        right > width - px(24.) && right <= width,
+        "collapsed queue must reach the right edge: {action:?}"
+    );
+    w.click("queue-expand", cx);
+    let row = w.find("queue-row-test-251").bounds();
+    assert_eq!(
+        row.size.width, width,
+        "reopened queue must fill the workspace: {row:?}"
+    );
+}
+
+fn assert_queue_row_fills(w: &mut Window, id: &'static str) {
+    let row = w.find(id).bounds();
+    assert_eq!(
+        row.size.width,
+        w.viewport_size().width,
+        "resized queue must fill the workspace: {row:?}"
+    );
+}
+
+fn close_after_settings_race(
+    handle: AnyWindowHandle,
+    studio: Entity<Studio>,
+    dir: &std::path::Path,
+    cx: &mut TestAppContext,
+) {
+    // Queue several full settings snapshots in one UI turn. Closing the
+    // window must not let an older background write win the final rename.
+    cx.update_window(handle, |_, _, cx| {
+        studio.update(cx, |u, cx| {
+            for i in 0..16 {
+                u.settings.outputs = dir.join(format!("outputs-{i}"));
+                u.persist_settings(cx);
+            }
+        });
+    })
+    .unwrap();
+    cx.update_window(handle, |_, w, _| w.remove_window())
+        .unwrap();
+    drop(studio);
+    cx.run_until_parked();
+    let saved = crate::storage::read_json::<crate::model::Settings>(&dir.join("settings.json"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.outputs, dir.join("outputs-15"));
+}
 
 #[gpui_kit::test]
 fn studio_roundtrip(cx: &mut TestAppContext) {
@@ -45,6 +103,7 @@ fn studio_roundtrip(cx: &mut TestAppContext) {
         assert_eq!(studio.read(cx).jobs.snapshot.recent_jobs(0, false).0, 252);
         assert!(w.find("family-select").visible());
         assert!(w.find("mode-select").visible());
+        assert_queue_dock_fills(w, cx);
     })
     .unwrap();
     for page in [
@@ -163,6 +222,9 @@ fn studio_roundtrip(cx: &mut TestAppContext) {
                         .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
                 });
                 w.render_frame(cx);
+                if page == Page::Create {
+                    assert_queue_row_fills(w, first);
+                }
                 assert!(w.find(first).visible());
                 assert!(w.try_find(last).is_none());
                 w.click(first, cx);
@@ -191,24 +253,6 @@ fn studio_roundtrip(cx: &mut TestAppContext) {
             .unwrap();
         }
     }
-    // Queue several full settings snapshots in one UI turn. Closing the
-    // window must not let an older background write win the final rename.
-    cx.update_window(handle, |_, _, cx| {
-        studio.update(cx, |u, cx| {
-            for i in 0..16 {
-                u.settings.outputs = dir.join(format!("outputs-{i}"));
-                u.persist_settings(cx);
-            }
-        });
-    })
-    .unwrap();
-    cx.update_window(handle, |_, w, _| w.remove_window())
-        .unwrap();
-    drop(studio);
-    cx.run_until_parked();
-    let saved = crate::storage::read_json::<crate::model::Settings>(&dir.join("settings.json"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(saved.outputs, dir.join("outputs-15"));
+    close_after_settings_race(handle, studio, &dir, cx);
     fs::remove_dir_all(dir).unwrap();
 }

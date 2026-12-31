@@ -149,6 +149,7 @@ impl Studio {
             );
         }
         div()
+            .w_full()
             .h(px(QUEUE_STRIP_HEIGHT))
             .flex_shrink_0()
             .flex()
@@ -202,6 +203,7 @@ fn queue_row(
     let (resolution, steps) = job_spec_columns(&job.request);
     div()
         .id(format!("queue-row-{}", job.id))
+        .w_full()
         .h(px(40.))
         .flex()
         .items_center()
